@@ -1,0 +1,290 @@
+import Foundation
+
+/// What the phone remembers about its backups in the folder its owner chose (Ring tab > Your backups):
+/// when the last one was saved, when the last try failed, when the folder was chosen, and each copy this
+/// install wrote. Kept as JSON in the app's settings storage. Every field may be missing, so `{}` (or
+/// anything that does not decode) is the state before the first backup.
+///
+/// This step saves a backup only when the person chooses a folder or taps Back up now: there is no
+/// automatic backup and nothing is ever removed from the folder.
+public struct PhoneBackupState: Codable, Equatable, Sendable {
+    /// One copy this install wrote: the marker's folder number, the day in its name ("YYYY-MM-DD") and its
+    /// size right after the write. The same three fields as RingKit's `WrittenCopy`.
+    public struct Copy: Codable, Hashable, Sendable {
+        public var folder: String
+        public var day: String
+        public var bytes: Int64
+
+        public init(folder: String, day: String, bytes: Int64) {
+            self.folder = folder
+            self.day = day
+            self.bytes = bytes
+        }
+    }
+
+    public var lastBackupAt: Date?
+    /// The day in the last backup's name.
+    public var lastBackupDay: String?
+    public var lastFailureAt: Date?
+    /// When the folder in use was chosen.
+    public var chosenAt: Date?
+    /// The copies this install wrote, in every folder it used, oldest day first.
+    public var written: [Copy]
+
+    /// At most this many copies are remembered; the oldest days go first.
+    public static let maxWritten = 400
+
+    public init(lastBackupAt: Date? = nil, lastBackupDay: String? = nil, lastFailureAt: Date? = nil,
+                chosenAt: Date? = nil, written: [Copy] = []) {
+        self.lastBackupAt = lastBackupAt
+        self.lastBackupDay = lastBackupDay
+        self.lastFailureAt = lastFailureAt
+        self.chosenAt = chosenAt
+        self.written = written
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case lastBackupAt, lastBackupDay, lastFailureAt, chosenAt, written
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lastBackupAt = try c.decodeIfPresent(Date.self, forKey: .lastBackupAt)
+        lastBackupDay = try c.decodeIfPresent(String.self, forKey: .lastBackupDay)
+        lastFailureAt = try c.decodeIfPresent(Date.self, forKey: .lastFailureAt)
+        chosenAt = try c.decodeIfPresent(Date.self, forKey: .chosenAt)
+        written = try c.decodeIfPresent([Copy].self, forKey: .written) ?? []
+    }
+
+    /// The stored state; an empty state when nothing is stored or it does not decode.
+    public static func decode(_ data: Data?) -> PhoneBackupState {
+        guard let data, let state = try? JSONDecoder().decode(PhoneBackupState.self, from: data) else {
+            return PhoneBackupState()
+        }
+        return state
+    }
+
+    /// The state as stored.
+    public func encoded() -> Data {
+        (try? JSONEncoder().encode(self)) ?? Data("{}".utf8)
+    }
+
+    /// A backup was saved at `at` as the copy `copy` of `day`. An earlier entry for the same folder and
+    /// day (the copy it took the place of) is dropped.
+    public func recordingSuccess(at: Date, day: String, copy: Copy) -> PhoneBackupState {
+        var next = self
+        next.lastBackupAt = at
+        next.lastBackupDay = day
+        next.lastFailureAt = nil
+        next.written.removeAll { $0.folder == copy.folder && $0.day == copy.day }
+        next.written.append(copy)
+        if next.written.count > Self.maxWritten {
+            // A stable sort, so entries of the same day keep their order; the oldest days go first.
+            let sorted = next.written.enumerated().sorted { ($0.element.day, $0.offset) < ($1.element.day, $1.offset) }
+                .map(\.element)
+            next.written = Array(sorted.suffix(Self.maxWritten))
+        }
+        return next
+    }
+
+    /// A backup could not be saved at `at`. The rest stays as it was.
+    public func recordingFailure(at: Date) -> PhoneBackupState {
+        var next = self
+        next.lastFailureAt = at
+        return next
+    }
+
+    /// This install's last saved copy: the entry of `written` for `lastBackupDay` (the newest one, if that
+    /// day has entries for more than one folder). Nil before the first backup in the folder in use, because
+    /// choosing a folder clears `lastBackupDay`.
+    public var lastCopy: Copy? {
+        guard let day = lastBackupDay else { return nil }
+        return written.last { $0.day == day }
+    }
+
+    /// A folder was chosen at `at`: the times start again for it; the list of copies written stays (each
+    /// entry carries its own folder number, so it can never match another folder).
+    public func recordingChosen(at: Date) -> PhoneBackupState {
+        var next = self
+        next.chosenAt = at
+        next.lastBackupAt = nil
+        next.lastBackupDay = nil
+        next.lastFailureAt = nil
+        return next
+    }
+}
+
+/// When a backup may run. This step has no automatic backup: only "Back up now" (and the first
+/// backup right after a folder is chosen), which need the app in front, nothing else running on the
+/// ring's data, a folder, and some ring data on the phone.
+public enum PhoneBackupPolicy {
+    /// What a tap on Back up now, or the first backup right after a folder is chosen, does with the
+    /// values as they are at that moment.
+    public enum BackUpNow: Equatable, Sendable {
+        /// Save a backup now.
+        case backUp
+        /// No backup now, and the person is told why with this problem line: never a silent refusal.
+        case explain(PhoneBackupWording.Problem)
+        /// No backup and no line: the app is not in front (nobody is looking), or there is no folder (the
+        /// section shows its off state).
+        case notNow
+    }
+
+    /// The decision, in this order: no folder or the app not in front, nothing; a ring sync (or another
+    /// job on the ring's data) running, the `busy` line; no ring data on this phone yet, the `noData`
+    /// line; otherwise a backup.
+    public static func backUpNow(foreground: Bool, busy: Bool, hasFolder: Bool, hasData: Bool) -> BackUpNow {
+        guard hasFolder, foreground else { return .notNow }
+        if busy { return .explain(.busy) }
+        if !hasData { return .explain(.noData) }
+        return .backUp
+    }
+
+    public static func canBackUpNow(foreground: Bool, busy: Bool, hasFolder: Bool, hasData: Bool) -> Bool {
+        backUpNow(foreground: foreground, busy: busy, hasFolder: hasFolder, hasData: hasData) == .backUp
+    }
+
+    /// Whether to show `PhoneBackupWording.notUploaded` for this install's last copy (`lastCopy`), from
+    /// what iCloud says about the file of that name in the folder in use: its size now (nil when it is not
+    /// there), whether an upload error is set, and whether it is uploaded (nil when unknown). Only when the
+    /// file is still that copy (same size) and iCloud reports an upload error that has not been overcome.
+    /// A folder that is not in iCloud reports no upload error, so it shows nothing. The line never stops a
+    /// backup.
+    public static func showsNotUploaded(lastCopy: PhoneBackupState.Copy?, fileBytes: Int64?, uploadError: Bool,
+                                        isUploaded: Bool?) -> Bool {
+        guard let lastCopy, let fileBytes, fileBytes == lastCopy.bytes else { return false }
+        return uploadError && isUploaded != true
+    }
+}
+
+/// Every text of Ring tab > Your backups. Wellness wording only, 24-hour times.
+public enum PhoneBackupWording {
+    public static let sectionHeader = "Your backups"
+
+    // MARK: off
+
+    public static let chooseFolder = "Choose a folder for backups"
+    public static let footerOff =
+        "Roshi Ring can keep a copy of this phone's ring history in a folder you choose. Make a new folder in iCloud Drive for it, so the copies are safe if this phone is lost. Nothing is copied until you choose a folder."
+
+    // MARK: the alert before the folder picker
+
+    public static let alertTitle = "Keep backups in a folder?"
+    public static let alertChoose = "Choose a folder"
+    public static let alertCancel = "Cancel"
+
+    /// The copy's size in MB (1,000,000 bytes), rounded up, at least 1.
+    public static func megabytes(_ bytes: Int64) -> Int64 {
+        guard bytes > 0 else { return 1 }
+        return max(1, (bytes + 999_999) / 1_000_000)
+    }
+
+    /// The alert's message, with the size of the phone's database now.
+    public static func alertMessage(databaseBytes: Int64) -> String {
+        "Roshi Ring will save a copy of this phone's ring history in the folder you choose: once when you choose it, and again each time you tap Back up now. Each copy is about \(megabytes(databaseBytes)) MB. In iCloud Drive, iCloud uploads the copies to your Apple account, and may use mobile data for it. Make a new folder that only you use: anyone you share the folder with can see the copies."
+    }
+
+    // MARK: on
+
+    public static let folderLabel = "Folder"
+    public static let lastBackupLabel = "Last backup"
+    public static let notYet = "Not yet"
+    public static let saving = "Saving a backup…"
+    public static let backUpNow = "Back up now"
+    public static let chooseAnother = "Choose another folder"
+    public static let stop = "Stop backups"
+    public static let stopTitle = "Stop backups?"
+    public static let stopMessage = "Copies already in the folder stay there. You can delete them in the Files app."
+    public static let stopConfirm = "Stop backups"
+    public static let stopCancel = "Cancel"
+    public static let footerOn =
+        "Roshi Ring saves a copy of this phone's ring history in this folder each time you tap Back up now, one file per day. Another backup on the same day takes the place of that day's copy, and only if this phone made it. Roshi Ring never deletes anything in this folder. Your Mac sees this folder if it uses the same Apple account."
+
+    /// "Not yet"; "Today 07:45"; "Yesterday 07:45"; otherwise "17 Nov 07:45" (the day in the order of
+    /// `locale`, always a 24-hour time). Days are those of `calendar`.
+    public static func lastBackup(_ at: Date?, now: Date, calendar: Calendar = .current,
+                                  locale: Locale = .current) -> String {
+        guard let at else { return notYet }
+        let zone = calendar.timeZone
+        let iso = WallClock.isoMinute(at, timeZone: zone)
+        let clock = WallClock.clock(iso) ?? ""
+        let day = String(iso.prefix(10))
+        if day == String(WallClock.isoMinute(now, timeZone: zone).prefix(10)) { return "Today \(clock)" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           day == String(WallClock.isoMinute(yesterday, timeZone: zone).prefix(10)) {
+            return "Yesterday \(clock)"
+        }
+        return "\(DashboardWording.shortDate(day, locale: locale)) \(clock)"
+    }
+
+    // MARK: problems
+
+    /// The problem lines, one at a time, under "Last backup".
+    public enum Problem: Equatable, Sendable, CaseIterable {
+        /// The folder in use cannot be reached.
+        case noAccess
+        /// The folder the person has just picked cannot be reached.
+        case noAccessPicked
+        /// The copy could not be written.
+        case notSaved
+        /// The folder's marker is still in iCloud.
+        case notReadable
+        /// The Mac's backups folder was chosen.
+        case macFolder
+        /// A folder with another phone's or an earlier install's backups was chosen.
+        case otherOwnerFirst
+        /// The folder in use now holds another install's backups.
+        case otherOwnerLater
+        /// Today's file in the folder is not this phone's copy.
+        case todayTaken
+        /// A ring sync was running.
+        case busy
+        /// The phone has no ring data yet, so there is nothing to back up.
+        case noData
+
+        /// The form of this line for a folder the person has just picked rather than the folder in use: it
+        /// names no button that may not be on screen and never blames the folder in use.
+        public var forFolderJustPicked: Problem {
+            switch self {
+            case .noAccess: return .noAccessPicked
+            case .otherOwnerLater: return .otherOwnerFirst
+            default: return self
+            }
+        }
+    }
+
+    public static func problem(_ problem: Problem) -> String {
+        switch problem {
+        case .noAccess:
+            return "Roshi Ring can't reach your backups folder. Tap Choose another folder and pick it again."
+        case .noAccessPicked:
+            return "Roshi Ring can't reach that folder. Choose the folder again, or make a new one."
+        case .notSaved:
+            return "The last backup couldn't be saved. Check that iCloud Drive is on and has space, then tap Back up now again."
+        case .notReadable:
+            return "Roshi Ring couldn't read this folder yet. It may still be downloading from iCloud. Try again in a minute, with the phone online."
+        case .macFolder:
+            return "This is your Mac's backups folder. Make a new folder for this phone's backups and choose that one."
+        case .otherOwnerFirst:
+            return "This folder already holds Roshi Ring backups from another phone or an earlier install, so this phone doesn't save its copies there. Make a new folder for this phone's backups and choose that one."
+        case .otherOwnerLater:
+            return "Another phone or a new install is now saving backups in this folder, so this phone stopped. Choose another folder for this phone."
+        case .todayTaken:
+            return "Today's copy in this folder came from another phone or an earlier install, so it was left as it is. Tap Back up now again tomorrow."
+        case .busy:
+            return "A ring sync is running. Try again when it's done."
+        case .noData:
+            return "There's nothing to back up yet. Back up now works after this phone's first ring sync."
+        }
+    }
+
+    /// The line under "Last backup" while iCloud reports an upload error for the last copy
+    /// (`PhoneBackupPolicy.showsNotUploaded`). It never stops a backup and goes away with the error.
+    public static let notUploaded = "The last copy hasn't reached iCloud yet. Check that iCloud Drive is on and has space."
+
+    // MARK: About
+
+    /// The Ring tab's About sentence about the internet, now that backups may go to iCloud Drive.
+    public static let aboutInternet =
+        "It never sends anything over the internet itself. If you keep backups in iCloud Drive, iCloud uploads them to your Apple account."
+}

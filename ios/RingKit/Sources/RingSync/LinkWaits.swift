@@ -1,0 +1,154 @@
+// RingSync: the waits behind a link whose answers come back as callbacks on one serial queue.
+// The phone's Bluetooth link parks one waiter per kind of call (connect, discovery, a write, the next
+// event, ...) and a callback resumes it. This file keeps the rules for those waits in one place, free of
+// any Bluetooth framework, so they are tested on every platform:
+// - a waiter is resumed at most once, by its callback, its timeout or a task cancel;
+// - a timeout or a cancel also empties the waiter's slot, so a later call is never blocked by a stale
+//   waiter (a timed-out connect once kept the pending connect from ever arming again);
+// - a wait that must always do its work (letting the ring go) can ignore task cancellation, so its
+//   start block runs even in a task that is already cancelled.
+import Foundation
+
+/// Which link call a parked waiter belongs to. A slot holds at most one waiter. `signal` is Ring nearby's
+/// signal-strength read; its waiter is a `OneShot<Int?>`, so a callback must take it with that type.
+enum LinkWaitSlot: Hashable, Sendable, CaseIterable {
+    case power, connect, discover, write, ready, event, disconnect, signal
+}
+
+/// A waiter a slot can hold.
+protocol LinkWaiter: AnyObject {
+    var isDone: Bool { get }
+}
+
+/// One serial queue, the waiter slots, and `perform`, which runs a start block on the queue and waits for
+/// the waiter it is given to be resumed. Slots are touched only on the queue.
+final class LinkWaits: @unchecked Sendable {
+    let queue: DispatchQueue
+    private let queueKey = DispatchSpecificKey<UInt8>()
+    private var slots: [LinkWaitSlot: any LinkWaiter] = [:]
+
+    init(queue: DispatchQueue) {
+        self.queue = queue
+        queue.setSpecific(key: queueKey, value: 1)
+    }
+
+    /// Whether the caller is running on the queue.
+    var isOnQueue: Bool { DispatchQueue.getSpecific(key: queueKey) != nil }
+
+    /// Runs `body` on the queue and returns its result: inline when already on the queue, otherwise with
+    /// `queue.sync`, so it never deadlocks on its own queue.
+    func sync<T>(_ body: () throws -> T) rethrows -> T {
+        if isOnQueue { return try body() }
+        return try queue.sync(execute: body)
+    }
+
+    // MARK: - Slots (on the queue)
+
+    /// Parks `waiter` in `slot`, replacing whatever was there.
+    func park(_ waiter: any LinkWaiter, in slot: LinkWaitSlot) {
+        slots[slot] = waiter
+    }
+
+    /// Whether a waiter that is still waiting sits in `slot`. A finished one found there is dropped.
+    func isWaiting(_ slot: LinkWaitSlot) -> Bool {
+        guard let waiter = slots[slot] else { return false }
+        if waiter.isDone {
+            slots[slot] = nil
+            return false
+        }
+        return true
+    }
+
+    /// Takes the waiter out of `slot`, for the callback that resumes it. Nil when the slot is empty or holds
+    /// a waiter of another type.
+    func take<T>(_ slot: LinkWaitSlot) -> OneShot<T>? {
+        guard let waiter = slots.removeValue(forKey: slot) else { return nil }
+        return waiter as? OneShot<T>
+    }
+
+    /// Empties every slot that holds this exact waiter.
+    func release(_ waiter: any LinkWaiter) {
+        for (slot, held) in slots where held === waiter {
+            slots[slot] = nil
+        }
+    }
+
+    /// The slots that hold a waiter (for tests).
+    var occupiedSlots: Set<LinkWaitSlot> {
+        Set(slots.keys)
+    }
+
+    // MARK: - Waiting
+
+    /// Runs `start` on the queue and waits until the `OneShot` it is given is resumed: by a callback, by the
+    /// timeout (which runs `cleanup`, empties the waiter's slot and resumes it with `onTimeout`) or, when
+    /// `cancellable`, by task cancellation (which does the same with `CancellationError`).
+    ///
+    /// With `cancellable: false` the wait ignores task cancellation: `start` runs even when the task is
+    /// already cancelled, and only the callback or the timeout ends the wait. Letting the ring go uses it.
+    func perform<T>(timeout: Duration, onTimeout: Result<T, Error>, cancellable: Bool = true,
+                    _ start: @escaping (OneShot<T>) -> Void,
+                    cleanup: @escaping () -> Void = {}) async throws -> T {
+        let shot = OneShot<T>()
+        let wait = { () async throws -> T in
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+                self.queue.async {
+                    shot.install(continuation)
+                    if shot.isDone { return }
+                    self.queue.asyncAfter(deadline: .now() + LinkWaits.interval(timeout)) {
+                        self.end(shot, with: onTimeout, cleanup: cleanup)
+                    }
+                    start(shot)
+                }
+            }
+        }
+        guard cancellable else { return try await wait() }
+        return try await withTaskCancellationHandler(operation: wait, onCancel: {
+            self.queue.async {
+                self.end(shot, with: .failure(CancellationError()), cleanup: cleanup)
+            }
+        })
+    }
+
+    /// Ends a wait that its callback has not ended: cleanup, empty its slot, resume it. On the queue.
+    private func end<T>(_ shot: OneShot<T>, with result: Result<T, Error>, cleanup: () -> Void) {
+        guard !shot.isDone else { return }
+        cleanup()
+        release(shot)
+        shot.resume(result)
+    }
+
+    static func interval(_ duration: Duration) -> DispatchTimeInterval {
+        let (seconds, attoseconds) = duration.components
+        let nanos = seconds * 1_000_000_000 + attoseconds / 1_000_000_000
+        return .nanoseconds(Int(clamping: max(0, nanos)))
+    }
+}
+
+/// A continuation that is resumed at most once, from the link's queue. A result that comes before the
+/// continuation is installed (a cancel racing the start) is kept and delivered on install.
+final class OneShot<T>: LinkWaiter, @unchecked Sendable {
+    private var continuation: CheckedContinuation<T, Error>?
+    private var stored: Result<T, Error>?
+    private(set) var isDone = false
+
+    func install(_ continuation: CheckedContinuation<T, Error>) {
+        if let stored {
+            continuation.resume(with: stored)
+            self.stored = nil
+        } else {
+            self.continuation = continuation
+        }
+    }
+
+    func resume(_ result: Result<T, Error>) {
+        guard !isDone else { return }
+        isDone = true
+        if let continuation {
+            self.continuation = nil
+            continuation.resume(with: result)
+        } else {
+            stored = result
+        }
+    }
+}

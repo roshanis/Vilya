@@ -1,0 +1,219 @@
+"""The Daily tags rules in docs/SCORES.md "Daily tags" match the constants of DailyTags.swift (with the number of
+damaged copies), and so do the counts, the floors and the 30 days in the card's progress line and docs/IPHONE.md;
+the 30 days are the trend days'; the tag
+list there and in docs/IPHONE.md is the card's own, in its order, and the card draws it in that order; the
+nights left out are Sleep debt's; the tags are kept only in day-tags.json, which docs/PRIVACY.md lists, never in
+the app's settings storage; the card writes only through DayTagFile.save, never in sample mode or from the
+dimmed copy of the previous day, and in sample mode does not read the file either; and the card's texts have no
+em dash."""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CORE = ROOT / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore"
+TAGS = CORE / "DailyTags.swift"
+APP = ROOT / "ios" / "RingDiary" / "RingDiary"
+CARDS = APP / "DashboardCards.swift"
+
+
+def _flat(text):
+    return " ".join(text.split())
+
+
+def _section(doc, title):
+    """One section of a doc, on one line, so a phrase is found however it is wrapped."""
+    text = (ROOT / "docs" / doc).read_text()
+    start = text.index(f"\n## {title}\n")
+    end = text.index("\n## ", start + 1)
+    return _flat(text[start:end])
+
+
+def _constants():
+    """{"minTagged": 7, "noiseFactor": 3.5, "nightMinutes": (180, 960), ...}: the numbers of TagComparison."""
+    text = TAGS.read_text()
+    body = text[text.index("public enum TagComparison"):]
+    found = {}
+    for name, value in re.findall(r"public static let (\w+) = ([0-9_.]+)\s*$", body, re.M):
+        value = value.replace("_", "")
+        if "..." in value:
+            low, high = value.split("...")
+            found[name] = (int(low), int(high))
+        else:
+            found[name] = float(value) if "." in value else int(value)
+    return found
+
+
+def _labels():
+    """The tags' labels, in the order the cases are declared (the card's order)."""
+    text = TAGS.read_text()
+    kind = text[text.index("public enum TagKind"):text.index("public var label: String")]
+    cases = re.findall(r"^    case (\w+) = \"\w+\"$", kind, re.M)
+    labels = dict(re.findall(r"case \.(\w+): return \"([^\"]+)\"", text[text.index("public var label: String"):
+                                                                          text.index("public var symbol: String")]))
+    assert set(cases) == set(labels)
+    return [labels[c] for c in cases]
+
+
+def _card():
+    """DayTagStore, DailyTagsCard, TagButton and TagFlow: DashboardCards.swift from "// MARK: - Daily tags" to the
+    next card."""
+    text = CARDS.read_text()
+    start = text.index("// MARK: - Daily tags")
+    return text[start:text.index("/// One series through time", start)]
+
+
+def test_the_daily_tags_rules_in_scores_md_match_the_code():
+    c = _constants()
+    assert set(c) == {"minTagged", "minOther", "windowDays", "noiseFactor", "inBedFloor", "restingHRFloor",
+                      "nightMinutes"}, c
+    section = _section("SCORES.md", "Daily tags")
+    low, high = c["nightMinutes"]
+    assert low % 60 == 0 and high % 60 == 0
+    for phrase in [
+        f"{c['minTagged']} nights after the tag's days and {c['minOther']} other nights",
+        f"{c['noiseFactor']:g} × s × √(1/a + 1/b)",
+        f"The floors are {c['inBedFloor']} minutes and {c['restingHRFloor']} bpm",
+        f"shorter than {low // 60} hours or longer than {high // 60} hours are left out",
+        "a rough allowance chosen for this project, not a statistical test",
+        "They are not advice.",
+        f"Only the nights that ended in the last {c['windowDays']} days count (the trend days)",
+        '"not clearly" longer (shorter, higher, lower)',
+        "Your other nights vary enough that a gap this size can happen by chance.",
+        "One unusual night among the other nights",
+        "The night that ended today counts once a full pull today has read it, by the rule the widget uses",
+        "A full pull in the night (after a day without one) or during a lie-in can read a night that is cut short",
+        "The card reads the clock again every minute, so a page that was today's before midnight keeps its own day",
+        'only days with a tap count (a tag, or "Nothing to tag")',
+        "from midnight to the wake-up time, the card is for yesterday",
+        "`day-tags.json`",
+        "`day-tags.json.damaged`",
+    ]:
+        assert phrase in section, f"{phrase!r} is not in docs/SCORES.md \"Daily tags\""
+    # The allowance is the weekly summary's, with a larger factor.
+    week = (CORE / "WeekReview.swift").read_text()
+    factor = float(re.search(r"public static let noiseFactor = ([0-9.]+)", week).group(1))
+    assert f"rather than the weekly summary's {factor:g}" in section
+    assert c["noiseFactor"] > factor
+    # The nights left out are Sleep debt's: 3 to 16 hours, start to end.
+    balance = (ROOT / "ios" / "RingKit" / "Sources" / "RingScores" / "SleepBalance.swift").read_text()
+    assert f"public static let shortestNight = {low}" in balance
+    assert f"n.lengthMinutes <= {high // 60} * 60" in balance
+    # The progress line, the footer and docs/IPHONE.md give the same counts and the same 30 days; the 30 days
+    # are the trend days the card is given.
+    tags = TAGS.read_text()
+    for phrase in ("Comparisons use the nights of the last \\(windowDays) days.",
+                   "Only days with a tap count (a tag, or \\(DayTagLog.nothingLabel)). ",
+                   "once a tag has \\(minTagged) such days with a night after them", "and there are \\(minOther) other such days.",
+                   "These compare your own nights of the last \\(windowDays) days.",
+                   "Your other nights vary enough that a gap this size can happen by chance."):
+        assert phrase in tags, phrase
+    iphone = _flat((ROOT / "docs" / "IPHONE.md").read_text())
+    for phrase in (f"Comparisons use the nights of the last {c['windowDays']} days, and only days with a tap count",
+                   f"once a tag has {c['minTagged']} such days with a night after them, and there are {c['minOther']} "
+                   "other such days",
+                   f'"about the same" (under {c["inBedFloor"]} minutes or {c["restingHRFloor"]} bpm)',
+                   "Everything on Today follows the chosen day, except the Daily tags comparisons"):
+        assert phrase in iphone, phrase
+    changelog = _flat((ROOT / "CHANGELOG.md").read_text())
+    assert (f"Comparisons use the nights of the last {c['windowDays']} days, and only days with a tap count (a tag, "
+            f'or "Nothing to tag"): once a tag has {c["minTagged"]} such days with a night after them, and there are '
+            f"{c['minOther']} other such days") in changelog
+    # The numbered copies of a damaged file: as many as the code makes, in SCORES.md and docs/PRIVACY.md.
+    copies = int(re.search(r"public static let maxDamagedCopies = (\d+)", tags).group(1))
+    assert f"up to `-{copies}`" in section
+    assert "`day-tags.json.damaged-2`" in _flat((ROOT / "docs" / "PRIVACY.md").read_text())
+    dashboard = (ROOT / "ios" / "RingKit" / "Sources" / "RingScores" / "Dashboard.swift").read_text()
+    assert f"public static let defaultDays = {c['windowDays']}" in dashboard
+
+
+def test_the_tag_list_in_the_docs_is_the_cards():
+    labels = _labels()
+    assert len(labels) == 11
+    scores = _section("SCORES.md", "Daily tags")
+    assert ", ".join(labels[:-1]) + " and " + labels[-1] in scores
+    assert '"Nothing to tag"' in scores and 'nothingLabel = "Nothing to tag"' in TAGS.read_text()
+    iphone = _flat((ROOT / "docs" / "IPHONE.md").read_text())
+    assert "(" + ", ".join(labels) + ")" in iphone
+
+
+def test_the_tags_are_kept_in_their_own_file_next_to_ring_db():
+    assert 'public static let name = "day-tags.json"' in TAGS.read_text()
+    privacy = _flat((ROOT / "docs" / "PRIVACY.md").read_text())
+    assert "`Library/Application Support/Ring/day-tags.json` in the app" in privacy
+    assert "`day-tags.json.damaged`" in privacy
+    assert "The tags are not in the copies Your backups saves." in privacy
+    card = _card()
+    # The folder ring.db is in, made as ring.db's is.
+    store = card[card.index("enum DayTagStore"):card.index("struct DailyTagsCard")]
+    assert ".applicationSupportDirectory" in store and 'appendingPathComponent("Ring", isDirectory: true)' in store
+    assert "FileProtectionType.completeUntilFirstUserAuthentication" in store
+    assert "appendingPathComponent(DayTagFile.name)" in store
+    # Never the settings storage: not in the card, and no line of the app that uses the settings storage
+    # mentions a tag.
+    for word in ("UserDefaults", "@AppStorage", "@SceneStorage", "JSONEncoder"):
+        assert word not in card, word
+    storage = re.compile(r"UserDefaults|@AppStorage|@SceneStorage|forKey:|defaults\.(set|object|removeObject)")
+    for path in sorted((ROOT / "ios" / "RingDiary").rglob("*.swift")):
+        for line in path.read_text().splitlines():
+            if storage.search(line):
+                assert "tag" not in line.lower(), f"{path.name}: {line.strip()}"
+
+
+def test_the_card_saves_only_through_the_file_and_never_in_sample_mode():
+    card = _card()
+    assert card.count("DayTagFile.save(") == 1
+    # No other write: the folder is made only by DayTagStore.url, as ring.db's is.
+    for word in (".write(", "FileHandle", "createFile", "removeItem", "moveItem", "copyItem"):
+        assert word not in card, word
+    assert card.count("createDirectory(") == 1
+    # The card draws the tags in the order of TagKind, never sorted.
+    assert "ForEach(TagKind.allCases, id: \\.self)" in card
+    assert ".sorted" not in card and "sorted(" not in card
+    change = card[card.index("private func change("):]
+    change = change[:change.index("\n    }\n")]
+    # The screen changes only after a save that worked, and not at all from a file that could not be read.
+    assert "guard let was = contents, var log = was.shownLog else { return }" in change
+    assert change.index("guard saves else") < change.index("DayTagFile.save(")
+    assert change.index("DayTagFile.save(") < change.rindex("contents = .log(log)")
+    # In sample mode the file is not read either (and no folder is made): the card starts from no file.
+    assert card.count("DayTagStore.read()") == 2
+    assert "contents = readsFile ? DayTagStore.read() : DayTagFile.Contents.none" in card
+    retry = card[card.index("} else if contents == .unreadable {"):]
+    retry = retry[:retry.index('Text("Try again")')]
+    assert "Button { contents = DayTagStore.read() } label: {" in retry
+    # The button's whole 44-point frame takes the tap, not only its text.
+    label = card[card.index('Text("Try again")'):]
+    label = label[:label.index("\n                    }")]
+    assert ".frame(minWidth: 44, minHeight: 44)" in label and ".contentShape(Rectangle())" in label
+    today = _flat((APP / "TodayView.swift").read_text())
+    assert today.count("DailyTagsCard(") == 1
+    # The card's day, its nights and whether last night is in come from one reading of the clock, taken again every
+    # minute, never from the day the day list was last read on.
+    assert ("TimelineView(.everyMinute) { context in let now = DashboardDates.fixedNow ?? context.date "
+            "let clockDay = DashboardDates.wallDay(now) ?? today "
+            "let tags = TagComparison.tagDay(page: page.iso, today: clockDay, "
+            "minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute) "
+            "DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now), "
+            "trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo) } "
+            '.id("tags")') in today
+    model = _flat((APP / "RingSyncModel.swift").read_text())
+    assert "func lastNightIn(at now: Date) -> Bool { policy.lastNightSynced(log, now: now, nightEnd: night.end) }" in model
+    assert "lastNightIn" not in model.replace("func lastNightIn(at now: Date)", "")
+    # The nights compared are the trend days', each with the night that ended on it.
+    data = (APP / "DashboardData.swift").read_text()
+    assert "nightMinutes = d.night?.lengthMinutes" in data[data.index("struct TrendDay"):]
+    assert ("TagComparison.Night(day: $0.iso, inBedMinutes: $0.nightMinutes, restingHR: $0.restingHR)"
+            in _flat(card))
+
+
+def test_the_daily_tags_texts_follow_the_wording_rules():
+    literal = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+    count = 0
+    for name, text in (("DailyTags.swift", TAGS.read_text()), ("DashboardCards.swift", _card())):
+        assert "—" not in text, f"{name}: an em-dash"
+        for lit in literal.findall(text):
+            count += 1
+            low = lit.lower()
+            for word in ("doctor", "-style", "impact", "pattern"):
+                assert word not in low, f"{name}: {lit}"
+    assert count > 40   # the labels and sentences were found

@@ -1,0 +1,669 @@
+import Charts
+import RingDiaryCore
+import SwiftUI
+import UIKit
+
+// The app's design system (docs/APP-DESIGN.md, sections 2 and 3): the cards, charts and other shared
+// views, and every screen uses these instead of its own values. The tokens they use (every colour, type
+// style, space and radius, with the colour rules) are in Shared/Palette.swift, which the home screen
+// widget compiles too.
+
+// MARK: - Cards and page chrome
+
+/// The one card style: padding 20, white (or dark green) card, continuous corners, a hairline edge, no
+/// shadow. Nothing inside a card has a fill of its own.
+struct DashCardStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(Space.xl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Surface.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Surface.hairline, lineWidth: 0.5))
+    }
+}
+
+extension View {
+    func dashCard() -> some View { modifier(DashCardStyle()) }
+
+    /// A tab's scrolling page: the warm page colour, 16 at the sides, and a navigation bar that stays
+    /// on the page colour once cards scroll under it.
+    func dashPage() -> some View {
+        self
+            .contentMargins(.horizontal, Space.l, for: .scrollContent)
+            .background(Surface.page)
+            .toolbarBackground(Surface.page, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+}
+
+/// A card with a title, an optional line on the right, and its modules 24 apart.
+struct DashCard<Content: View>: View {
+    let title: String
+    var trailing: String? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).font(DashFont.cardTitle).foregroundStyle(Ink.primary)
+                    Spacer(minLength: Space.s)
+                    if let trailing { Text(trailing).font(DashFont.body).foregroundStyle(Ink.secondary) }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(DashFont.cardTitle).foregroundStyle(Ink.primary)
+                    if let trailing { Text(trailing).font(DashFont.body).foregroundStyle(Ink.secondary) }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: Space.xxl) {
+                content
+            }
+        }
+        .dashCard()
+    }
+}
+
+/// The Through-the-day pattern, used everywhere: a title with its value on the right, the content
+/// (usually a chart) under it, and one plain grey sentence. With `info`, a small info button after the
+/// title opens that metric's explainer card.
+struct Module<Content: View>: View {
+    let title: String
+    var value: String? = nil
+    var ink: Color = Ink.primary
+    var caption: String? = nil
+    var info: Explainer? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            ChartTitle(title: title, value: value, color: ink, info: info)
+            content
+            if let caption { ChartCaption(caption) }
+        }
+    }
+}
+
+/// A module's title, with its value on the right in the metric's ink, on one baseline. The words are
+/// hidden from VoiceOver (the chart's own summary says them); the info button, when there is one, is not.
+struct ChartTitle: View {
+    let title: String
+    let value: String?
+    var color: Color = Ink.primary
+    var info: Explainer? = nil
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                Text(title).font(DashFont.moduleTitle).foregroundStyle(Ink.primary)
+                    .accessibilityHidden(true)
+                if let info { ExplainerButton(explainer: info) }
+            }
+            Spacer(minLength: Space.s)
+            if let value {
+                Text(value).font(DashFont.moduleValue).foregroundStyle(color).lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// The one plain line under every chart: what it shows.
+struct ChartCaption: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(DashFont.caption)
+            .foregroundStyle(Ink.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What a card or module says when it has nothing to show: a quiet symbol and the sentence, centred,
+/// with a minimum height so the card doesn't collapse. `context` names the metric for VoiceOver ("HRV.
+/// No data in these days.") where the chart title is hidden from it.
+struct EmptyState: View {
+    let text: String
+    let symbol: String
+    let context: String?
+
+    init(_ text: String, symbol: String = "waveform.path", context: String? = nil) {
+        self.text = text
+        self.symbol = symbol
+        self.context = context
+    }
+
+    var body: some View {
+        VStack(spacing: Space.s) {
+            Image(systemName: symbol)
+                .font(.title2)
+                .foregroundStyle(Ink.secondary)
+            Text(text)
+                .font(DashFont.body)
+                .foregroundStyle(Ink.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 96)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(context.map { "\($0). \(text)" } ?? text)
+    }
+}
+
+/// A settings row: the label, and its value in `Ink.secondary` (the system's secondary grey is about
+/// 3.4:1 on the page and the card, below AA).
+struct ValueRow: View {
+    let label: String
+    let value: String
+
+    init(_ label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+
+    var body: some View {
+        LabeledContent {
+            Text(value).foregroundStyle(Ink.secondary)
+        } label: {
+            Text(label)
+        }
+    }
+}
+
+/// A coloured square for a stage name.
+struct Swatch: View {
+    let color: Color
+    @ScaledMetric(relativeTo: .footnote) var size: CGFloat = 10
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(color).frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A hairline between rows.
+struct Hairline: View {
+    var body: some View {
+        Rectangle().fill(Surface.hairline).frame(height: 0.5).accessibilityHidden(true)
+    }
+}
+
+/// A thin horizontal bar, 0 to 100, on the track (`Surface.track`).
+struct PercentBar: View {
+    let value: Int
+    let color: Color
+    @ScaledMetric private var height: CGFloat
+
+    init(value: Int, color: Color, height: CGFloat = 6) {
+        self.value = value
+        self.color = color
+        _height = ScaledMetric(wrappedValue: height, relativeTo: .body)
+    }
+
+    var body: some View {
+        Capsule()
+            .fill(Surface.track)
+            .frame(height: height)
+            .overlay(alignment: .leading) {
+                GeometryReader { g in
+                    Capsule().fill(color).frame(width: g.size.width * CGFloat(max(0, min(value, 100))) / 100)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Score ring and brand mark
+
+/// A score's ring: a flat arc in the metric's mark colour on the track (`Surface.track`), the number inside.
+/// Today's Activity in progress ("In progress") draws its arc faded, so a morning score never reads as
+/// final. With no score, only the track and an en dash.
+struct ScoreRing: View {
+    let score: Int?
+    let color: Color
+    var inProgress = false
+    @ScaledMetric private var scaled: CGFloat
+    /// The ring stops growing here with larger text (the hero's three must fit a 375pt-wide phone).
+    let maxSize: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var shown = false
+
+    init(score: Int?, color: Color, inProgress: Bool = false, size: CGFloat = 84,
+         maxSize: CGFloat = .infinity) {
+        self.score = score
+        self.color = color
+        self.inProgress = inProgress
+        self.maxSize = maxSize
+        _scaled = ScaledMetric(wrappedValue: size, relativeTo: .title)
+    }
+
+    private var size: CGFloat { min(scaled, maxSize) }
+
+    private var fraction: CGFloat { CGFloat(max(0, min(score ?? 0, 100))) / 100 }
+
+    var body: some View {
+        let line = size * 0.10
+        ZStack {
+            // The track and the arc (Shared/ScoreArc.swift, shared with the widget); the animation stays here.
+            ScoreArc(fraction: score == nil ? nil : (shown ? fraction : 0), color: color, lineWidth: line,
+                     faded: inProgress ? inProgressOpacity(colorScheme) : 1)
+            Text(score.map(String.init) ?? "–")
+                .font(DashFont.heroNumber)
+                .foregroundStyle(score == nil ? Ink.secondary : Ink.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: size * 0.7)
+        }
+        .frame(width: size, height: size)
+        .onAppear {
+            if reduceMotion {
+                shown = true
+            } else {
+                withAnimation(.spring(duration: 0.8)) { shown = true }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The app's mark: three concentric arcs in the three score colours (Readiness, Sleep, Activity).
+struct BrandMark: View {
+    var size: CGFloat = 96
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @State var shown = false
+
+    var body: some View {
+        // 8pt strokes with 5pt gaps at 96pt: diameters 96, 70 and 44, so the inner arc reads as a ring.
+        let line = size * 8 / 96
+        let step = 2 * (line + size * 5 / 96)
+        ZStack {
+            arc(Metric.readiness, trim: 0.9, diameter: size, line: line)
+            arc(Metric.sleep, trim: 0.75, diameter: size - step, line: line)
+            arc(Metric.activity, trim: 0.6, diameter: size - 2 * step, line: line)
+        }
+        .frame(width: size, height: size)
+        .onAppear {
+            if reduceMotion {
+                shown = true
+            } else {
+                withAnimation(.spring(duration: 1.0)) { shown = true }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func arc(_ color: Color, trim: CGFloat, diameter: CGFloat, line: CGFloat) -> some View {
+        ZStack {
+            Circle().strokeBorder(Surface.track, lineWidth: line)
+            Circle()
+                .inset(by: line / 2)
+                .trim(from: 0, to: shown ? trim : 0)
+                .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: diameter, height: diameter)
+    }
+}
+
+// MARK: - Stats, banner, calibrating
+
+/// A label over a number and its unit, with no box around it (battery level, drain, time left).
+/// A third of a phone's row is narrow: "100" with a battery symbol and "%" did not fit and the number
+/// wrapped ("10" over "0"). The number and its unit are one Text on one line: the symbol gives way
+/// first, and only then do the number and unit shrink together (never the unit alone to "…").
+struct StatColumn: View {
+    let label: String
+    let value: String
+    var unit: String = ""
+    var symbol: String? = nil
+    var symbolColor: Color = Ink.secondary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.footnote).foregroundStyle(Ink.secondary)
+            ViewThatFits(in: .horizontal) {
+                if symbol != nil { reading(withSymbol: true) }
+                reading(withSymbol: false)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func reading(withSymbol: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            if withSymbol, let symbol {
+                Image(systemName: symbol).font(.body).foregroundStyle(symbolColor).accessibilityHidden(true)
+            }
+            valueAndUnit
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+
+    /// "100 %" as one Text, so it scales as a whole and the unit is never cut off on its own.
+    private var valueAndUnit: Text {
+        let number = Text(verbatim: value).font(DashFont.statNumber).foregroundStyle(Ink.primary)
+        guard !unit.isEmpty else { return number }
+        let unitText = Text(verbatim: unit).font(DashFont.unit).foregroundStyle(Ink.secondary)
+        return Text("\(number) \(unitText)").font(DashFont.unit)
+    }
+}
+
+/// A row of StatColumns with hairlines between them; a column at accessibility sizes.
+struct StatRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) var typeSize
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Space.m) { content }
+        } else {
+            HStack(alignment: .top, spacing: Space.m) { content }
+        }
+    }
+}
+
+/// The hairline between two StatColumns (hidden when they stack).
+struct StatDivider: View {
+    @Environment(\.dynamicTypeSize) var typeSize
+
+    var body: some View {
+        if !typeSize.isAccessibilitySize {
+            Rectangle().fill(Surface.hairline).frame(width: 0.5, height: 32).accessibilityHidden(true)
+        }
+    }
+}
+
+/// Something that needs attention: a card with a thin amber edge, its symbol and one sentence, and
+/// optionally the one button that does what the sentence asks ("Show this phone's data").
+struct Banner: View {
+    let text: String
+    let symbol: String
+    var actionTitle: String? = nil
+    var action: () -> Void = {}
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: symbol).foregroundStyle(Status.fairInk).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text(text)
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let actionTitle {
+                    Button(actionTitle, action: action)
+                        .font(DashFont.body.weight(.semibold))
+                        .tint(Ink.primary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, Space.m)
+        .overlay(alignment: .leading) {
+            Capsule().fill(Status.fair).frame(width: 3)
+        }
+        .dashCard()
+        .accessibilityElement(children: actionTitle == nil ? .combine : .contain)
+    }
+}
+
+/// A settings row's label with its symbol in a fixed 28pt column, so rows with wide symbols
+/// (dot.radiowaves.left.and.right) and narrow ones (folder) start their words at the same place.
+struct RowIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+            configuration.icon
+                .frame(width: 28, alignment: .center)
+            configuration.title
+        }
+    }
+}
+
+/// While Readiness has fewer than 3 nights to compare with: "Calibrating · 2 of 3 nights · Readiness is
+/// a rough estimate until then" with a small bar, so the honest words are on screen. VoiceOver reads the
+/// full sentence.
+struct CalibratingPill: View {
+    let nights: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text(DashboardWording.calibratingShort(nights: nights))
+                .font(.footnote)
+                .foregroundStyle(Ink.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            ProgressView(value: Double(max(0, min(nights, 3))), total: 3)
+                .tint(Metric.readiness)
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Surface.track, in: RoundedRectangle(cornerRadius: Radius.inner, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(DashboardWording.calibrating(nights: nights))
+    }
+}
+
+/// Placeholder content while the first read runs: shaped like the real cards, gently pulsing (still
+/// with Reduce Motion), never a bare spinner.
+struct LoadingPulse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+
+    func body(content: Content) -> some View {
+        Group {
+            if reduceMotion {
+                content.redacted(reason: .placeholder).opacity(0.7)
+            } else {
+                content
+                    .redacted(reason: .placeholder)
+                    .phaseAnimator([0.55, 1.0]) { view, phase in
+                        view.opacity(phase)
+                    } animation: { _ in
+                        .easeInOut(duration: 1.2)
+                    }
+            }
+        }
+    }
+}
+
+// MARK: - Charts
+
+/// One point of a line, on a time or on a day's label. Points with the same `segment` are joined; a new
+/// segment starts after a gap, so a line never bridges missing readings.
+struct LinePoint<X: Plottable>: Identifiable {
+    let id: Int
+    let x: X
+    let y: Double
+    let segment: Int
+}
+
+/// The one way every line is drawn: 2pt, round caps, monotone (it never overshoots a real reading),
+/// broken at gaps, a dot for a lone reading, and a ringed dot on the last point. No other dots.
+struct DashLine<X: Plottable>: ChartContent {
+    let points: [LinePoint<X>]
+    let color: Color
+    var interpolation: InterpolationMethod = .monotone
+    var endDot = true
+
+    /// Readings with no neighbour in their segment: drawn as a small dot, or they would not show.
+    private var lonely: [LinePoint<X>] {
+        var counts: [Int: Int] = [:]
+        for p in points { counts[p.segment, default: 0] += 1 }
+        return points.filter { counts[$0.segment] == 1 }
+    }
+
+    var body: some ChartContent {
+        ForEach(points) { p in
+            LineMark(x: .value("X", p.x), y: .value("Value", p.y), series: .value("Segment", p.segment))
+                .foregroundStyle(color)
+                .interpolationMethod(interpolation)
+                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        }
+        ForEach(lonely) { p in
+            PointMark(x: .value("X", p.x), y: .value("Value", p.y))
+                .foregroundStyle(color)
+                .symbolSize(16)
+        }
+        if endDot, let last = points.last {
+            PointMark(x: .value("X", last.x), y: .value("Value", last.y))
+                .foregroundStyle(Surface.card)
+                .symbolSize(90)
+            PointMark(x: .value("X", last.x), y: .value("Value", last.y))
+                .foregroundStyle(color)
+                .symbolSize(36)
+        }
+    }
+}
+
+/// Where a chart's selection crosshair is: a thin grey rule.
+struct ScrubRule<X: Plottable>: ChartContent {
+    let x: X?
+
+    var body: some ChartContent {
+        if let x {
+            RuleMark(x: .value("Selected", x))
+                .foregroundStyle(Ink.secondary.opacity(0.4))
+                .lineStyle(StrokeStyle(lineWidth: 1))
+        }
+    }
+}
+
+/// The width of every chart's right-hand label column. One value for every chart, so plots stacked in
+/// one card (the hypnogram over the overnight heart rate, the three Through-the-day charts) line up.
+let axisLabelColumn: CGFloat = 40
+
+/// The y axis of every chart: labels on the right in a fixed-width column (so stacked plots line up),
+/// a hairline at each tick, no ticks.
+func dashYAxis(_ ticks: [Double], format: @escaping (Double) -> String) -> some AxisContent {
+    AxisMarks(position: .trailing, values: ticks) { v in
+        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+            .foregroundStyle(Surface.hairline)
+        AxisValueLabel {
+            if let d = v.as(Double.self) {
+                Text(format(d))
+                    .font(DashFont.axis)
+                    .foregroundStyle(Ink.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: axisLabelColumn, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// A gridline with no label, for a value every reader already knows (100 on a score row).
+func quietGridLine(_ value: Double) -> some AxisContent {
+    AxisMarks(position: .trailing, values: [value]) { _ in
+        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+            .foregroundStyle(Surface.hairline)
+    }
+}
+
+/// A time axis on the ring's clock every `hours` hours, labelled "00:00", "06:00", with a dashed
+/// vertical line at each label (they let the eye read across the stacked charts). A screenshot of the app
+/// shows each label starting just to the right of its line and running to the right.
+func clockAxis(every hours: Int) -> some AxisContent {
+    AxisMarks(values: .stride(by: .hour, count: hours, calendar: DashboardDates.calendar)) { value in
+        AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            .foregroundStyle(Surface.hairline)
+        AxisValueLabel(centered: false, anchor: .top) {
+            if let date = value.as(Date.self) {
+                Text(DashboardDates.clock(date)).font(DashFont.axis).foregroundStyle(Ink.secondary)
+            }
+        }
+    }
+}
+
+/// The night charts' time axis, styled as `clockAxis`: a dashed line at every hour of `NightAxis.lines`
+/// inside `domain`, and a label only at the hours of `NightAxis.labels`, the ones with at least
+/// `labelRoom` of the domain (a share, from `NightAxis.labelRoom`) between them and its end. A label
+/// starts just to the right of its line, so the app asks for room before the right end of the plot
+/// ("07:00" for a night that ended at 07:10 showed as "…"), and none at the left end. Both night charts
+/// get the same domain, so their lines line up.
+@AxisContentBuilder
+func nightClockAxis(every hours: Int, domain: ClosedRange<Date>, labelRoom: Double) -> some AxisContent {
+    AxisMarks(values: NightAxis.lines(every: hours, domain: domain, calendar: DashboardDates.calendar)) { _ in
+        AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            .foregroundStyle(Surface.hairline)
+    }
+    AxisMarks(values: NightAxis.labels(every: hours, domain: domain, calendar: DashboardDates.calendar,
+                                       labelRoom: labelRoom)) { value in
+        AxisValueLabel(centered: false, anchor: .top) {
+            if let date = value.as(Date.self) {
+                Text(DashboardDates.clock(date)).font(DashFont.axis).foregroundStyle(Ink.secondary)
+            }
+        }
+    }
+}
+
+/// The share of a night chart's plot that the app asks a clock label to have before the plot's right end,
+/// for `nightClockAxis`: the label's width (`labelWidth`, which the caller scales with the text size) and
+/// `NightAxis.labelGap`, over the chart's width less `NightAxis.plotInset` (the label column and the space
+/// beside it).
+func nightLabelRoom(chartWidth: CGFloat, labelWidth: CGFloat) -> Double {
+    NightAxis.labelRoom(labelWidth: Double(labelWidth), gap: NightAxis.labelGap,
+                        plotWidth: Double(chartWidth) - NightAxis.plotInset)
+}
+
+/// The trend charts' x axis: one category per day, a few labels, and no vertical lines (they would fall
+/// between days). Up to 6 days every day is labelled: picking 4 of 5 left a wide gap where a labelled day
+/// seemed to be missing ("Nov 14 … Nov 16"). From 7 days, 4 labels (every other day for a week).
+func dayAxis(_ labels: [String]) -> some AxisContent {
+    AxisMarks(values: DashboardWording.axisLabels(labels, count: labels.count <= 6 ? labels.count : 4)) { value in
+        AxisValueLabel(centered: true) {
+            if let label = value.as(String.self) {
+                Text(label).font(DashFont.axis).foregroundStyle(Ink.secondary)
+            }
+        }
+    }
+}
+
+/// The smallest step-aligned range that holds the values (and bands), at least `minSpan` wide, with an
+/// even number of steps so the middle tick lands on a step. Only the view changes, never a value.
+func niceDomain(_ values: [Double], band: [ClosedRange<Double>] = [], minSpan: Double,
+                step: Double) -> ClosedRange<Double> {
+    let all = values + band.flatMap { [$0.lowerBound, $0.upperBound] }
+    guard step > 0, let mn = all.min(), let mx = all.max() else { return 0...max(minSpan, 1) }
+    var lo = (mn / step).rounded(.down) * step
+    var hi = (mx / step).rounded(.up) * step
+    if hi <= lo { hi = lo + step }
+    var growTop = true
+    while hi - lo < minSpan - 1e-9 {
+        if growTop { hi += step } else { lo -= step }
+        growTop.toggle()
+    }
+    if Int(((hi - lo) / step).rounded()) % 2 == 1 {
+        if hi - mx <= mn - lo { hi += step } else { lo -= step }
+    }
+    if lo < 0 && mn >= 0 {
+        hi -= lo
+        lo = 0
+    }
+    return lo...hi
+}
+
+/// Bottom, middle and top of a domain: three ticks.
+func threeTicks(_ d: ClosedRange<Double>) -> [Double] {
+    [d.lowerBound, (d.lowerBound + d.upperBound) / 2, d.upperBound]
+}
+
+/// Steps-style axis labels: "0", "5k", "10k" (or "750" under a thousand).
+func compactCount(_ v: Double) -> String {
+    if abs(v) >= 1000 {
+        let k = v / 1000
+        return k == k.rounded() ? "\(Int(k))k" : DashboardWording.number(k, decimals: 1) + "k"
+    }
+    return DashboardWording.number(v, decimals: 0)
+}
+
+/// A clock time "14:20" for a chart position on the ring's clock (see DashboardDates).
+func ringClockMinute(_ date: Date) -> String {
+    let c = DashboardDates.calendar.dateComponents([.hour, .minute], from: date)
+    return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+}

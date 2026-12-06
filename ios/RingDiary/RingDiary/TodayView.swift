@@ -1,0 +1,694 @@
+import Charts
+import RingDiaryCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The three tabs, once there is something to show: Today (how am I today?), Trends (the last 7 or 30
+/// days) and Ring (the ring, its battery and the settings). Trends and the battery don't depend on the
+/// chosen day, so the tabs share one DashboardModel.
+enum AppTab: Hashable {
+    case today, trends, ring
+}
+
+struct MainTabs: View {
+    @EnvironmentObject var model: SummaryModel
+    @EnvironmentObject var ring: RingSyncModel
+    @StateObject var dash = DashboardModel()
+    @State var tab: AppTab = .today
+
+    var body: some View {
+        TabView(selection: $tab) {
+            TodayView(dash: dash)
+                .tabItem { Label("Today", systemImage: "sun.max") }
+                .tag(AppTab.today)
+            TrendsScreen(dash: dash)
+                .tabItem { Label("Trends", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(AppTab.trends)
+            RingScreen(dash: dash)
+                .tabItem { Label("Ring", systemImage: "circle.circle") }
+                .tag(AppTab.ring)
+        }
+        .task(id: ring.phoneDataVersion) {
+            dash.reload(store: ring.dashboardStore)
+        }
+        .task {
+            // Just set up with the ring and none chosen yet: open where Choose my ring lists the rings, unless a
+            // notification tap has already chosen the tab.
+            if !model.isDemo, tab == .today, ring.startedWithRing, !ring.hasRing, !model.hasFolder { tab = .ring }
+            // Sample mode only (screenshots): open the tab the screenshot shows.
+            guard model.isDemo, let screen = model.demoScreen else { return }
+            switch screen {
+            case "trends", "trends-day", "trends-recovery", "trends-week", "trends-week-more": tab = .trends
+            case "battery", "battery-nights", "settings", "ring-mac", "ring-backups": tab = .ring
+            default: break
+            }
+        }
+        // A tap on the Monday notification (NotificationRouter): open the tab it asked for, also when the
+        // tap came before the tabs appeared (a tap that launched the app), and clear the request.
+        .onChange(of: ring.requestedTab, initial: true) { _, requested in
+            guard let requested else { return }
+            tab = requested
+            ring.requestedTab = nil
+        }
+        // A tap on the home screen widget: Today, on the day the tile showed. Opening the app this way runs
+        // exactly what opening it from its icon runs; no sync rule changes.
+        .onOpenURL { url in
+            guard WidgetShare.opensToday(url) else { return }
+            tab = .today
+            dash.open(day: WidgetShare.requestedDay(url), store: ring.dashboardStore)
+        }
+    }
+}
+
+/// Pull down to sync, the same on Today, Trends and the Ring tab: the Mac's summary and this phone's days
+/// are read again (also the retry after a failed read), and with a ring chosen "Sync now" starts, the
+/// one the Ring tab's button starts (`RingSyncModel.syncNow`). It asks the ring nothing else.
+@MainActor
+enum PullToSync {
+    static func run(summary: SummaryModel, dash: DashboardModel, ring: RingSyncModel) {
+        summary.reload()
+        dash.reload(store: ring.dashboardStore)
+        if ring.hasRing { ring.syncNow() }
+    }
+}
+
+/// When the chart crosshair last moved, so a horizontal drag on a chart never also swipes the day.
+/// A plain reference: writing it never redraws the screen.
+final class ScrubClock {
+    var at = Date.distantPast
+}
+
+/// The Today tab. With ring data on this phone it shows the phone's own dashboard for any of the last
+/// 30 days with data. Without it, or when the person picks "Your Mac", it shows the summary the Mac
+/// wrote, with a note when the Mac stopped syncing.
+struct TodayView: View {
+    @EnvironmentObject var model: SummaryModel
+    @EnvironmentObject var ring: RingSyncModel
+    @ObservedObject var dash: DashboardModel
+    @State var picking = false
+    @State var scrolled = false
+    @State var scrubClock = ScrubClock()
+
+    var source: TodaySource { ring.source(macSummary: model.summary) }
+
+    /// The day the cards show: "Today", "Yesterday" or "Sat 14 Nov". The Mac's summary is always
+    /// "Today". It is the large header at the top, and the bar's title once that has scrolled away.
+    var screenTitle: String {
+        guard source == .ring, let day = dash.selected, let today = dash.today else { return "Today" }
+        return DashboardWording.dayTitle(day, today: today)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.xl) {
+                        switch source {
+                        case .ring:
+                            phoneContent(proxy)
+                        case .mac:
+                            if let s = model.summary { macContent(s, proxy: proxy) }
+                        case .none:
+                            noneContent
+                        }
+                    }
+                    .padding(.top, Space.xs)
+                    .padding(.bottom, Space.xxl)
+                }
+                .dashPage()
+                .onScrollGeometryChange(for: Bool.self) { g in
+                    g.contentOffset.y + g.contentInsets.top > 56
+                } action: { _, isScrolled in
+                    scrolled = isScrolled
+                }
+                .refreshable {
+                    PullToSync.run(summary: model, dash: dash, ring: ring)
+                }
+                .task { await demoScroll(proxy) }
+            }
+            .navigationTitle(scrolled ? screenTitle : "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    sourceMenu
+                }
+                ToolbarItem(placement: .principal) {
+                    // Empty at the top of the page (the day header is the title there), so no stray
+                    // chevron sits in the bar. Once the header has scrolled away: the day, and its menu.
+                    BarDayTitle(shown: scrolled, title: screenTitle,
+                                menu: source == .ring && !dash.days.isEmpty,
+                                dash: dash, store: ring.dashboardStore)
+                }
+            }
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result {
+                    model.usePickedFolder(url)
+                }
+            }
+        }
+    }
+
+    // MARK: this phone
+
+    @ViewBuilder func phoneContent(_ proxy: ScrollViewProxy) -> some View {
+        if let index = dash.index {
+            let shownDay = dash.selected ?? index.today
+            DayHeader(dash: dash, store: ring.dashboardStore,
+                      subtitle: DashboardWording.daySubtitle(shownDay, today: index.today, synced: syncedClock,
+                                                             updating: ring.isSyncing),
+                      updating: ring.isSyncing && shownDay == index.today)
+            banners
+            if let page = dash.shownPage {
+                dayCards(page, today: index.today, proxy: proxy)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in
+                        // A drag that moved a chart's crosshair is not a swipe.
+                        guard Date().timeIntervalSince(scrubClock.at) > 0.6 else { return }
+                        let dx = v.translation.width, dy = v.translation.height
+                        guard abs(dx) > 80, abs(dx) > abs(dy) * 2 else { return }
+                        dash.move(dx < 0 ? 1 : -1, store: ring.dashboardStore)
+                    })
+            } else if dash.busy {
+                // Never the previous day's cards under this day's title.
+                dayNotice("Your ring is syncing… this day appears when it ends.", spinning: true)
+            } else if dash.failed {
+                dayNotice(Self.readFailed, spinning: false)
+            } else if let previous = dash.page {
+                // The chosen day is being read (a moment): the previous day stays in place, dimmed,
+                // so the screen doesn't jump. VoiceOver skips it, so it is never read as this day.
+                dayCards(previous, today: index.today, proxy: proxy, live: false)
+                    .opacity(0.4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            } else {
+                LoadingCards(text: "Reading your ring data…")
+            }
+        } else if let s = ring.phoneSummary {
+            // No dashboard yet (still being read, or a sync runs on a phone without WAL): the scores as before.
+            PageHeader(title: "Today", subtitle: ring.lastSync.map { RingWording.fromRing(syncedAt: $0.at) },
+                       updating: ring.isSyncing)
+            banners
+            summaryCards(s, proxy: proxy)
+        } else if dash.failed {
+            PageHeader(title: "Today", subtitle: nil)
+            banners
+            dayNotice(Self.readFailed, spinning: false)
+        } else {
+            PageHeader(title: "Today", subtitle: dash.busy ? "Your ring is syncing…" : "Reading your ring data…",
+                       updating: true)
+            banners
+            LoadingCards(text: dash.busy ? "Your ring is syncing…" : "Reading your ring data…")
+        }
+        footer(lastSync: nil)
+            .id("end")
+    }
+
+    static let readFailed = "Couldn't read your ring data just now. Pull down to try again."
+
+    /// "07:42", or "yesterday 07:42": when this phone last synced the ring.
+    var syncedClock: String? {
+        guard let last = ring.lastSync else { return nil }
+        return String(RingWording.lastSynced(last.at, battery: nil).dropFirst("Last synced ".count))
+    }
+
+    /// The app's expiry, only when it is close (2 days or less): otherwise it lives in the Ring tab.
+    var expiryLine: String? {
+        let status = AppExpiry.status(expiration: model.appExpiryDate)
+        switch status {
+        case .expired:
+            return AppExpiry.message(status)
+        case .worksUntil(_, let daysLeft):
+            return daysLeft <= 2 ? AppExpiry.message(status) : nil
+        case .noProfile:
+            return nil
+        }
+    }
+
+    @ViewBuilder var banners: some View {
+        if let line = expiryLine {
+            Banner(text: line, symbol: "clock.badge.exclamationmark")
+        }
+        if let problem = ring.syncProblemText {
+            Banner(text: problem, symbol: "link")
+        }
+    }
+
+    /// In place of a day's cards: a sync is running, or the read failed.
+    func dayNotice(_ text: String, spinning: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            if spinning { ProgressView().controlSize(.small) }
+            Text(text)
+                .font(DashFont.body)
+                .foregroundStyle(Ink.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .dashCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The band word under a hero ring ("No score" when there is none).
+    static func heroBand(_ score: Int?) -> String {
+        score == nil ? "No score" : Wording.band(score).rawValue
+    }
+
+    /// `live` is false for the previous day's dimmed copy while the chosen day is read: that copy never
+    /// opens a sample-mode card.
+    @ViewBuilder func dayCards(_ page: DayPage, today: String, proxy: ScrollViewProxy,
+                               live: Bool = true) -> some View {
+        let isToday = page.iso == today
+        // Today's Activity is "In progress" until its steps were read at or after 21:00 (the time of the
+        // read, not the clock now: a 19:35 snapshot seen at 22:30 is not the whole day). Trends uses the
+        // same rule.
+        let activityLabel = DashboardWording.scoreBand(
+            page.activity.score,
+            inProgress: DashboardWording.activityInProgress(day: page.iso, today: today, stepsReadAt: ring.stepsAsOf))
+        // When today's steps were read, for today's Activity ("As of 07:42"); nil on a past day.
+        let stepsAsOf = todaysStepsReadAt(page, today: today)
+        VStack(alignment: .leading, spacing: Space.xl) {
+            ScoreHero(heading: screenTitle,
+                      scores: [
+                          HeroScore(title: "Readiness", score: page.readiness.score, color: Metric.readiness,
+                                    band: Self.heroBand(page.readiness.score)),
+                          HeroScore(title: "Sleep", score: page.sleep.score, color: Metric.sleep,
+                                    band: Self.heroBand(page.sleep.score)),
+                          HeroScore(title: "Activity", score: page.activity.score, color: Metric.activity,
+                                    band: activityLabel.muted ? activityLabel.text : Self.heroBand(page.activity.score),
+                                    inProgress: activityLabel.muted,
+                                    asOf: stepsAsOf.map { RingWording.hourMinute($0) }),
+                      ],
+                      note: isToday && ring.phoneSummary?.note?.day == page.iso ? ring.phoneSummary?.note : nil,
+                      vitals: page.stripVitals,
+                      calibratingNights: page.calibrating ? page.nights : nil,
+                      demoExplainer: live ? demoExplainer : nil)
+            ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
+                            ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
+                .id("Readiness")
+            ScoreDetailCard(title: "Sleep", block: page.sleep, color: Metric.sleep, ink: Metric.sleepInk,
+                            label: DashboardWording.scoreLabel(page.sleep.score))
+                .id("Sleep")
+            ScoreDetailCard(title: "Activity", block: page.activity, color: Metric.activity,
+                            ink: Metric.activityInk, label: activityLabel.text, inProgress: activityLabel.muted)
+                .id("Activity")
+            // The Ring tab's wake-up time, for today's bedtime line only.
+            LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil).id("night")
+            VitalsCard(page: page, isToday: isToday).id("vitals")
+            ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf).id("activity")
+            ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() }).id("day")
+            // The card follows the clock, read again every minute: before the wake-up time, today's card is for
+            // yesterday (an evening's tags tapped after midnight). Its day, its nights and whether last night is
+            // in all come from that one moment, never from the day the day list was last read on, so a page
+            // left open past midnight keeps its own day.
+            TimelineView(.everyMinute) { context in
+                let now = DashboardDates.fixedNow ?? context.date
+                let clockDay = DashboardDates.wallDay(now) ?? today
+                let tags = TagComparison.tagDay(page: page.iso, today: clockDay,
+                                                minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute)
+                DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now),
+                              trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+            }
+            .id("tags")
+        }
+    }
+
+    /// When today's steps were last read from the ring, for today's page only, and only when that read
+    /// was today (the Activity card's "As of" and its "not synced yet" shading).
+    func todaysStepsReadAt(_ page: DayPage, today: String) -> Date? {
+        guard let read = ring.stepsReadAt,
+              DashboardWording.stepsAsOfShown(readDay: DashboardDates.wallDay(read), day: page.iso, today: today)
+        else { return nil }
+        return read
+    }
+
+    /// Shown only when both the phone and the Mac have scores: which one Today shows.
+    @ViewBuilder var sourceMenu: some View {
+        if ring.canCompare(macSummary: model.summary) {
+            Menu {
+                Picker("Show scores from", selection: Binding(get: { source },
+                                                             set: { ring.preferredSource = $0 })) {
+                    Label("This phone", systemImage: "iphone").tag(TodaySource.ring)
+                    Label("Your Mac", systemImage: "desktopcomputer").tag(TodaySource.mac)
+                }
+            } label: {
+                // Words, not a lone device glyph: it says where the scores come from, and the chevron
+                // says it is a choice.
+                HStack(spacing: 4) {
+                    Image(systemName: source == .mac ? "desktopcomputer" : "iphone")
+                        .accessibilityHidden(true)
+                    Text(source == .mac ? "Your Mac" : "This phone")
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .foregroundStyle(Ink.secondary)
+                        .accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Ink.primary)
+            }
+            .tint(Ink.primary)
+            .accessibilityLabel("Show scores from")
+            .accessibilityValue(source == .mac ? "Your Mac" : "This phone")
+        }
+    }
+
+    // MARK: the Mac's summary
+
+    /// "Today" when the Mac's summary is today's; otherwise its own day ("Yesterday", "Fri 13 Nov"), so
+    /// an old summary never sits under a "Today" title.
+    func macTitle(_ s: TodaySummary) -> String {
+        guard Freshness.of(s) != .today else { return "Today" }
+        return DashboardWording.dayTitle(s.day, today: String(WallClock.isoMinute(Date()).prefix(10)))
+    }
+
+    @ViewBuilder func macContent(_ s: TodaySummary, proxy: ScrollViewProxy) -> some View {
+        let title = macTitle(s)
+        PageHeader(title: title,
+                   subtitle: "From your Mac" + (WallClock.clock(s.generatedAt).map { " · \($0)" } ?? ""),
+                   updating: model.state == .loading)
+        banners
+        if let msg = Freshness.of(s).macNote(phoneHasData: ring.phoneHasData) {
+            // The note asks the person to choose This phone: the banner's button does exactly that.
+            Banner(text: msg, symbol: "clock", actionTitle: ring.phoneHasData ? "Show this phone's data" : nil,
+                   action: { ring.preferredSource = .ring })
+        }
+        if case .problem(let text) = model.state {
+            Banner(text: text, symbol: "exclamationmark.triangle")
+        }
+        summaryCards(s, heading: title, proxy: proxy)
+        if ring.phoneHasData {
+            Text("The full dashboard (last night, vitals, trends and battery) uses this phone's own ring data. Choose This phone from the menu at the top left to see it.")
+                .font(.footnote)
+                .foregroundStyle(Ink.secondary)
+                .padding(.horizontal, 4)
+        }
+        footer(lastSync: s.lastSync.map { "Last ring sync \($0)" + (s.battery.percent.map { " · ring \($0)%" } ?? "") })
+            .id("end")
+    }
+
+    /// The three scores, the note and the 7 days, from a today.json-shaped summary: the same hero as
+    /// the phone's own dashboard, so both sources look the same.
+    @ViewBuilder func summaryCards(_ s: TodaySummary, heading: String = "Today", proxy: ScrollViewProxy) -> some View {
+        if let day = s.latest {
+            // Judged at the moment the summary was written, not now: an Activity score the Mac wrote at
+            // 08:02 is a morning's score ("In progress") even when it is read days later.
+            let written = WallClock.clock(s.generatedAt) != nil ? String(s.generatedAt.prefix(10))
+                                                                 : String(WallClock.isoMinute(Date()).prefix(10))
+            let hour = WallClock.clock(s.generatedAt).flatMap { Int($0.prefix(2)) } ?? Int(DashboardDates.nowHour())
+            let activityLabel = DashboardWording.scoreBand(day.activity, activityToday: day.date == written, hour: hour)
+            ScoreHero(heading: heading,
+                      scores: [
+                          HeroScore(title: "Readiness", score: day.readiness, color: Metric.readiness,
+                                    band: Self.heroBand(day.readiness)),
+                          HeroScore(title: "Sleep", score: day.sleep, color: Metric.sleep,
+                                    band: Self.heroBand(day.sleep)),
+                          HeroScore(title: "Activity", score: day.activity, color: Metric.activity,
+                                    band: activityLabel.muted ? activityLabel.text : Self.heroBand(day.activity),
+                                    inProgress: activityLabel.muted),
+                      ],
+                      note: s.note)
+            ScoreCard(title: "Readiness", score: day.readiness, ink: Metric.readinessInk,
+                      label: Wording.band(day.readiness).rawValue, reason: day.insights.readiness,
+                      footnote: day.calibrating ? "Still learning your 14-day average." : nil)
+                .id("Readiness")
+            ScoreCard(title: "Sleep", score: day.sleep, ink: Metric.sleepInk, label: Wording.band(day.sleep).rawValue,
+                      reason: day.insights.sleep, footnote: sleepLine(day))
+                .id("Sleep")
+            ScoreCard(title: "Activity", score: day.activity, ink: Metric.activityInk, label: activityLabel.text,
+                      reason: day.insights.activity, footnote: nil)
+                .id("Activity")
+        } else if let note = s.note {
+            NoteCard(note: note)
+        }
+        WeekStrip(days: s.days)
+    }
+
+    func sleepLine(_ d: TodaySummary.Day) -> String? {
+        guard let w = d.sleepWindow, w.count == 2,
+              let a = WallClock.clock(w[0]), let b = WallClock.clock(w[1]) else { return nil }
+        return "In bed \(a) to \(b)"
+    }
+
+    // MARK: nothing yet
+
+    @ViewBuilder var noneContent: some View {
+        PageHeader(title: "Today", subtitle: nil)
+        banners
+        if !model.hasFolder {
+            // Set up with the ring, no Mac folder: nothing to fetch, only the ring to find or sync.
+            dayNotice(ring.hasRing ? "No ring data yet. Keep the ring close to the phone and pull down to sync."
+                                   : "No ring chosen yet. Open the Ring tab and tap Choose my ring.",
+                      spinning: ring.isSyncing)
+        } else if case .problem(let text) = model.state {
+            Banner(text: text, symbol: "exclamationmark.triangle")
+            Button("Choose the folder again") { picking = true }
+                .buttonStyle(.bordered)
+        } else {
+            dayNotice("Getting your Mac's summary from iCloud…", spinning: true)
+        }
+    }
+
+    func footer(lastSync: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let lastSync {
+                Text(lastSync)
+            }
+            Text("Scores are simple documented estimates, not any ring maker's own. Sleep stages come from the ring.")
+            Text(Wording.notMedical)
+        }
+        .font(.footnote)
+        .foregroundStyle(Ink.secondary)
+        .padding(.horizontal, 4)
+        .padding(.top, Space.s)
+        // Room below the last line, inside the view that "end" scrolls to, so the page always ends with
+        // clear space above the floating tab bar.
+        .padding(.bottom, Space.xl)
+    }
+
+    // MARK: sample mode
+
+    /// Sample mode only: the explainer card a screenshot opens over the top of Today ("card-readiness",
+    /// "card-hrv"). Always nil outside sample mode.
+    var demoExplainer: Explainer? {
+        guard model.isDemo else { return nil }
+        switch model.demoScreen ?? "" {
+        case "card-readiness": return .readiness
+        case "card-hrv": return .hrv
+        default: return nil
+        }
+    }
+
+    /// Sample mode only: scroll to one part of Today for a screenshot.
+    func demoScroll(_ proxy: ScrollViewProxy) async {
+        guard model.isDemo, let screen = model.demoScreen,
+              ["note", "scores", "night", "vitals", "activity", "activity-today", "day", "end"].contains(screen)
+        else { return }
+        for _ in 0..<30 where dash.page == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if screen == "activity" || screen == "day" {
+            // A whole day: yesterday. This morning's today has only begun (the sample sync is at 07:42),
+            // as it would on a real phone at that hour.
+            let today = dash.page?.iso
+            dash.move(-1, store: ring.dashboardStore)
+            for _ in 0..<30 where dash.shownPage == nil || dash.shownPage?.iso == today {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        switch screen {
+        case "end": proxy.scrollTo("end", anchor: .bottom)
+        // The score cards from the Readiness card down (the hero, now with the vitals strip, is too tall
+        // to keep in view as well).
+        case "scores": proxy.scrollTo("Readiness", anchor: .top)
+        case "note": proxy.scrollTo("Sleep", anchor: .top)
+        // Today so far: the steps "As of 07:42" (the sample sync) and 07:42 to 10:15 (this screen's sample
+        // "now") shaded as not synced yet.
+        case "activity-today": proxy.scrollTo("activity", anchor: .top)
+        default: proxy.scrollTo(screen, anchor: .top)
+        }
+    }
+}
+
+/// The bar's title once the day header has scrolled away: the day, which also opens the list of days.
+/// Nothing at all while the header is on screen. It always sits in the same toolbar item, so showing it
+/// never rebuilds the page under it (the scroll position stays).
+struct BarDayTitle: View {
+    let shown: Bool
+    let title: String
+    let menu: Bool
+    @ObservedObject var dash: DashboardModel
+    let store: PhoneRingStore?
+
+    var body: some View {
+        if shown {
+            if menu {
+                Menu {
+                    Picker("Day", selection: Binding(get: { dash.selected ?? "" },
+                                                     set: { dash.choose($0, store: store) })) {
+                        ForEach(dash.days.reversed(), id: \.self) { iso in
+                            Text(DashboardWording.dayTitle(iso, today: dash.today ?? iso)).tag(iso)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(Ink.primary)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Ink.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .tint(Ink.primary)
+                .accessibilityLabel("Day shown")
+                .accessibilityValue(title)
+            } else {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Ink.primary)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+}
+
+/// While the first read runs: the hero and a score card's shapes, gently pulsing, never a bare
+/// spinner. VoiceOver hears the one sentence.
+struct LoadingCards: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            ScoreHero(heading: text,
+                      scores: [
+                          HeroScore(title: "Readiness", score: nil, color: Metric.readiness, band: "Loading"),
+                          HeroScore(title: "Sleep", score: nil, color: Metric.sleep, band: "Loading"),
+                          HeroScore(title: "Activity", score: nil, color: Metric.activity, band: "Loading"),
+                      ],
+                      note: nil)
+                // A placeholder: its rings open no card, since the real hero replaces it (and would
+                // close the card) as soon as the day is read.
+                .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: Space.l) {
+                ScoreHeader(title: "Readiness", score: nil, ink: Ink.secondary, label: "Loading")
+                Text("Your scores and what shaped them appear here in a moment.")
+                    .font(DashFont.body)
+                ContributorRow(name: "Resting heart rate", value: 80, color: Surface.track)
+                ContributorRow(name: "HRV balance", value: 80, color: Surface.track)
+            }
+            .dashCard()
+        }
+        .modifier(LoadingPulse())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+}
+
+/// One of the Mac's three scores: the same header as the phone's score cards, and its reason.
+struct ScoreCard: View {
+    let title: String
+    let score: Int?
+    let ink: Color
+    let label: String
+    let reason: String?
+    let footnote: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            ScoreHeader(title: title, score: score, ink: ink, label: label)
+            if let r = reason {
+                Text(Wording.spacedDurations(r))   // arrives worded ("7h 05m"): the phone's own gap
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let f = footnote {
+                Text(f).font(.footnote).foregroundStyle(Ink.secondary)
+            }
+        }
+        .dashCard()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The morning note on its own, for a summary with a note but no scores yet.
+struct NoteCard: View {
+    let note: TodaySummary.Note
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text("Morning note").font(DashFont.cardTitle).foregroundStyle(Ink.primary)
+                .accessibilityAddTraits(.isHeader)
+            Text(Wording.spacedDurations(note.text)).font(DashFont.body).foregroundStyle(Ink.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Wording.noteAuthor(note))
+                .font(DashFont.caption)
+                .foregroundStyle(Ink.secondary)
+            if note.newerData {
+                Text("Newer data arrived after this note was written. The scores above show the latest.")
+                    .font(DashFont.caption)
+                    .foregroundStyle(Ink.secondary)
+            }
+        }
+        .dashCard()
+    }
+}
+
+/// The Mac's last 7 days: Readiness and Sleep as two lines, named in the title row (no legend dots).
+struct WeekStrip: View {
+    let days: [TodaySummary.Day]
+    @ScaledMetric(relativeTo: .body) var chartHeight: CGFloat = 140
+
+    /// One line, broken where a day has no score. `offset` keeps the two lines' segments apart.
+    func line(_ value: (TodaySummary.Day) -> Int?, offset: Int) -> [LinePoint<String>] {
+        var out: [LinePoint<String>] = []
+        var segment = offset
+        for (k, d) in days.enumerated() {
+            if let v = value(d) {
+                out.append(LinePoint(id: k, x: WallClock.shortDay(d.date), y: Double(v), segment: segment))
+            } else if let last = out.last, last.segment == segment {
+                segment += 1
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        let readiness = line({ $0.readiness }, offset: 0)
+        let sleep = line({ $0.sleep }, offset: 1_000)
+        let labels = days.map { WallClock.shortDay($0.date) }
+        let lowest = (readiness + sleep).map(\.y).min() ?? 50
+        let lo = max(0, min(50, ((lowest - 10) / 10).rounded(.down) * 10))
+        let spoken: String = (readiness.map { p -> String in "\(p.x) Readiness \(Int(p.y))" }
+            + sleep.map { p -> String in "\(p.x) Sleep \(Int(p.y))" }).joined(separator: ", ")
+        DashCard(title: "Last 7 days") {
+            if readiness.isEmpty && sleep.isEmpty {
+                EmptyState("No scores yet.")
+            } else {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    HStack(spacing: 0) {
+                        Text("Readiness").foregroundStyle(Metric.readinessInk)
+                        Text("  ·  ").foregroundStyle(Ink.secondary)
+                        Text("Sleep").foregroundStyle(Metric.sleepInk)
+                    }
+                    .font(DashFont.moduleTitle)
+                    .accessibilityHidden(true)
+                    Chart {
+                        DashLine(points: readiness, color: Metric.readiness)
+                        DashLine(points: sleep, color: Metric.sleep)
+                    }
+                    .chartXScale(domain: labels)
+                    .chartYScale(domain: lo...100)
+                    .chartXAxis { dayAxis(labels) }
+                    .chartYAxis { dashYAxis(threeTicks(lo...100)) { DashboardWording.number($0, decimals: 0) } }
+                    .frame(height: chartHeight)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Readiness and Sleep over the last 7 days")
+                    .accessibilityValue(spoken)
+                    ChartCaption(DashboardWording.Caption.weekStrip)
+                }
+            }
+        }
+    }
+}

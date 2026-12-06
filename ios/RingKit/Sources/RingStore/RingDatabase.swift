@@ -1,0 +1,463 @@
+// RingStore: the phone's ring database. The same tables, rules and queries as the Mac's store.py.
+// Source of truth: store.py.
+//
+// Rules kept from store.py:
+// - raw replies go in with a plain INSERT, one new batch number per reply batch, and are never
+//   replaced, updated or deleted by the sync;
+// - samples are upserted per (kind, ts), so a newer reply for the same slot wins, except that a blank or
+//   zero never replaces a real reading; a real reading it replaces is kept in past_samples;
+// - a new sleep session replaces every stored session it overlaps or that has its start, with all of its
+//   stages, unless it is more than `nightDropLimitMinutes` shorter than one of them (then it is kept in
+//   past_sleep as 'refused' and the stored nights stay); each night it replaces is kept in past_sleep;
+// - a failed sync run never overwrites a successful run of the same minute;
+// - while `withNoDeletes` runs, any DELETE on samples or raw_packets aborts.
+import Foundation
+import RingTime
+
+/// One open ring database. Like `SQLiteConnection`, use it from one thread or actor at a time (the
+/// type is not `Sendable`); the app keeps one per actor or serial queue.
+public final class RingDatabase {
+    /// The open connection. Use it for queries RingStore does not offer yet; values always go in as
+    /// bindings (`SQL` cannot be built from runtime text).
+    public let connection: SQLiteConnection
+
+    /// Opens the database at `path` (":memory:" for a private in-memory one), sets the busy timeout and
+    /// brings the schema up to date with additive migrations only.
+    public init(path: String) throws {
+        connection = try SQLiteConnection(path: path)
+        try connection.setBusyTimeout(milliseconds: RingSchema.busyTimeoutMilliseconds)
+        try RingSchema.migrate(connection)
+    }
+
+    private init(readOnlyConnection: SQLiteConnection) {
+        self.connection = readOnlyConnection
+    }
+
+    /// Opens the database file at `path` read-only (`SQLiteConnection.openConcurrentReader`) while the
+    /// `RingDatabase` that opened and migrated it writes: the file must be in WAL mode (`enableWAL`).
+    /// Nothing is migrated, and every write is refused.
+    public static func openConcurrentReader(path: String) throws -> RingDatabase {
+        RingDatabase(readOnlyConnection: try SQLiteConnection.openConcurrentReader(path: path))
+    }
+
+    /// Puts the file in WAL mode (`SQLiteConnection.enableWAL`), so `openConcurrentReader` can read it
+    /// while this database writes. Changes no table, row or trigger.
+    public func enableWAL() throws {
+        try connection.enableWAL()
+    }
+
+    /// Copies the -wal file back into the database file and empties it (`SQLiteConnection.checkpointWAL`).
+    /// Throws when another connection's read or write kept it from finishing.
+    public func checkpointWAL() throws {
+        try connection.checkpointWAL()
+    }
+
+    /// A fresh in-memory database with the full schema (for tests and previews).
+    public static func inMemory() throws -> RingDatabase { try RingDatabase(path: ":memory:") }
+
+    // MARK: - Battery
+
+    /// Adds or replaces the reading for (ts, source).
+    public func addBattery(ts: WallMinute, percent: Int, charging: Bool?, source: String) throws {
+        try connection.execute("INSERT OR REPLACE INTO battery_log VALUES (?,?,?,?)",
+                               [.text(ts.iso), .integer(Int64(percent)), Self.flag(charging), .text(source)])
+    }
+
+    /// Battery readings from `since` on (all when nil), oldest first.
+    public func batteryHistory(since: WallMinute? = nil) throws -> [BatteryReading] {
+        try connection.query("SELECT ts, percent, charging, source FROM battery_log WHERE ts >= ? ORDER BY ts, source",
+                             [.text(since?.iso ?? "")]).map { r in
+            BatteryReading(ts: r[0].string ?? "", percent: r[1].int,
+                           charging: r[2].isNull ? nil : r[2].int != 0, source: r[3].string ?? "")
+        }
+    }
+
+    // MARK: - Sync runs
+
+    /// Records one sync run. Same-minute runs share a key: a failed run never overwrites a successful
+    /// one, and a successful one replaces a failed one. `notesJSON` is stored as given.
+    public func recordRun(ts: WallMinute, status: String, battery: Int?, notesJSON: String) throws {
+        try connection.execute("""
+            INSERT INTO sync_runs (synced_at, battery, notes, status) VALUES (?,?,?,?) \
+            ON CONFLICT(synced_at) DO UPDATE SET battery=excluded.battery, notes=excluded.notes, \
+            status=excluded.status WHERE COALESCE(sync_runs.status,'ok') != 'ok' OR excluded.status = 'ok'
+            """, [.text(ts.iso), SQLValue(battery), .text(notesJSON), .text(status)])
+    }
+
+    /// Whether a successful run was recorded at or after `since`.
+    public func syncedOK(since: WallMinute) throws -> Bool {
+        let n = try connection.scalar(
+            "SELECT COUNT(*) FROM sync_runs WHERE synced_at >= ? AND COALESCE(status,'ok')='ok'",
+            [.text(since.iso)])?.int ?? 0
+        return n > 0
+    }
+
+    // MARK: - Samples
+
+    /// Upserts one series; returns the number of rows given. A blank or zero never replaces a real
+    /// reading, and a real reading it replaces is kept in past_samples, so a later sync never erases one.
+    @discardableResult
+    public func upsertSeries(kind: String, rows: [SeriesPoint]) throws -> Int {
+        guard !rows.isEmpty else { return 0 }
+        try connection.transaction {
+            for row in rows {
+                let binding = [SQLValue.text(kind), SQLValue.text(row.ts.iso), SQLValue.real(row.value)]
+                try connection.execute("""
+                    INSERT OR IGNORE INTO past_samples SELECT kind, ts, value, 'replaced' FROM samples \
+                    WHERE kind = ? AND ts = ? AND COALESCE(value, 0) <> 0 AND COALESCE(?, 0) <> 0 \
+                    AND value IS NOT ?
+                    """, binding + [binding[2]])
+                try connection.execute("""
+                    INSERT INTO samples VALUES (?,?,?) ON CONFLICT (kind, ts) DO UPDATE \
+                    SET value = excluded.value \
+                    WHERE COALESCE(excluded.value, 0) <> 0 OR COALESCE(samples.value, 0) = 0
+                    """, binding)
+            }
+        }
+        return rows.count
+    }
+
+    /// Upserts steps, calories and distance in one transaction; returns the number of slots.
+    @discardableResult
+    public func upsertSteps(_ rows: [StepRow]) throws -> Int {
+        try connection.transaction {
+            try upsertSeries(kind: "steps", rows: rows.map { SeriesPoint(ts: $0.start, value: Double($0.steps)) })
+            try upsertSeries(kind: "calories", rows: rows.map { SeriesPoint(ts: $0.start, value: Double($0.calories)) })
+            try upsertSeries(kind: "distance", rows: rows.map { SeriesPoint(ts: $0.start, value: Double($0.distance)) })
+        }
+        return rows.count
+    }
+
+    /// A stored night's stages as one text (past_sleep.stages): ts|stage|minutes, joined by ';'
+    /// (store.py's night_stages_text).
+    public func nightStagesText(start: String) throws -> String {
+        try connection.query("SELECT ts, stage, minutes FROM sleep_stages WHERE session=? ORDER BY ts",
+                             [.text(start)])
+            .map { "\($0[0].string ?? "")|\($0[1].string ?? "")|\($0[2].int.map(String.init) ?? "")" }
+            .joined(separator: ";")
+    }
+
+    /// A night as past_sleep keeps it: start, end, wake day and stages text (store.py's stored_night).
+    public struct PastNight: Equatable {
+        public var start: String
+        public var end: String
+        public var wakeDay: String
+        public var stages: String
+    }
+
+    /// The stored night that starts at `start`, or nil.
+    public func storedNight(start: String) throws -> PastNight? {
+        guard let row = try connection.query("SELECT start, end, wake_day FROM sleep_sessions WHERE start=?",
+                                             [.text(start)]).first else { return nil }
+        return PastNight(start: row[0].string ?? "", end: row[1].string ?? "", wakeDay: row[2].string ?? "",
+                         stages: try nightStagesText(start: start))
+    }
+
+    /// A night sent again is refused when it is more than this many minutes shorter than a stored night it
+    /// would replace (store.py's NIGHT_DROP_LIMIT_MINUTES).
+    public static let nightDropLimitMinutes = 30
+
+    /// Whole minutes from `start` to `end` (ISO texts), as SQLite rounds them.
+    private func nightMinutes(start: String, end: String) throws -> Int {
+        try connection.scalar("SELECT CAST(ROUND((julianday(?) - julianday(?)) * 1440) AS INTEGER)",
+                              [.text(end), .text(start)])?.int ?? 0
+    }
+
+    /// The new night as `storedNight` would read it back: stage starts filled in, the last copy of a start wins.
+    private func newNight(_ s: SleepSession) -> PastNight {
+        var stages: [String: (String, Int)] = [:]
+        var t: WallMinute? = s.start
+        for stage in s.stages {
+            guard let ts = stage.start ?? t else { break }
+            stages[ts.iso] = (stage.stage, stage.minutes)
+            t = ts.adding(minutes: stage.minutes)
+        }
+        let text = stages.keys.sorted().map { "\($0)|\(stages[$0]!.0)|\(stages[$0]!.1)" }.joined(separator: ";")
+        return PastNight(start: s.start.iso, end: s.end.iso, wakeDay: s.wakeDay.iso, stages: text)
+    }
+
+    /// Adds a night to past_sleep; a night already there keeps its first reason (store.py's keep_past_night).
+    public func keepPastNight(_ night: PastNight, why: String) throws {
+        try connection.execute("INSERT OR IGNORE INTO past_sleep VALUES (?,?,?,?,?)",
+                               [.text(night.start), .text(night.end), .text(night.wakeDay), .text(night.stages),
+                                .text(why)])
+    }
+
+    /// Stores sleep sessions. The ring re-sends recent nights on every sync, sometimes with a revised
+    /// start or end, so a new session replaces any stored session it overlaps or that has the same start,
+    /// with all of that session's stages. Each night it replaces is kept in past_sleep, unless the new
+    /// copy is the same night again. A copy more than `nightDropLimitMinutes` shorter than a night it would
+    /// replace is refused (kept in past_sleep only), so a cut-off copy never erases a whole night.
+    /// Returns the number given.
+    @discardableResult
+    public func upsertSleep(_ sessions: [SleepSession]) throws -> Int {
+        try connection.transaction {
+            for s in sessions {
+                let sid = s.start.iso
+                let stale = try connection.query(
+                    "SELECT start FROM sleep_sessions WHERE start = ? OR (start < ? AND end > ?)",
+                    [.text(sid), .text(s.end.iso), .text(sid)]).compactMap { $0.first }
+                let replaced = try stale.compactMap { try $0.string.flatMap { try storedNight(start: $0) } }
+                let newLength = try nightMinutes(start: sid, end: s.end.iso)
+                if try replaced.contains(where: {
+                    try nightMinutes(start: $0.start, end: $0.end) - newLength > Self.nightDropLimitMinutes
+                }) {
+                    try keepPastNight(newNight(s), why: "refused")
+                    continue
+                }
+                for old in stale {
+                    try connection.execute("DELETE FROM sleep_stages WHERE session=?", [old])
+                    try connection.execute("DELETE FROM sleep_sessions WHERE start=?", [old])
+                }
+                try connection.execute("INSERT OR REPLACE INTO sleep_sessions VALUES (?,?,?)",
+                                       [.text(sid), .text(s.end.iso), .text(s.wakeDay.iso)])
+                var t: WallMinute? = s.start
+                for stage in s.stages {
+                    guard let ts = stage.start ?? t else { break }   // only past 9999-12-31
+                    try connection.execute("INSERT OR REPLACE INTO sleep_stages VALUES (?,?,?,?)",
+                                           [.text(sid), .text(ts.iso), .text(stage.stage),
+                                            .integer(Int64(stage.minutes))])
+                    t = ts.adding(minutes: stage.minutes)
+                }
+                let now = try storedNight(start: sid)
+                for night in replaced where night != now {
+                    try keepPastNight(night, why: "replaced")
+                }
+            }
+        }
+        return sessions.count
+    }
+
+    // MARK: - Raw packets
+
+    /// Stores one reply batch verbatim with a plain INSERT per packet. Each call gets its own batch
+    /// number (one more than the largest so far), so a re-parse replays batches exactly as received.
+    /// Returns the batch number.
+    @discardableResult
+    public func addRaw(syncedAt: WallMinute, label: String, packets: [[UInt8]]) throws -> Int64 {
+        try connection.transaction { () throws -> Int64 in
+            let batch = try connection.scalar("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets")?.int ?? 1
+            let bindings = packets.map { packet in
+                [SQLValue.text(syncedAt.iso), SQLValue.text(label), SQLValue.text(PacketHex.encode(packet)),
+                 SQLValue.integer(Int64(batch))]
+            }
+            try connection.executeBatch(
+                "INSERT INTO raw_packets (synced_at,label,hex,batch) VALUES (?,?,?,?)",
+                rows: bindings
+            )
+            return Int64(batch)
+        }
+    }
+
+    /// Every raw_packets row in id order.
+    public func rawPackets() throws -> [RawPacketRow] {
+        try connection.query("SELECT id, synced_at, label, hex, batch FROM raw_packets ORDER BY id").map { r in
+            RawPacketRow(id: Int64(r[0].int ?? 0), syncedAt: r[1].string ?? "", label: r[2].string ?? "",
+                         hex: r[3].string ?? "", batch: r[4].int.map { Int64($0) })
+        }
+    }
+
+    // MARK: - Reading
+
+    /// The `kind` series from `start` (inclusive) to `end` (exclusive), oldest first.
+    public func series(kind: String, start: WallMinute, end: WallMinute) throws -> [SeriesPoint] {
+        try connection.query("SELECT ts, value FROM samples WHERE kind=? AND ts>=? AND ts<? ORDER BY ts",
+                             [.text(kind), .text(start.iso), .text(end.iso)]).compactMap { r in
+            guard let ts = Self.minute(r[0]), let v = r[1].double else { return nil }
+            return SeriesPoint(ts: ts, value: v)
+        }
+    }
+
+    /// For every wake day in `startDay...endDay` (inclusive), the session `sleepForDay(_:)` gives for it
+    /// (the longest that ended that day, with its stages), in 2 queries instead of 2 a day. Days without
+    /// one are left out.
+    public func sleepSessions(from startDay: RingDay, to endDay: RingDay) throws -> [RingDay: SleepSession] {
+        let rows = try connection.query("""
+            SELECT wake_day, start, end FROM sleep_sessions \
+            WHERE wake_day >= ? AND wake_day <= ? \
+            ORDER BY wake_day, julianday(end)-julianday(start) DESC, rowid
+            """, [.text(startDay.iso), .text(endDay.iso)])
+        // A day's first row is the one `sleepForDay` takes (of equal lengths, the one stored first, as its
+        // own query gives). When that row's times do not read, the day has no night, as there.
+        var winners: [(day: RingDay, startText: String, start: WallMinute, end: WallMinute)] = []
+        var seenDays = Set<RingDay>()
+        for r in rows {
+            guard let dayText = r[0].string, let day = RingDay(iso: dayText), day.iso == dayText,
+                  seenDays.insert(day).inserted else { continue }
+            guard let startText = r[1].string, let start = Self.minute(r[1]),
+                  let end = Self.minute(r[2]) else { continue }
+            winners.append((day, startText, start, end))
+        }
+        guard !winners.isEmpty else { return [:] }
+        let minStart = winners.map(\.startText).min()!
+        let maxStart = winners.map(\.startText).max()!
+        let stageRows = try connection.query("""
+            SELECT session, ts, stage, minutes FROM sleep_stages \
+            WHERE session >= ? AND session <= ? ORDER BY session, ts
+            """, [.text(minStart), .text(maxStart)])
+        var stagesBySession: [String: [SleepStage]] = [:]
+        for r in stageRows {
+            guard let session = r[0].string, let ts = Self.minute(r[1]) else { continue }
+            stagesBySession[session, default: []].append(
+                SleepStage(start: ts, stage: r[2].string ?? "", minutes: r[3].int ?? 0)
+            )
+        }
+        var out: [RingDay: SleepSession] = [:]
+        for w in winners {
+            out[w.day] = SleepSession(start: w.start, end: w.end, stages: stagesBySession[w.startText] ?? [])
+        }
+        return out
+    }
+
+    /// The longest sleep session that ended on `day`, with its stages, or nil.
+    public func sleepForDay(_ day: RingDay) throws -> SleepSession? {
+        guard let row = try connection.query("""
+            SELECT start, end FROM sleep_sessions WHERE wake_day=? \
+            ORDER BY julianday(end)-julianday(start) DESC LIMIT 1
+            """, [.text(day.iso)]).first,
+              let start = Self.minute(row[0]), let end = Self.minute(row[1]) else { return nil }
+        let stages = try connection.query("SELECT ts, stage, minutes FROM sleep_stages WHERE session=? ORDER BY ts",
+                                          [row[0]]).compactMap { r -> SleepStage? in
+            guard let ts = Self.minute(r[0]) else { return nil }
+            return SleepStage(start: ts, stage: r[1].string ?? "", minutes: r[2].int ?? 0)
+        }
+        return SleepSession(start: start, end: end, stages: stages)
+    }
+
+    /// Whether any sample or sleep session is stored.
+    public func hasReadings() throws -> Bool {
+        try connection.scalar("""
+            SELECT EXISTS(SELECT 1 FROM samples) OR EXISTS(SELECT 1 FROM sleep_sessions)
+            """)?.int == 1
+    }
+
+    // store.py's day_metrics is not here: its one port is RingScores' `DayMetrics.compute` (with
+    // Python's compensated float sum), which `RingHistory.metrics(for:)` runs over `series` and
+    // `sleepForDay`. A second copy here would drift from the Mac in the last digit.
+
+    // MARK: - Morning notes
+
+    /// Adds or replaces the note for its day, every column at once.
+    public func saveNote(_ note: MorningNote) throws {
+        try connection.execute("""
+            INSERT OR REPLACE INTO morning_notes \
+            (day,created_at,facts,note_values,plain,fixed,source,ai_text,reason,sent,sent_instructions,sent_at) \
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            """, [.text(note.day.iso), .text(note.createdAt.iso), .text(note.facts), .text(note.noteValues),
+                  .text(note.plain), .text(note.fixed), .text(note.source), SQLValue(note.aiText),
+                  .text(note.reason), SQLValue(note.sent), SQLValue(note.sentInstructions), SQLValue(note.sentAt)])
+    }
+
+    /// The note for `day`, or nil.
+    public func note(for day: RingDay) throws -> MorningNote? {
+        guard let r = try connection.query("""
+            SELECT day,created_at,facts,note_values,plain,fixed,source,ai_text,reason,sent,sent_instructions,sent_at \
+            FROM morning_notes WHERE day=?
+            """, [.text(day.iso)]).first,
+              let d = r[0].string.flatMap(RingDay.init(iso:)), let created = Self.minute(r[1]) else { return nil }
+        return MorningNote(day: d, createdAt: created, facts: r[2].string ?? "", noteValues: r[3].string ?? "",
+                           plain: r[4].string ?? "", fixed: r[5].string ?? "", source: r[6].string ?? "",
+                           aiText: r[7].string, reason: r[8].string ?? "", sent: r[9].string,
+                           sentInstructions: r[10].string, sentAt: r[11].string)
+    }
+
+    // MARK: - Link log
+
+    /// link_log rows from `since` on: (minute, linked), linked nil when unknown.
+    public func linkSamples(since: WallMinute) throws -> [(ts: WallMinute, linked: Int?)] {
+        try connection.query("SELECT ts, linked FROM link_log WHERE ts >= ? ORDER BY ts", [.text(since.iso)])
+            .compactMap { r in Self.minute(r[0]).map { (ts: $0, linked: r[1].int) } }
+    }
+
+    // MARK: - Safety
+
+    /// How many `withNoDeletes` calls are running (they may nest).
+    private var noDeletesDepth = 0
+
+    /// Whether the no-deletes triggers are in force (inside `withNoDeletes`).
+    public var deletesBlocked: Bool { noDeletesDepth > 0 }
+
+    /// Runs `body` while any DELETE on samples or raw_packets, and any UPDATE of raw_packets, aborts.
+    /// The triggers are TEMP (this connection only) and are removed when the outermost call ends,
+    /// even on error; a nested call keeps the outer protection. Upserts on the same (kind, ts) still
+    /// work: REPLACE does not fire delete triggers while recursive_triggers is off. The sync runs inside
+    /// this (`RingHistory.record` and `RingHistory.syncSession`), so it can only ever add or update data.
+    public func withNoDeletes<T>(_ body: () throws -> T) throws -> T {
+        try enterNoDeletes()
+        defer { leaveNoDeletes() }
+        return try body()
+    }
+
+    /// The same for an asynchronous body (the phone's sync engine waits for the ring between replies).
+    /// It runs on the caller's actor (`isolation`), like every other use of this connection, and the
+    /// triggers stay in force across every suspension until the outermost call ends.
+    public func withNoDeletesAsync<T>(isolation: isolated (any Actor)? = #isolation,
+                                      _ body: () async throws -> T) async throws -> T {
+        try enterNoDeletes()
+        defer { leaveNoDeletes() }
+        return try await body()
+    }
+
+    /// Starts one `withNoDeletes` level: the outermost one creates the TEMP triggers.
+    private func enterNoDeletes() throws {
+        if noDeletesDepth > 0 {
+            noDeletesDepth += 1
+            return
+        }
+        do {
+            try connection.execute("PRAGMA recursive_triggers = OFF")
+            try connection.execute("""
+                CREATE TEMP TRIGGER IF NOT EXISTS guard_samples BEFORE DELETE ON main.samples \
+                BEGIN SELECT RAISE(ABORT, 'sync may not delete from samples'); END
+                """)
+            try connection.execute("""
+                CREATE TEMP TRIGGER IF NOT EXISTS guard_raw_packets BEFORE DELETE ON main.raw_packets \
+                BEGIN SELECT RAISE(ABORT, 'sync may not delete from raw_packets'); END
+                """)
+            try connection.execute("""
+                CREATE TEMP TRIGGER IF NOT EXISTS guard_raw_packets_update BEFORE UPDATE ON main.raw_packets \
+                BEGIN SELECT RAISE(ABORT, 'sync may not update raw_packets'); END
+                """)
+        } catch {
+            dropNoDeletesTriggers()
+            throw error
+        }
+        noDeletesDepth = 1
+    }
+
+    /// Ends one `withNoDeletes` level: the outermost one removes the triggers.
+    private func leaveNoDeletes() {
+        noDeletesDepth -= 1
+        if noDeletesDepth <= 0 {
+            noDeletesDepth = 0
+            dropNoDeletesTriggers()
+        }
+    }
+
+    private func dropNoDeletesTriggers() {
+        try? connection.execute("DROP TRIGGER IF EXISTS temp.guard_samples")
+        try? connection.execute("DROP TRIGGER IF EXISTS temp.guard_raw_packets")
+        try? connection.execute("DROP TRIGGER IF EXISTS temp.guard_raw_packets_update")
+    }
+
+    /// Whether PRAGMA integrity_check says "ok".
+    public func integrityOK() throws -> Bool {
+        try connection.scalar("PRAGMA integrity_check")?.string == "ok"
+    }
+
+    // MARK: - Helpers
+
+    private static func flag(_ value: Bool?) -> SQLValue {
+        value.map { .integer($0 ? 1 : 0) } ?? .null
+    }
+
+    /// A stored timestamp as a minute; text with seconds is accepted and the seconds dropped.
+    static func minute(_ value: SQLValue) -> WallMinute? {
+        guard let text = value.string else { return nil }
+        return WallMinute(iso: text) ?? WallSecond(iso: text)?.minute
+    }
+}
+
+/// A database belongs to one thread or actor at a time (see `SQLiteConnection`).
+@available(*, unavailable)
+extension RingDatabase: Sendable {}

@@ -1,0 +1,330 @@
+[
+ {
+  "name": "steps_multi_scaled",
+  "args": {
+   "packets": [
+    {
+     "hex": "43 f0 03 01 00 00 00 00 00 00 00 00 00 00 00 37"
+    },
+    {
+     "hex": "43 30 01 15 00 00 03 88 01 46 03 17 03 00 00 78"
+    },
+    {
+     "hex": "43 30 01 15 25 01 03 64 02 35 00 de 03 00 00 2e"
+    },
+    {
+     "hex": "43 30 01 15 5f 02 03 21 03 dc 03 9c 03 00 00 8f"
+    }
+   ]
+  },
+  "expect": {
+   "result": [
+    [
+     {
+      "dt": "2030-01-15T00:00"
+     },
+     838,
+     3920,
+     791
+    ],
+    [
+     {
+      "dt": "2030-01-15T09:15"
+     },
+     53,
+     6120,
+     990
+    ],
+    [
+     {
+      "dt": "2030-01-15T23:45"
+     },
+     988,
+     8010,
+     924
+    ]
+   ]
+  }
+ },
+ {
+  "name": "steps_unscaled",
+  "args": {
+   "packets": [
+    {
+     "hex": "43 f0 01 00 00 00 00 00 00 00 00 00 00 00 00 34"
+    },
+    {
+     "hex": "43 30 01 14 2c 00 01 78 00 2c 01 d2 00 00 00 2c"
+    }
+   ]
+  },
+  "expect": {
+   "result": [
+    [
+     {
+      "dt": "2030-01-14T11:00"
+     },
+     300,
+     120,
+     210
+    ]
+   ]
+  }
+ },
+ {
+  "name": "steps_no_data",
+  "args": {
+   "packets": [
+    {
+     "hex": "43 ff 00 01 00 00 00 00 00 00 00 00 00 00 00 43"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "steps_corrupt_bcd_and_slot",
+  "args": {
+   "packets": [
+    {
+     "hex": "43 f0 02 01 00 00 00 00 00 00 00 00 00 00 00 36"
+    },
+    {
+     "hex": "43 3a 01 0f 04 00 02 01 00 09 00 09 00 00 00 a6"
+    },
+    {
+     "hex": "43 30 01 15 60 01 02 01 00 01 00 01 00 00 00 ef"
+    },
+    {
+     "hex": "43 30 12 31 5f 01 02 05 00 06 00 07 00 00 00 2a"
+    }
+   ]
+  },
+  "expect": {
+   "result": [
+    [
+     {
+      "dt": "2030-12-31T23:45"
+     },
+     6,
+     50,
+     7
+    ]
+   ]
+  }
+ },
+ {
+  "name": "steps_short_and_foreign",
+  "args": {
+   "packets": [
+    {
+     "hex": "43 30 01"
+    },
+    {
+     "hex": ""
+    },
+    {
+     "hex": "15 01 00 00 00 00 00 00 00 00 00 00 00 00 00 16"
+    },
+    {
+     "hex": "43 f0 00 00 00 00 00 00 00 00 00 00 00 00 00 33"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_0",
+  "args": {
+   "packets": [
+    {
+     "hex": "48 20 73 42 0c 30 8d"
+    },
+    {
+     "hex": "a7 fc 00 90 ef 1e 6a c2"
+    },
+    {
+     "hex": "ea f0 32 2d a2 1a 24 b5 4a 21"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_1",
+  "args": {
+   "packets": [
+    {
+     "hex": "22 bd cb 00 fc"
+    },
+    {
+     "hex": "0b ca ba 3e d6 a5 3e"
+    },
+    {
+     "hex": "72 6f ec"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_2",
+  "args": {
+   "packets": [
+    {
+     "hex": "af 22 7f 4f"
+    },
+    {
+     "hex": "75 45 69 0a 8c 70 8f"
+    },
+    {
+     "hex": "8a 48 84 0b 38 87 e2 5f 10 1c f1 7f b0 91 62 3e ad 5d 57 24"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_3",
+  "args": {
+   "packets": [
+    {
+     "hex": "3e 76 9e f1 05 df 46 84 d3 8a bc b7 4a cd 66 fc 6b ad 54 ad"
+    },
+    {
+     "hex": "60 31 05 24 40 dc"
+    },
+    {
+     "hex": ""
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_4",
+  "args": {
+   "packets": [
+    {
+     "hex": "3a 8a 4d ae"
+    },
+    {
+     "hex": "2f 0f 93"
+    },
+    {
+     "hex": "73 9b 0b 9b 60 03 5d 32 43 26 e7 d1 15"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_5",
+  "args": {
+   "packets": [
+    {
+     "hex": ""
+    },
+    {
+     "hex": ""
+    },
+    {
+     "hex": "1c a6 48 79 a4 65 83 cb 87 a2 73 5d 70 c9 ae 2e 87 78 55"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_6",
+  "args": {
+   "packets": [
+    {
+     "hex": "07 4f 7e 0a db 86 0f 35 61 32 aa 44 a2 6a f0 8b 30 8d 76 2b"
+    },
+    {
+     "hex": "f4 9a 6e d0 a4 7d 44 12 28 ea 3d"
+    },
+    {
+     "hex": "3f 37 8d 93 bc"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_7",
+  "args": {
+   "packets": [
+    {
+     "hex": "8a da 32 93 a4 8e 62 31"
+    },
+    {
+     "hex": "ac 00 e9 4a 17 44 71 c5 e4 15 ad 73 f5"
+    },
+    {
+     "hex": "7b 37 95"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_8",
+  "args": {
+   "packets": [
+    {
+     "hex": "1b 17"
+    },
+    {
+     "hex": "9e 4c fb"
+    },
+    {
+     "hex": ""
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ },
+ {
+  "name": "fuzz_steps_9",
+  "args": {
+   "packets": [
+    {
+     "hex": "15 da be b1 a2 8c 8d 2f 7c 2b 47 1f"
+    },
+    {
+     "hex": "df 67 97 1a 1e 7a 88 89 46 cf a5 fb 33 20 08"
+    },
+    {
+     "hex": "33 44 5b 44 64 a8 e2 fb"
+    }
+   ]
+  },
+  "expect": {
+   "result": []
+  }
+ }
+]

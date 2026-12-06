@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ring Dashboard</title>
+<script>__CHARTJS__</script>
+<style>
+:root{
+  --bg:#f4f3ef;--card:#ffffff;--ink:#17181a;--mute:#6b6d72;--faint:#9a9ca1;--line:#e6e4de;--chip:#efeee9;
+  --sleep:#5866f2;--ready:#16a37f;--act:#ef8a1f;--hr:#e2475f;--hrv:#0f9aae;--spo2:#3a8fd6;--stress:#9a6bd1;--temp:#c75b86;
+  --deep:#2d3aa8;--light:#8a97ff;--rem:#d46bc0;--awake:#f0b440;--good:#16a37f;--warn:#e0912a;--bad:#d64545;--bat:#8e9196;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#0f1012;--card:#18191c;--ink:#f1f1f2;--mute:#a0a2a8;--faint:#6f7177;--line:#2a2c30;--chip:#222428;
+  --deep:#5664e0;--light:#97a2ff;--rem:#e66bc9;--hrv:#3fc6d6}}
+:root[data-theme=dark]{--bg:#0f1012;--card:#18191c;--ink:#f1f1f2;--mute:#a0a2a8;--faint:#6f7177;--line:#2a2c30;--chip:#222428;
+  --deep:#5664e0;--light:#97a2ff;--rem:#e66bc9;--hrv:#3fc6d6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1120px;margin:0 auto;padding:20px 16px 64px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+h1{font-size:24px;margin:0;letter-spacing:-.01em}
+.meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:6px;background:var(--chip);border-radius:999px;padding:5px 11px;font-size:13px;color:var(--mute);white-space:nowrap}
+.pill b{color:var(--ink);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%}
+.daynav{display:flex;align-items:center;gap:6px}
+.daynav button{background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;width:34px;height:34px;font-size:16px;cursor:pointer}
+.daynav button:disabled{opacity:.35;cursor:default}
+.daynav select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font:inherit}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(12,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;min-width:0}
+.s4{grid-column:span 4}.s6{grid-column:span 6}.s8{grid-column:span 8}.s12{grid-column:span 12}
+@media (max-width:900px){.s4,.s6,.s8{grid-column:span 12}}
+h2{font-size:12.5px;margin:0 0 12px;color:var(--mute);font-weight:650;text-transform:uppercase;letter-spacing:.07em;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h2 small{text-transform:none;letter-spacing:0;font-weight:500;color:var(--faint)}
+.score{display:flex;gap:14px;align-items:center}
+.score .big{font-size:40px;font-weight:750;line-height:1;letter-spacing:-.02em}
+.score .lbl{font-size:13px;font-weight:600}
+.insight{margin:12px 0 4px;font-size:14px;color:var(--ink)}
+.bars{margin-top:12px;display:grid;gap:7px}
+.bar{display:grid;grid-template-columns:96px 1fr 28px;gap:8px;align-items:center;font-size:12.5px;color:var(--mute)}
+.bar .t{height:6px;border-radius:3px;background:var(--chip);overflow:hidden}
+.bar .t i{display:block;height:100%;border-radius:3px}
+.bar b{color:var(--ink);text-align:right;font-weight:600}
+.rangeline{font-size:12px;color:var(--mute);margin:-2px 0 6px}
+details.method{margin-top:12px;font-size:13px;color:var(--mute)}
+details.method summary{cursor:pointer}
+details.method p{margin:8px 0 0;line-height:1.5}
+.empty{color:var(--faint);font-size:13.5px;padding:8px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+.tile{background:var(--chip);border-radius:14px;padding:12px 14px}
+.tile .v{font-size:24px;font-weight:700;letter-spacing:-.01em}.tile .v small{font-size:13px;font-weight:500;color:var(--mute)}
+.tile .l{font-size:12px;color:var(--mute)}.tile .d{font-size:12px;margin-top:2px}
+.up{color:var(--bad)}.down{color:var(--good)}.flat{color:var(--faint)}
+.hypwrap{position:relative}
+svg.hyp{width:100%;height:150px;display:block}
+.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+@media (max-width:520px){.stages{grid-template-columns:repeat(2,1fr)}.bar{grid-template-columns:84px 1fr 26px}}
+.stage .n{font-size:18px;font-weight:700}.stage .l{font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.stage .g{font-size:11.5px;color:var(--faint)}
+.sw{width:9px;height:9px;border-radius:2px;display:inline-block}
+.goal{height:10px;border-radius:5px;background:var(--chip);overflow:hidden;margin:6px 0 10px}
+.goal i{display:block;height:100%;background:var(--act);border-radius:5px}
+.seg{display:inline-flex;background:var(--chip);border-radius:10px;padding:3px}
+.seg button{border:0;background:transparent;color:var(--mute);padding:5px 12px;border-radius:8px;font:inherit;font-size:13px;cursor:pointer}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.chart h3{margin:0 0 8px;font-size:13px;font-weight:600;display:flex;justify-content:space-between}
+.chart h3 span{color:var(--faint);font-weight:500}
+.cbox{position:relative;height:170px}
+.cbox.tall{height:220px}
+footer{color:var(--faint);font-size:12.5px;margin-top:22px;line-height:1.5}
+#note h2{flex-wrap:wrap}
+#note h2 small{white-space:nowrap}
+#note .ntext{font-size:16px;margin:2px 0 8px}
+#note .nmute{color:var(--mute);font-size:13px;margin:6px 0}
+#note details{margin-top:8px;font-size:13.5px}
+#note summary{cursor:pointer;color:var(--mute)}
+#note pre{white-space:pre-wrap;word-break:break-word;background:var(--chip);border-radius:10px;padding:10px;font-size:12.5px;margin:8px 0}
+</style></head><body><main>
+<header>
+  <div><h1>Ring</h1><div class="meta" id="meta" style="margin-top:6px"></div></div>
+  <div class="daynav"><button id="prev" aria-label="Previous day">‹</button><select id="day" aria-label="Day"></select><button id="next" aria-label="Next day">›</button></div>
+</header>
+
+<div class="grid" style="margin-bottom:14px"><section class="card s12" id="note" hidden></section></div>
+<div class="grid" id="scores"></div>
+
+<div class="grid" style="margin-top:14px">
+  <section class="card s8"><h2>Last night <small id="sleepWin"></small></h2><div id="hyp"></div></section>
+  <section class="card s4"><h2>Overnight heart rate <small id="lowHr"></small></h2><div class="cbox tall"><canvas id="cNight"></canvas></div><div id="nightEmpty"></div></section>
+  <section class="card s12"><h2>Vitals <small>vs your 14-day average</small></h2><div class="tiles" id="tiles"></div></section>
+  <section class="card s12"><h2>Battery &amp; Mac link <small id="batSub"></small></h2>
+    <div class="tiles" id="batTiles"></div>
+    <div class="charts" style="margin-top:14px">
+      <div class="chart"><h3>Drain (%/hour)<span>between readings, not charging</span></h3><div class="cbox"><canvas id="cDrain"></canvas></div></div>
+      <div class="chart"><h3>Hours linked to the Mac<span>per day, every 5 min</span></h3><div class="cbox"><canvas id="cLink"></canvas></div></div>
+    </div></section>
+  <section class="card s6"><h2>Activity</h2><div id="act"></div><div class="cbox"><canvas id="cSteps"></canvas></div></section>
+  <section class="card s6"><h2>Through the day <small>stress · HRV · temperature</small></h2><div class="cbox"><canvas id="cDay"></canvas></div><div id="dayEmpty"></div></section>
+  <section class="card s12"><h2>Trends <span class="seg" id="range"><button data-n="7" class="on">7 days</button><button data-n="30">30 days</button></span></h2><div class="charts" id="trends"></div></section>
+</div>
+<footer>Scores are simple documented estimates, not the algorithm of any ring maker. Sleep stages come from the ring's firmware. Shaded bands show your personal baseline (mean ± 1 SD of the 14 days before) once a value was recorded on at least 3 of those 14 days. Readiness compares your 7-night HRV and resting heart rate averages with your normal range from the 28 nights before (see docs/SCORES.md). This is not a medical device.</footer>
+</main>
+<script>
+const DATA = __DATA__;
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = k => css('--'+k);
+const days = DATA.days;
+// every string from the database or DATA goes through esc() before it is put into innerHTML
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v,d=0) => v==null||Number.isNaN(v) ? '–' : Number(v).toFixed(d);
+const hm = m => `${Math.floor(m/60)}h ${String(Math.round(m%60)).padStart(2,'0')}m`;
+const tm = iso => iso ? iso.slice(11,16) : '';
+const band = s => s==null?['–','var(--faint)']: s>=85?['Optimal','var(--good)']: s>=70?['Good','var(--good)']: s>=60?['Fair','var(--warn)']:['Pay attention','var(--bad)'];
+const charts = {};
+const draw = (id,cfg) => { charts[id]?.destroy(); delete charts[id]; if(cfg && window.Chart && $(id)) charts[id]=new Chart($(id),cfg); };
+
+/* ---------- header ---------- */
+(function meta(){
+  const b = DATA.last_battery, P = DATA.battery_proj || {};
+  const bc = b==null?'var(--faint)': (P.warn || b<=5)?'var(--bad)': b<40?'var(--warn)':'var(--good)';
+  const left = P.hours_left!=null ? (P.hours_left<48 ? ` · ~${Math.round(P.hours_left)} h left` : ` · ~${P.days_left} days left`) : '';
+  $('meta').innerHTML =
+    `<span class="pill"><span class="dot" style="background:${bc}"></span>Battery <b>${esc(DATA.battery_label||'–')}</b>${left}</span>`+
+    `<span class="pill">Last sync <b>${esc(DATA.last_sync||'never')}</b></span>`+
+    `<span class="pill">R09 · <b>${days.length}</b> days</span>`;
+})();
+const sel = $('day');
+days.slice().reverse().forEach(d => sel.add(new Option(new Date(d.date+'T12:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}), d.date)));
+
+/* ---------- baseline helpers ---------- */
+// computed by build_dashboard.py over the 14 calendar days before each day
+function baseline(idx, key){
+  const b = days[idx]?.baseline?.[key];
+  return b ? {m:b.m, sd:Math.max(b.sd, 0.0001), n:b.n} : null;
+}
+
+/* ---------- score cards ---------- */
+function gauge(score,color){
+  const r=38,c=2*Math.PI*r,p=score==null?0:Math.max(0,Math.min(1,score/100));
+  return `<svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="score ${score??'none'}">
+   <circle cx="46" cy="46" r="${r}" fill="none" stroke="${C('chip')}" stroke-width="9"/>
+   <circle cx="46" cy="46" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
+     stroke-dasharray="${c*p} ${c}" transform="rotate(-90 46 46)"/></svg>`;
+}
+const PART = {total:'Total sleep',efficiency:'Efficiency',deep:'Deep sleep',rem:'REM sleep',restfulness:'Restfulness',timing:'Timing',
+  resting_hr:'Resting HR',hrv:'HRV balance',temperature:'Body temp',sleep:'Previous night',activity_balance:'Activity balance',
+  steps:'Daily steps',movement:'Move every hour'};
+/* the same text as the phone's DashboardWording.readinessMethod (tests/test_readiness_range.py checks) */
+const READINESS_METHOD = `<details class="method"><summary>How Readiness works</summary>
+  <p>Readiness combines last night's sleep, skin temperature, yesterday's activity and two heart signals. For HRV and resting heart rate it takes the average of the last 7 nights and compares it with your normal range: the average of the 28 nights before that week, plus or minus half a standard deviation. HRV is averaged on a log scale. Inside your normal range counts in full. HRV below it, or resting heart rate above it, lowers Readiness in proportion to how far outside it is. The range needs 21 of those 28 nights and 3 of the last 7; until then each signal is compared with your 14-day average. On a day when HRV is below your range, resting heart rate is above it, or the morning note suggests an easier day, the advice line never says Good to go: at 85 or more it says Go steady today instead.</p>
+  <p>This is close to the method of published studies of HRV-guided training (Plews et al. 2012; Vesterinen et al. 2016; Javaloyes et al. 2019; Nuuttila et al. 2022) and similar to the approach of the HRV4Training app. Unlike the studies, HRV above your range and resting heart rate below it are not counted against you. It is not a standard score, it is not a medical test, and this ring's HRV readings have not been checked against a reference device.</p></details>`;
+/* Today's Activity is "In progress" until the ring was last read at or after 21:00 that day
+   (DATA.last_sync, "2026-11-16 19:35"), the same rule as the phone's DashboardWording.activityInProgress:
+   a 19:35 sync looked at at 22:30 is a snapshot of the evening, not the whole day. The read decides, not
+   this browser's clock; a missing or earlier read keeps today in progress. */
+function activityInProgress(day,localDay,lastSync){
+  if(day!==localDay) return false;
+  const ls=String(lastSync||'');
+  if(ls.slice(0,10)!==day) return true;
+  const h=parseInt(ls.slice(11,13),10);
+  return !(h>=21);
+}
+function scoreCard(key,title,color,d){
+  const s=d[key]; let [lbl,lc]=band(s.score);
+  const now=new Date(), localDay=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  if(key==='activity' && activityInProgress(d.date,localDay,DATA.last_sync)){lbl='In progress';lc='var(--mute)';}
+  const parts=Object.entries(s.parts||{});
+  const bars = parts.length ? `<div class="bars">${parts.map(([k,v])=>{
+      const col = v>=80?color:v>=60?C('warn'):C('bad');
+      const line = key==='readiness' ? d.range_text?.[k] : null;   // the normal-range status (docs/SCORES.md)
+      return `<div class="bar"><span>${esc(PART[k]||k)}</span><span class="t"><i style="width:${v}%;background:${col}"></i></span><b>${v}</b></div>`
+        + (line!=null ? `<div class="rangeline">${esc(line)}</div>` : '')}).join('')}</div>` : '';
+  return `<section class="card s4"><h2>${title}</h2>
+    <div class="score">${gauge(s.score,color)}<div><div class="big">${fmt(s.score)}</div><div class="lbl" style="color:${lc}">${lbl}</div></div></div>
+    <p class="insight">${esc(d.insights?.[key]||'')}</p>${bars}${key==='readiness' ? READINESS_METHOD : ''}</section>`;
+}
+
+/* ---------- hypnogram ---------- */
+const STAGE_ROW = {awake:0, rem:1, light:2, deep:3};
+/* Stage guides, as on the phone (DashboardWording.stageTarget): Deep and REM as a share of the time asleep,
+   from where the Sleep score gives full marks; Light at least 3h; Awake under 30m.
+   [at least this whole percent, at least these minutes, under these minutes, text] */
+const TARGET = {deep:[16,null,null,'16%+'], rem:[20,null,null,'20%+'], light:[null,180,null,'3h+'], awake:[null,null,30,'< 30m']};
+function stageLine(k,v,asleep){
+  const [pct,lo,hi,txt]=TARGET[k]; const share = asleep ? Math.round(v/asleep*100) : null;
+  const ok = (pct==null || (share!=null && share>=pct)) && (lo==null || v>=lo) && (hi==null || v<hi);
+  return {text:(share!=null ? share+'% · ' : '')+'target '+txt, ok};
+}
+function hypnogram(d){
+  const total=d.hypnogram.reduce((a,x)=>a+(x[2]>0?x[2]:0),0);
+  if(!d.hypnogram.length || total<=0){ $('sleepWin').textContent=''; return `<div class="empty">No sleep recorded for this night. Wear the ring to bed and sync in the morning.</div>`; }
+  const [s,e]=d.sleep_window; $('sleepWin').textContent = `${tm(s)} → ${tm(e)}`;
+  const t0=new Date(d.hypnogram[0][0]+'Z').getTime();
+  const W=1000,H=150,top=8,rowH=30,lx=0;
+  let x=0, rects='', path='', prevY=null;
+  for(const [ts,st,m] of d.hypnogram){
+    if(m<=0) continue;
+    const has=Object.prototype.hasOwnProperty.call(STAGE_ROW,st), row=has?STAGE_ROW[st]:2, w=m/total*W, y=top+row*rowH;
+    rects+=`<rect x="${x}" y="${y+4}" width="${Math.max(w,1)}" height="${rowH-8}" rx="3" fill="var(--${has?st:'light'})"><title>${esc(st)} ${esc(m)} min</title></rect>`;
+    x+=w;
+  }
+  const hours=[];   // the marks need a start the browser can read; without one the bars are drawn alone
+  for(let h=1; Number.isFinite(t0) && h*60<total; h++){ const xx=h*60/total*W; const lab=new Date(t0+h*3600e3).toISOString().slice(11,16);
+    hours.push(`<line x1="${xx}" x2="${xx}" y1="${top}" y2="${top+4*rowH}" stroke="var(--line)"/><text x="${xx}" y="${H-2}" font-size="11" fill="var(--faint)" text-anchor="middle">${lab}</text>`); }
+  const labels=Object.entries(STAGE_ROW).map(([k,r])=>`<span class="pill" style="padding:2px 8px"><span class="sw" style="background:var(--${k})"></span>${k==='rem'?'REM':k[0].toUpperCase()+k.slice(1)}</span>`).join(' ');
+  const T=d.stage_totals||{}; const asleep=(T.light||0)+(T.deep||0)+(T.rem||0);
+  const stages=['deep','rem','light','awake'].map(k=>{const v=T[k]||0, line=stageLine(k,v,asleep);
+    return `<div class="stage"><div class="l"><span class="sw" style="background:var(--${k})"></span>${k==='rem'?'REM':k[0].toUpperCase()+k.slice(1)}</div>
+      <div class="n">${hm(v)}</div><div class="g" style="color:${line.ok?'var(--good)':'var(--warn)'}">${line.text}</div></div>`}).join('');
+  return `<div class="hypwrap"><svg class="hyp" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${hours.join('')}${rects}</svg></div>
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:6px"><div>${labels}</div>
+    <div class="pill">Asleep <b>${hm(asleep)}</b></div></div><div class="stages">${stages}</div>`;
+}
+
+/* ---------- chart defaults ---------- */
+function opts(extra={}){
+  const g=C('line'), t=C('faint');
+  const basePlugins={legend:{display:false},tooltip:{backgroundColor:C('card'),titleColor:C('ink'),bodyColor:C('ink'),borderColor:g,borderWidth:1}};
+  return Object.assign({responsive:true,maintainAspectRatio:false,animation:false,
+    interaction:{mode:'index',intersect:false},
+    scales:{x:{ticks:{color:t,maxRotation:0,autoSkipPadding:12},grid:{display:false}},
+            y:{ticks:{color:t},grid:{color:g},border:{display:false}}}},extra,{plugins:Object.assign(basePlugins,extra.plugins||{})});
+}
+// Monotone lines never overshoot a real reading, and a missing value breaks the line (the iPhone app draws the same).
+const lineDs=(data,color,extra={})=>({data,borderColor:color,backgroundColor:color,borderWidth:2,cubicInterpolationMode:'monotone',pointRadius:0,pointHoverRadius:4,spanGaps:false,...extra});
+
+/* ---------- overnight HR ---------- */
+function nightHr(d){
+  const w=d.sleep_window; const hr=d.intraday.hr;
+  const pts = w ? hr.filter(([t])=>t>=w[0].slice(0,13) && t<=w[1]) : hr.filter(([t])=>t.slice(0,10)===d.date && t.slice(11,13)<'09');
+  if(!pts.length){ draw('cNight',null); $('cNight').style.display='none'; $('nightEmpty').innerHTML='<div class="empty">No overnight heart-rate readings.</div>'; $('lowHr').textContent=''; return; }
+  $('cNight').style.display=''; $('nightEmpty').innerHTML='';
+  const lo=Math.min(...pts.map(p=>p[1])), li=pts.findIndex(p=>p[1]===lo);
+  $('lowHr').textContent=`lowest ${lo} bpm at ${tm(pts[li][0])}`;
+  draw('cNight',{type:'line',data:{labels:pts.map(p=>tm(p[0])),datasets:[lineDs(pts.map(p=>p[1]),C('hr'),{
+      pointRadius:pts.map((_,i)=>i===li?5:0),pointBackgroundColor:C('hr'),fill:{target:'origin',above:C('hr')+'18'}})]},
+    options:opts({scales:{x:{ticks:{color:C('faint'),maxTicksLimit:6,maxRotation:0},grid:{display:false}},y:{suggestedMin:lo-5,ticks:{color:C('faint')},grid:{color:C('line')}}}})});
+}
+
+/* ---------- vitals tiles ---------- */
+function tiles(d, idx){
+  const T=[['resting_hr','Resting HR','bpm',0,-1],['hrv_night','HRV (night)','ms',0,1],['temp_night','Skin temp','°C',1,0],
+           ['spo2_night','SpO2 (night)','%',0,1],['stress_day','Stress (day)','',0,-1]];
+  $('tiles').innerHTML=T.map(([k,l,u,dp,good])=>{
+    const v=d.metrics[k], b=baseline(idx,k);
+    let delta='<span class="flat">building baseline</span>';
+    if(v!=null && b){ const dv=v-b.m; const cls = Math.abs(dv)<(k==='temp_night'?0.2:Math.max(1,b.sd*0.5))?'flat': (good===0?'up':(dv*good>0?'down':'up'));
+      const dd=k==='temp_night'?1:0, r=Number(dv.toFixed(dd))+0;  // round first, so a tiny difference shows as 0, never -0 or +0
+      delta=`<span class="${cls}">${r>0?'+':''}${r.toFixed(dd)} ${u} vs ${b.m.toFixed(dp)}</span>`; }
+    if(v==null) delta='<span class="flat">no data</span>';
+    return `<div class="tile"><div class="l">${l}</div><div class="v">${fmt(v,dp)}<small> ${u}</small></div><div class="d">${delta}</div></div>`}).join('');
+}
+
+/* ---------- activity ---------- */
+function activity(d){
+  const m=d.metrics, steps=m.steps, h=d.intraday.steps_hourly;
+  if(steps==null){ $('act').innerHTML='<div class="empty">No step data for this day.</div>'; draw('cSteps',null); $('cSteps').style.display='none'; return; }
+  $('cSteps').style.display='';
+  const pct=Math.min(100,steps/10000*100);
+  const actMeta=[m.distance_m!=null?(m.distance_m/1000).toFixed(2)+' km':null,d.intraday.kcal!=null?fmt(d.intraday.kcal)+' kcal':null,`${m.active_hours??0} active h`].filter(Boolean).join(' · ');
+  $('act').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:baseline"><div><span style="font-size:26px;font-weight:700">${steps.toLocaleString()}</span> <span style="color:var(--mute)">/ 10,000 steps</span></div>
+    <div style="color:var(--mute);font-size:13px">${actMeta}</div></div>
+    <div class="goal"><i style="width:${pct}%"></i></div>`;
+  draw('cSteps',{type:'bar',data:{labels:[...Array(24).keys()].map(i=>String(i).padStart(2,'0')),datasets:[{data:h||[],backgroundColor:C('act'),borderRadius:4,maxBarThickness:18}]},
+    options:opts({scales:{x:{ticks:{color:C('faint'),maxTicksLimit:8,maxRotation:0},grid:{display:false}},y:{ticks:{color:C('faint')},grid:{color:C('line')}}}})});
+}
+
+/* ---------- through the day ---------- */
+function dayChart(d){
+  const I=d.intraday, day=d.date;
+  const inDay=a=>a.filter(([t])=>t.slice(0,10)===day);
+  const st=inDay(I.stress), hv=inDay(I.hrv), tp=inDay(I.temp);
+  if(!st.length && !hv.length && !tp.length){ draw('cDay',null); $('cDay').style.display='none'; $('dayEmpty').innerHTML='<div class="empty">No daytime readings for this day.</div>'; return; }
+  $('cDay').style.display=''; $('dayEmpty').innerHTML='';
+  const labels=[...new Set([...st,...hv,...tp].map(p=>tm(p[0])))].sort();
+  const at=(a)=>{const m=Object.fromEntries(a.map(p=>[tm(p[0]),p[1]]));return labels.map(l=>m[l]??null)};
+  draw('cDay',{type:'line',data:{labels,datasets:[
+      // One label list for three series: a null here is another series' minute, not a gap, so these keep spanGaps.
+      lineDs(at(st),C('stress'),{label:'Stress',spanGaps:true}),lineDs(at(hv),C('hrv'),{label:'HRV ms',spanGaps:true}),
+      lineDs(at(tp),C('temp'),{label:'Temp °C',yAxisID:'y1',spanGaps:true})]},
+    options:opts({plugins:{legend:{display:true,labels:{color:C('mute'),boxWidth:10,boxHeight:10}}},
+      scales:{x:{ticks:{color:C('faint'),maxTicksLimit:8,maxRotation:0},grid:{display:false}},
+        y:{ticks:{color:C('faint')},grid:{color:C('line')}},y1:{position:'right',ticks:{color:C('faint')},grid:{display:false}}}})});
+}
+
+/* ---------- trends ---------- */
+let RANGE=7;
+const TRENDS=[
+  ['Sleep score',d=>d.sleep.score,'sleep',[0,100]],['Readiness',d=>d.readiness.score,'ready',[0,100]],['Activity',d=>d.activity.score,'act',[0,100]],
+  ['Resting HR (bpm)',d=>d.metrics.resting_hr,'hr',null,'resting_hr'],['HRV (ms)',d=>d.metrics.hrv_night,'hrv',null,'hrv_night'],
+  ['Skin temp (°C)',d=>d.metrics.temp_night,'temp',null,'temp_night'],['SpO2 (%)',d=>d.metrics.spo2_night,'spo2',[85,100]],
+  ['Stress',d=>d.metrics.stress_day,'stress',null],['Steps',d=>d.metrics.steps,'act',null,null,'bar']];
+function trends(){ part('trends', drawTrends); }
+function drawTrends(){
+  const sub=days.slice(-RANGE), L=sub.map(d=>d.date.slice(5).replace('-','/'));
+  $('trends').innerHTML=TRENDS.map((t,i)=>{const vals=sub.map(t[1]).filter(v=>v!=null);
+    const last=vals.length?vals[vals.length-1]:null;
+    return `<div class="chart"><h3>${t[0]}<span>${last==null?'no data':'latest '+fmt(last, t[0].includes('temp')?1:0)}</span></h3><div class="cbox"><canvas id="t${i}"></canvas></div></div>`}).join('')
+    + `<div class="chart"><h3>Battery (%)<span>${DATA.battery.length?'latest '+esc(DATA.battery[DATA.battery.length-1][1])+'%':'no data'}</span></h3><div class="cbox"><canvas id="tBat"></canvas></div></div>`;
+  TRENDS.forEach((t,i)=>{
+    const vals=sub.map(t[1]); const col=C(t[2]);
+    const ds=[t[5]==='bar'?{data:vals,backgroundColor:col,borderRadius:4,maxBarThickness:22}:lineDs(vals,col,{pointRadius:3})];
+    if(t[4]){ const lo=[],hi=[]; sub.forEach(d=>{const b=baseline(days.indexOf(d),t[4]); lo.push(b?b.m-b.sd:null); hi.push(b?b.m+b.sd:null)});
+      if(lo.some(v=>v!=null)){ ds.push({data:hi,borderWidth:0,pointRadius:0,fill:'+1',backgroundColor:col+'22',spanGaps:true,cubicInterpolationMode:'monotone'});
+        ds.push({data:lo,borderWidth:0,pointRadius:0,fill:false,spanGaps:true,cubicInterpolationMode:'monotone'}); } }
+    const y={ticks:{color:C('faint'),maxTicksLimit:5},grid:{color:C('line')},border:{display:false}};
+    if(t[3]){y.min=t[3][0];y.max=t[3][1];}
+    draw('t'+i,{type:t[5]==='bar'?'bar':'line',data:{labels:L,datasets:ds},options:opts({scales:{x:{ticks:{color:C('faint'),maxTicksLimit:7,maxRotation:0},grid:{display:false}},y}})});
+  });
+  const B=DATA.battery.slice(-60);
+  draw('tBat',{type:'line',data:{labels:B.map(p=>p[0].slice(5,16).replace('T',' ')),datasets:[lineDs(B.map(p=>p[1]),C('bat'),{pointRadius:3,stepped:false,cubicInterpolationMode:'default',tension:0})]},
+    options:opts({scales:{x:{ticks:{color:C('faint'),maxTicksLimit:4,maxRotation:0},grid:{display:false}},y:{min:0,max:100,ticks:{color:C('faint')},grid:{color:C('line')}}}})});
+}
+$('range').onclick=e=>{const n=e.target.dataset?.n; if(!n) return; RANGE=+n; [...$('range').children].forEach(b=>b.classList.toggle('on',b===e.target)); trends();};
+
+/* ---------- battery & link ---------- */
+/* No rate means no stretch off the charger in the last 48 hours (battery_stats.WINDOW), whatever older bars the
+   Drain chart below shows. The line under the tile says so in the phone's words (BatteryWording.projection). */
+function batteryCard(){ part('battery', drawBattery); }
+function drawBattery(){
+  const P=DATA.battery_proj||{}, R=DATA.battery_rates||[], LH=DATA.link_hours||[];
+  const todayLink = LH.find(x => x[0] === DATA.today);
+  const lastLink = todayLink ? todayLink[1] : null;
+  $('batSub').textContent = P.warn ? 'charge soon' : '';
+  const T=[['Level',DATA.battery_label||'–',''],
+           ['Drain',P.rate_pct_per_h!=null?fmt(P.rate_pct_per_h,1):'–',P.rate_pct_per_h!=null?'%/h':''],
+           ['Time left',P.hours_left==null?'–':(P.hours_left<48?Math.round(P.hours_left):P.days_left), P.hours_left==null?'':(P.hours_left<48?'h':'days')],
+           ['Linked today',lastLink==null?'–':fmt(lastLink,1),lastLink==null?'':'h']];
+  $('batTiles').innerHTML=T.map(([l,v,u],i)=>`<div class="tile"><div class="l">${l}</div><div class="v" style="${i===2&&P.warn?'color:var(--bad)':''}">${esc(v)}<small> ${u}</small></div>
+    <div class="d">${i===1&&P.rate_pct_per_h==null?'<span class="flat">needs two battery readings off the charger in the last 48 hours</span>':i===3&&lastLink==null?`<span class="flat">${LH.length?'no samples today':'logger not running yet'}</span>`:''}</div></div>`).join('');
+  draw('cDrain',{type:'bar',data:{labels:R.map(x=>x[0].slice(5,16).replace('T',' ')),datasets:[{data:R.map(x=>x[1]),backgroundColor:C('warn'),borderRadius:4,maxBarThickness:22}]},
+    options:opts({scales:{x:{ticks:{color:C('faint'),maxTicksLimit:5,maxRotation:0},grid:{display:false}},y:{beginAtZero:true,ticks:{color:C('faint')},grid:{color:C('line')}}}})});
+  draw('cLink',{type:'bar',data:{labels:LH.map(x=>x[0].slice(5).replace('-','/')),datasets:[{data:LH.map(x=>x[1]),backgroundColor:C('stress'),borderRadius:4,maxBarThickness:22}]},
+    options:opts({scales:{x:{ticks:{color:C('faint'),maxTicksLimit:7,maxRotation:0},grid:{display:false}},y:{min:0,max:24,ticks:{color:C('faint')},grid:{color:C('line')}}}})});
+}
+
+/* ---------- render ---------- */
+/* Each part of the page is drawn on its own, so that one part that cannot be drawn does not leave the page empty
+   from there on. Such a part says so in its own place, and its charts and the day's text in its heading are taken
+   away, so that nothing of the day shown before stays under another date. The reason goes to the browser's console.
+   [where the line goes, the part's charts, the day's texts in its heading] */
+const PAGE_PARTS = {scores:['scores',[],[]], sleep:['hyp',[],['sleepWin']], night:['nightEmpty',['cNight'],['lowHr']],
+  vitals:['tiles',[],[]], activity:['act',['cSteps'],[]], day:['dayEmpty',['cDay'],[]],
+  trends:['trends',TRENDS.map((t,i)=>'t'+i).concat('tBat'),[]], battery:['batTiles',['cDrain','cLink'],[]]};
+function part(name, drawIt){
+  try { drawIt(); }
+  catch (e) {
+    console.error(e);
+    const [box,canvases,texts]=PAGE_PARTS[name], line='<div class="empty">This part of the page could not be drawn.</div>';
+    // a chart that Chart.js began and could not finish still holds its canvas: no other could be made there
+    canvases.forEach(id => { draw(id,null); window.Chart?.getChart?.($(id))?.destroy(); });
+    texts.forEach(id => { $(id).textContent=''; });
+    $(box).innerHTML = name==='scores' ? `<section class="card s12">${line}</section>` : line;
+  }
+}
+function render(date){
+  const idx=Math.max(0,days.findIndex(x=>x.date===date)); const d=days[idx];
+  if(!d){ $('scores').innerHTML='<section class="card s12"><div class="empty">No data yet. Wear the ring overnight, then run ./ring_sync.sh.</div></section>'; return; }
+  part('scores', () => { $('scores').innerHTML=scoreCard('sleep','Sleep',C('sleep'),d)+scoreCard('readiness','Readiness',C('ready'),d)+scoreCard('activity','Activity',C('act'),d); });
+  part('sleep', () => { $('hyp').innerHTML=hypnogram(d); });
+  part('night', () => nightHr(d)); part('vitals', () => tiles(d,idx)); part('activity', () => activity(d)); part('day', () => dayChart(d));
+  $('prev').disabled = idx===0; $('next').disabled = idx===days.length-1;
+}
+$('prev').onclick=()=>{const i=days.findIndex(x=>x.date===sel.value); if(i>0){sel.value=days[i-1].date; render(sel.value);}};
+$('next').onclick=()=>{const i=days.findIndex(x=>x.date===sel.value); if(i<days.length-1){sel.value=days[i+1].date; render(sel.value);}};
+sel.onchange=()=>render(sel.value);
+/* note:start */
+// The morning note. Every string here comes from DATA and is set with textContent only.
+function noteCard(){
+  const n = DATA.note, box = $('note');
+  if(!n) return;
+  try {
+    const el = (tag, text, cls) => { const e=document.createElement(tag); if(text!=null) e.textContent=String(text); if(cls) e.className=cls; return e; };
+    const fold = (summary, ...kids) => { const d=document.createElement('details'); d.append(el('summary', summary), ...kids); return d; };
+    const dayLabel = new Date(n.day+'T12:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+    const h = el('h2', 'Morning note · '+dayLabel);
+    h.append(el('small', n.source==='ai' ? 'Written by Claude' : 'Written by the plain rules'));
+    box.append(h);
+    const now=new Date(), localDay=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+    if(n.day!==localDay && !n.fixed_day) box.append(el('p', 'This note is for '+dayLabel+'. There is no note for today yet: today\'s sync has not run, or it could not reach the ring.', 'nmute'));
+    box.append(el('p', n.text||'', 'ntext'));
+    if(n.fixed) box.append(el('p', n.fixed, 'nmute'));
+    if(n.source==='ai') box.append(el('p', 'Claude chose the words. Every number and comparison was worked out on this Mac. The numbers were put in afterwards.', 'nmute'));
+    const saysNothingSent = /nothing (was|is) sent/i.test(n.reason_text||'');
+    if(n.newer) box.append(el('p', 'The data for this day changed after this note was written. The cards below show the latest.', 'nmute'));
+    if(n.reason_text && !(n.sent && saysNothingSent)) box.append(el('p', n.reason_text, 'nmute'));
+    box.append(el('p', 'Wellness note, not medical advice.', 'nmute'));
+    if(n.source==='ai') box.append(fold('Compare with the plain-rules note', el('p', n.plain||'')));
+    if(n.sent){
+      box.append(fold('Exactly what this project sent to Claude for this note',
+        el('p', `Sent at ${tm(n.sent_at)}, once.`),
+        el('pre', n.sent),
+        el('p', 'No measurements were sent: no times, sleep lengths, step counts or scores. The words in braces were filled in on this Mac afterwards.'),
+        el('p', "With it went the fixed instructions below, the same every day. The Claude tool also adds details of its own to every request. When this was tested they were: today's date, the operating system, its version and the shell, the name of its working folder (normally /tmp/colmi-ring-note, which holds only the fixed instructions), the tool's version, an identifier of your Claude account and of this Claude installation, which stay the same every day, and a random identifier for the request. So Anthropic can see which account sent each morning's phrases."),
+        fold('The fixed instructions', el('pre', n.instructions||''))));
+    } else if(!saysNothingSent) box.append(el('p', 'Nothing was sent to Claude for this note.', 'nmute'));
+    box.hidden = false;
+  } catch (e) { box.hidden = true; }
+}
+/* note:end */
+noteCard();
+render(sel.value); trends(); batteryCard();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{render(sel.value);trends();batteryCard();});
+</script></body></html>

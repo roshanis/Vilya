@@ -1,0 +1,18 @@
+# Weekly update proposals. Dependabot opens pull requests; nothing merges by itself.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    ignore:
+      # read_connected.py relies on bleak 0.22 internals; colmi_r02_client is pinned on purpose.
+      - dependency-name: "bleak"
+        versions: [">=0.23"]
+      - dependency-name: "colmi_r02_client"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3

@@ -1,0 +1,62 @@
+// swift-tools-version:6.0
+// RingKit: the phone's ring toolkit (time, packets, the guard, decoders, storage, ingest, scores).
+// Foundation only, so it builds and tests on Linux and on iOS/macOS. Each module has one source
+// of truth, listed in ios/RingKit/README.md. Tested with `swift test --package-path ios/RingKit`.
+import PackageDescription
+
+/// SQLite comes from Apple's SQLite3 module on Apple platforms and from the CSQLite system library
+/// (libsqlite3-dev) on Linux. Sources pick one with `#if canImport(SQLite3)`.
+let sqliteOnLinux: Target.Dependency = .target(name: "CSQLite", condition: .when(platforms: [.linux]))
+
+let package = Package(
+    name: "RingKit",
+    platforms: [.iOS(.v18), .macOS(.v14)],
+    products: [
+        .library(name: "RingKit", targets: ["RingKit"]),
+        .library(name: "RingSync", targets: ["RingSync"]),
+        .library(name: "RingHealth", targets: ["RingHealth"]),
+    ],
+    targets: [
+        .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]),
+
+        .target(name: "RingTime"),
+        .target(name: "RingProtocol", dependencies: ["RingTime"]),
+        .target(name: "RingGuard", dependencies: ["RingProtocol", "RingTime"]),
+        .target(name: "RingDecode", dependencies: ["RingTime"]),
+        .target(name: "RingStore", dependencies: ["RingTime", sqliteOnLinux]),
+        // RingIngest calls RingDecode's decoders through RingDecodeAdapter (its RingReplyDecoding).
+        .target(name: "RingIngest", dependencies: ["RingDecode", "RingStore", "RingTime"]),
+        .target(name: "RingScores", dependencies: ["RingStore", "RingTime"]),
+        .target(name: "RingKit", dependencies: [
+            "RingTime", "RingProtocol", "RingGuard", "RingDecode", "RingStore", "RingIngest", "RingScores",
+        ]),
+        // RingSync: the phone's sync engine. The engine, the RingLink transport protocol and FakeRing build
+        // and test everywhere; CoreBluetoothLink is compiled only where CoreBluetooth exists.
+        .target(name: "RingSync", dependencies: ["RingKit", "RingGuard", "RingProtocol", "RingTime"],
+                linkerSettings: [.linkedFramework("CoreBluetooth", .when(platforms: [.iOS, .macOS]))]),
+        // RingHealth: the log of the ring clock sets the phone made (ClockSet, ClockSetLog), the map from the
+        // ring's wall clock to real moments (RingClockMap), the mapping of stored steps slots and nights
+        // to the samples wanted in Health (HealthMapping), the plan of an export run (HealthPlan), the ledger
+        // of what was written, in a SQLite database of its own (HealthLedger), and the run through a writer
+        // protocol (HealthExporter; FakeHealthWriter for tests). Not part of the RingKit umbrella; the app
+        // imports it as its own product.
+        .target(name: "RingHealth", dependencies: ["RingStore", "RingTime"]),
+
+        .testTarget(name: "RingTimeTests", dependencies: ["RingTime"]),
+        .testTarget(name: "RingProtocolTests", dependencies: ["RingProtocol", "RingTime"]),
+        .testTarget(name: "RingGuardTests", dependencies: ["RingGuard", "RingProtocol", "RingTime"], exclude: ["Golden"]),
+        .testTarget(name: "RingDecodeTests", dependencies: ["RingDecode", "RingTime"], exclude: ["Golden"]),
+        .testTarget(name: "RingStoreTests", dependencies: ["RingStore", "RingTime"]),
+        .testTarget(name: "RingIngestTests", dependencies: ["RingIngest", "RingDecode", "RingStore", "RingTime"]),
+        .testTarget(name: "RingScoresTests", dependencies: ["RingScores", "RingStore", "RingTime"], exclude: ["Golden"]),
+        .testTarget(name: "RingKitTests", dependencies: [
+            "RingKit", "RingDecode", "RingIngest", "RingScores", "RingStore", "RingTime",
+        ], exclude: ["Golden"]),
+        .testTarget(name: "RingSyncTests", dependencies: [
+            "RingSync", "RingKit", "RingGuard", "RingProtocol", "RingStore", "RingTime",
+        ]),
+        // RingScores only for `@testable import RingScores` (its stage sums are internal).
+        .testTarget(name: "RingHealthTests", dependencies: ["RingHealth", "RingStore", "RingTime", "RingScores"]),
+    ],
+    swiftLanguageModes: [.v5]
+)

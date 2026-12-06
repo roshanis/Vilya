@@ -1,0 +1,82 @@
+[
+ {
+  "name": "big_split_frame",
+  "args": {
+   "packets": [
+    {
+     "hex": "bc 27 28 00 00 00 13"
+    },
+    {
+     "hex": "26 f8 0a c4 10 3b 05 10 75 f1 71 31 3a"
+    },
+    {
+     "hex": "7b 3a db 20 7f 94 88 2b a1 e6 4d 4e 47 5a 88 93 47 6f 61 e4 78 ff 4d 41 67 f0"
+    }
+   ]
+  },
+  "expect": {
+   "result": [
+    {
+     "hex": "bc 27 28 00 00 00 13 26 f8 0a c4 10 3b 05 10 75 f1 71 31 3a 7b 3a db 20 7f 94 88 2b a1 e6 4d 4e 47 5a 88 93 47 6f 61 e4 78 ff 4d 41 67 f0"
+    }
+   ]
+  }
+ },
+ {
+  "name": "big_two_frames_one_chunk",
+  "args": {
+   "packets": [
+    {
+     "hex": "bc 27 28 00 00 00 13 26 f8 0a c4 10 3b 05 10 75 f1 71 31 3a 7b 3a db 20 7f 94 88 2b a1 e6 4d 4e 47 5a 88 93 47 6f 61 e4 78 ff 4d 41 67 f0 bc 2a 01 00 00 00 00"
+    }
+   ]
+  },
+  "expect": {
+   "result": [
+    {
+     "hex": "bc 27 28 00 00 00 13 26 f8 0a c4 10 3b 05 10 75 f1 71 31 3a 7b 3a db 20 7f 94 88 2b a1 e6 4d 4e 47 5a 88 93 47 6f 61 e4 78 ff 4d 41 67 f0"
+    },
+    {
+     "hex": "bc 2a 01 00 00 00 00"
+    }
+   ]
+  }
+ },
+ {
+  "name": "big_incomplete_tail",
+  "args": {
+   "packets": [
+    {
+     "hex": "bc 2a 01 00 00 00 00 bc 27 28 00 00 00 13 26 f8 0a"
+    }
+   ]
+  },
+  "expect": {
+   "result": [
+    {
+     "hex": "bc 2a 01 00 00 00 00"
+    }
+   ]
+  }
+ },
+ {
+  "name": "big_garbage_prefix",
+  "args": {
+   "packets": [
+    {
+     "hex": "01 02 03"
+    },
+    {
+     "hex": "bc 2a 01 00 00 00 00"
+    }
+   ]
+  },
+  "expect": {
+   "result": [
+    {
+     "hex": "bc 2a 01 00 00 00 00"
+    }
+   ]
+  }
+ }
+]

@@ -1,0 +1,135 @@
+# Roshi Ring
+
+A small set of Python scripts for macOS that copy the history from a Colmi smart ring into a local SQLite database and show it as daily scores on a local HTML page.
+
+![Dashboard built from synthetic demo data](docs/img/dashboard-demo.png)
+
+The screenshot shows synthetic demo data, not readings from a real person.
+
+## Try it without a ring
+
+Demo mode needs no ring and no Bluetooth. It writes made-up data to `demo.db` and builds `demo-dashboard.html` from it.
+
+You need git and Python 3.11 or 3.12. If Terminal says `git` is missing, macOS offers to install the Command Line Tools: accept. Install Python 3.12 from python.org (macOS installer) or with Homebrew (`brew install python@3.12`).
+
+```sh
+git clone https://github.com/roshanis/vilya.git
+cd vilya
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python build_dashboard.py --demo
+open demo-dashboard.html
+```
+
+The `colmi_r02_client` dependency does not install on Python 3.13. With Python 3.11, write `python3.11` instead of `python3.12`. Name the virtual environment `.venv` as above: the sync scripts call `.venv/bin/python` directly. To run the tests: `pip install -r requirements-dev.txt`, then `python -m pytest`. The tests that run the dashboard page's own script need `node` on the PATH and are skipped without it.
+
+## What it does today
+
+- Reads up to 7 days of history from the ring over Bluetooth: steps, calories and distance, heart rate, HRV, SpO2, sleep stages and skin temperature, plus today's stress values.
+- Stores every reply from the ring unchanged before decoding it. `ring_sync.py --reparse` rebuilds all decoded data from those stored replies, with no Bluetooth.
+- Sets the ring's clock to the Mac's local time on every sync, and puts the ring's logging settings back to the profile in `ring_sync.py` if they have changed. The previous settings are saved to a file first.
+- Passes every packet it writes to the ring with a GATT write through an allow-list (`ring_guard.py`) and logs it. [SECURITY.md](SECURITY.md) says what the guard does not check.
+- Computes a daily Sleep, Readiness and Activity score (0 to 100) with a one-line explanation for each.
+- Builds `dashboard.html`: the scores for the last 30 days, trends, the selected day's charts, and the ring's battery history.
+- Makes a daily backup copy of the database. It checks the database first and the copy afterwards, and keeps the copy only if both pass.
+- Can run the sync every morning by itself, with retries and a macOS notification when the battery is low or the ring could not be reached.
+- Shows a short morning note at the top of the dashboard: a few plain sentences about last night and yesterday, worked out by fixed rules on your Mac. It compares nothing with your usual before 7 nights and settles after 14. Optionally, and only if you switch it on, Claude puts the same facts into friendlier words each morning; see step 9.
+- Exports the readings, sleep, battery history and daily scores to CSV files.
+
+## Use it with your ring
+
+These steps are for macOS. They come from the scripts in this repository.
+
+1. **Install.** Clone and set up `.venv` as in the demo section above.
+2. **Free the ring.** The ring talks to one device at a time. Close the ring's phone app, or turn off Bluetooth on the phone.
+3. **Pin your ring, once, by hand.** With the ring next to the Mac and not connected to a phone, run `.venv/bin/python read_connected.py --pin` in Terminal and type the last 4 characters of the ring's name.
+4. **First sync, from Terminal.app.** Wear the ring near the Mac and run `./ring_sync.sh`. The first time, macOS asks whether Terminal may use Bluetooth. Allow it, then run the script again if it gave up. The script:
+   - finds the ring (a ring that is advertising, or a link macOS already holds);
+   - sets the ring's clock to local time and reads the battery level;
+   - checks the ring's logging settings. If they differ from `PROFILE` in `ring_sync.py` (heart rate every 30 minutes; SpO2, stress, HRV and temperature on), it saves the old settings to `settings-backup-<date>-<time>.json` and writes the profile;
+   - reads the history, stores it in `ring.db`, makes a backup, builds `dashboard.html` and opens it;
+   - saves what it printed to `sync-<date>-<time>.txt`.
+
+   To put back the settings the ring had before: `.venv/bin/python read_connected.py --restore settings-backup-<date>-<time>.json`. The next sync sets them back to `PROFILE` in `ring_sync.py`, so to keep the old settings, change `PROFILE` to match them as well.
+5. **Sync at least once a week.** The ring keeps about 7 days of history. The sync reads stress for the current day only, so stress history has gaps on days without a sync.
+6. **Automatic morning sync (optional).** Run `./autosync_install.sh`. It builds a small helper app, `RingSync.app`, in the project folder (this needs `clang`, from the Xcode Command Line Tools) and registers it with launchd. It runs at 08:00, retries at 09:00 and 10:30, and runs at login. A run is skipped if a sync already succeeded after 05:00 that day. The first time, macOS asks once whether "Ring Sync" may use Bluetooth. The installer also adds a small job that records every 5 minutes whether macOS holds a Bluetooth link to the ring; the dashboard shows this as hours linked per day. `./linklog_install.sh` installs only that small job. Without a pin, each run only writes "no ring pinned on this Mac, so not syncing. To pin the ring, run this by hand in Terminal: .venv/bin/python read_connected.py --pin" in `logs/auto-sync.log` and syncs nothing.
+7. **Remove the automatic sync.** Run `./autosync_uninstall.sh`. It removes both launchd jobs and `RingSync.app`. Your data stays, and so does the folder `~/Library/Application Support/colmi-ring/` (the link log and a copy of `link_log.sh`); delete that folder by hand to remove them.
+8. **Export.** `.venv/bin/python export_csv.py` writes one CSV file per data type, plus sleep, battery and daily scores, to `exports/<date>/`.
+9. **AI morning note (optional, off by default).** The plain morning note needs nothing. To let Claude word it, the Claude command-line tool must be installed and signed in on this Mac, and the automatic sync (step 6) must have worked once with the current version of this project. Then run, in the project folder: `.venv/bin/python morning_note.py --enable`. It sends one made-up test summary from Terminal and one from inside Ring Sync, and switches the AI note on only if Claude answers from Ring Sync. Run it outside 07:55 to 10:35. For a notification with the plain note and nothing sent anywhere, use `--enable-plain` instead. Switch off with `.venv/bin/python morning_note.py --disable`. What is sent, and what is not: [docs/PRIVACY.md](docs/PRIVACY.md#the-morning-note-off-unless-you-switch-it-on).
+
+Where things live (all inside the project folder unless noted, and all ignored by git):
+
+| What | Where |
+|---|---|
+| Database | `ring.db` |
+| Daily backups (never deleted by the scripts) | `backups/daily/ring-<date>.db` |
+| Copy of the daily backup, if iCloud Drive exists | `Colmi Ring Backups` folder in iCloud Drive |
+| Dashboard | `dashboard.html` |
+| Logs | `logs/`, `sync-*.txt` |
+| CSV exports | `exports/<date>/` |
+| Morning notes, and what was sent to Claude | `ring.db` (table `morning_notes`) |
+| Morning note switch | `morning-note.local.json` |
+| Which ring this Mac may sync | `ring-pin.local.json` |
+| Code hash of `RingSync.app`, written by `autosync_install.sh` and used by a test | `ringsync.cdhash` |
+
+### Known rough edges
+
+- There is no settings screen. The logging profile is a Python dictionary at the top of `ring_sync.py`. Each state there is `True` or `False`, and the heart-rate interval is one of 5, 10, ... 60 minutes. If the profile breaks these rules, the sync says so, leaves the ring's settings as they are and still reads the history.
+- The scripts assume zsh, the `.venv` folder and the macOS `sqlite3` tool.
+- The sync connects only to the ring pinned on this Mac (`ring-pin.local.json`). Without a pin it connects to none. The hand-run tools in `tools/` still choose a ring by its name.
+- The helper app and the launchd jobs contain the full path of the project folder. If you move the folder, run `./autosync_install.sh --rebuild-app`. A rebuilt app is a new app to macOS, so it asks again whether "Ring Sync" may use Bluetooth. Without `--rebuild-app` the installer keeps an existing app for that reason.
+- The copy into iCloud Drive happens whenever the iCloud Drive folder exists. The only way to turn it off is to edit `backup_db.sh`.
+- macOS can pair with the ring as if it were a mouse and then keep it connected. What triggers this is not established. `tools/probe.py`, which reads every Bluetooth characteristic of the ring, may be one cause. `tools/unpair_ring.py` removes that pairing (dry run by default). It uses an undocumented macOS interface.
+- The ring's clock is set to local time. Moving it backwards, for example after travelling west, was seen to discard that day's activity data.
+- `ring_check.sh` and the scripts in `tools/` are diagnostics from development. `ring_check.sh` also needs two extra Python packages and the macOS Input Monitoring permission. Install the packages in the same command as the others, so that pip picks matching versions: `.venv/bin/pip install -r requirements.txt hidapi pyobjc-framework-Quartz`.
+
+## Supported rings
+
+Tested with exactly one ring: a Colmi R09, hardware `RT09_V3.1`, firmware `RT09_3.10.22`. The R02, R06, R10, R12 and rebranded versions of these rings use the same protocol family, but none of them has been tested here. Reports from owners of other models are welcome.
+
+## How it works
+
+1. `ring_sync.py` connects with CoreBluetooth and asks the ring for each kind of history.
+2. Each reply is stored unchanged in the `raw_packets` table first. Only then is it decoded (`parsers.py`) into readings.
+3. Because the raw replies are kept, a better decoder can re-read all old data later (`--reparse`).
+4. Writes to the ring go through an allow-list. During a sync, the database refuses deletes of raw replies and of readings. A night of sleep can still be replaced by the ring's newer version of the same night.
+5. After a sync, `backup_db.sh` checks the database, copies it with SQLite's own backup command, checks the copy, and only then puts it in `backups/daily/`.
+6. `build_dashboard.py` computes the scores (`scores.py`) and writes an HTML page that opens without a network connection. The charting library is bundled in `vendor/`.
+
+More detail: [docs/PROTOCOL.md](docs/PROTOCOL.md) (the bytes on the wire), [docs/SCORES.md](docs/SCORES.md) (how the scores are computed), [docs/PROVENANCE.md](docs/PROVENANCE.md) (how the code was written).
+
+## Privacy
+
+Your ring data stays on your Mac and in the Roshi Ring app on your iPhone. There is no account and no server. Four exceptions: the Mac's daily backup is also copied into your own iCloud Drive folder when iCloud Drive is set up; only if you choose a backups folder in the app, the phone saves copies of its database there (if the folder is in iCloud Drive, iCloud uploads them to your Apple account); only if you switch on Apple Health in the app, the ring's sleep and steps are written to the Health app on the iPhone, where other apps you allow can read them; and, only if you switch on the AI morning note, a short list of phrases about your night and yesterday's steps, without measurements, is sent to Claude (Anthropic) each morning. The dashboard shows the exact phrases and instructions that were sent. The Claude tool also adds a few details of its own, such as the date and your account's identifier (see docs/PRIVACY.md). If the project folder is inside Documents or Desktop and your Mac syncs those folders to iCloud, the database is uploaded too. The ring itself has no pairing security, so anyone in Bluetooth range with suitable software can read the history stored on it while it is not connected. Details, file locations and what to remove before sharing: [docs/PRIVACY.md](docs/PRIVACY.md).
+
+## Accuracy and limits
+
+This is not a medical device. It is a hobby project for personal wellness interest. The sleep stages come from the ring's firmware and may be unreliable. HRV and SpO2 readings from this ring have not been compared with a reference device. The scores are simple documented estimates. They are not the algorithms of Oura or any other ring maker. The decoder has passed this repository's tests and was checked against real data from the one ring tested, which shows that it decodes consistently, not that the ring measures accurately. The morning note uses the length and timing of the ring's sleep record and the step count. It uses the night heart rate and skin temperature only for one fixed sentence, which is never sent to Claude. When it says "Written by Claude", Claude only chose the words. Every number and comparison was worked out by this project's code. Outside the fixed phrases, the checks allow only words from a short fixed list, and every sentence must hold one of the facts. It is wellness information, not advice from anyone qualified to give it. More in [docs/ACCURACY.md](docs/ACCURACY.md).
+
+## Roadmap
+
+These are plans. Only the first one has started.
+
+- Started: an iPhone app, Roshi Ring (the project folders still say RingDiary). Step 1 shows the Mac's scores and morning note on the phone; later steps let the phone read the ring itself. See `docs/IPHONE.md`.
+- Plan: a reminder when no sync happened.
+- Plan: new scores that say "still learning" until enough nights exist.
+- Plan: sleep debt and sleep regularity.
+- Plan: a weekly review.
+- Plan: one `ring` command instead of several scripts.
+- Plan: a self-check command.
+- Plan: tags on the Mac's dashboard (the iPhone app has them), and monthly reports.
+- Plan: using the ring's motion sensor for simple gestures.
+
+## Credits
+
+- [colmi_r02_client](https://github.com/tahnok/colmi_r02_client) by Wesley Ellis (MIT), used as a dependency for the connection layer.
+- The [Gadgetbridge](https://gadgetbridge.org/) project (AGPL-3.0-or-later): its support code for Colmi and Yawell rings was read to learn the protocol, see [docs/PROVENANCE.md](docs/PROVENANCE.md).
+
+The code and documents were written with AI coding agents and tested with one ring. See [docs/PROVENANCE.md](docs/PROVENANCE.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party code and its licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Colmi and other names are trademarks of their owners. This project is not affiliated with or endorsed by any of them.

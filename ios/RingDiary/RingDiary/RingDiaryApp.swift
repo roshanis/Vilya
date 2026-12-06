@@ -1,0 +1,66 @@
+import SwiftUI
+
+/// Roshi Ring (docs/IPHONE.md). Step 1: shows the scores and morning note that the Mac worked out,
+/// read from today.json in the iCloud Drive folder "Colmi Ring Backups". Step 2: reads the ring itself
+/// over Bluetooth (its only write is the ring's clock, once a day), and works out the scores on the phone (RingSyncModel). It makes no
+/// network requests of its own.
+@main
+struct RingDiaryApp: App {
+    @StateObject private var model = SummaryModel()
+    @StateObject private var ring = RingSyncModel.shared
+    /// Sending sleep and steps to Apple Health, off until turned on (the Ring tab's "Apple Health" card).
+    @StateObject private var health = HealthExportModel.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // At every launch, also a background one for Bluetooth or a refresh: the ring link must exist
+        // early so iOS can hand back a pending connect (state restoration).
+        RingSyncModel.shared.start()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(model)
+                .environmentObject(ring)
+                .environmentObject(health)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        model.reload()
+                        ring.appBecameActive()
+                    }
+                }
+        }
+        .backgroundTask(.appRefresh(RingBackground.refreshTaskID)) {
+            await RingSyncModel.shared.backgroundRefresh()
+        }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var model: SummaryModel
+    @EnvironmentObject var ring: RingSyncModel
+
+    var body: some View {
+        Group {
+            if model.hasFolder || ring.startedWithRing || ring.hasRing || ring.phoneSummary != nil || ring.phoneHasData {
+                MainTabs()
+            } else {
+                SetupView()
+                    // The first screen has no tabs: a tab asked for by a notification tap is dropped at once,
+                    // so it can never switch the tabs when they appear later.
+                    .onChange(of: ring.requestedTab, initial: true) { _, requested in
+                        if requested != nil { ring.requestedTab = nil }
+                    }
+            }
+        }
+        // Monochrome: every hue already means a metric, so buttons and controls are near-black
+        // (near-white in dark mode). The one prominent button on a screen has its own green fill
+        // (Surface.prominent) while it is enabled. Toggles keep green (a black switch reads as off).
+        .tint(Ink.accent)
+#if DEBUG && targetEnvironment(simulator)
+        // Sample mode only: RING_DIARY_DEMO_SCREEN=widget (and its pages) draws the widget's faces over it.
+        .overlay { WidgetGalleryScreen() }
+#endif
+    }
+}

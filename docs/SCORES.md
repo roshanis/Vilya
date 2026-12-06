@@ -1,0 +1,179 @@
+# Scores, version 2
+
+This page describes what `scores.py` computes today (and the phone's port of it, `ios/RingKit/Sources/RingScores`, which must give the same numbers). The method is version 2. Version 2 changed only the HRV and resting heart rate contributors of Readiness; everything else is as in version 1. The method may change again. The scores are simple heuristics chosen for this project. Nobody has checked whether they mean anything beyond the arithmetic below.
+
+All three scores run from 0 to 100. Each is a weighted mean of a few contributors, each also 0 to 100. If a contributor's inputs are missing, it is left out and the remaining weights are scaled up to fill the gap. If every contributor is missing, the score is empty (shown as no score, not as 0). Scores and contributors are rounded to whole numbers.
+
+"Ramp from A to B" below means: 0 at A, 100 at B, a straight line in between, and clamped to 0 or 100 outside that range. A can be larger than B, in which case lower values score higher.
+
+## Inputs for one day
+
+These come from `store.day_metrics`.
+
+- **Night:** the longest sleep session that ended on that day. If there is none, 00:00 to 07:00 of that day is used for the night values.
+- **Resting heart rate:** the lowest heart-rate reading in the night.
+- **Night HRV:** the mean of the HRV readings in the night.
+- **Night temperature:** the mean skin temperature in the night.
+- **Steps:** the sum of all 15-minute step slots of the day.
+- **Active hours:** the number of clock hours with at least 250 steps.
+
+## Sleep score
+
+Needs a sleep session with stages. "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
+
+| Contributor | Weight | How it is scored |
+|---|---|---|
+| Total sleep | 35 | 100 for 7 to 9 hours asleep. Below 7 hours: ramp from 4 hours (0) to 7 hours (100). Above 9 hours: ramp from 12 hours (0) to 9 hours (100). |
+| Efficiency | 15 | Asleep divided by in bed: ramp from 0.70 to 0.90. |
+| Deep sleep | 15 | Deep minutes as a share of asleep: ramp from 5% to 16%. |
+| REM sleep | 15 | REM minutes as a share of asleep: ramp from 8% to 20%. |
+| Restfulness | 10 | Awake minutes: ramp from 90 minutes (0) to 15 minutes (100). |
+| Timing | 10 | The midpoint between start and end. 100 if it falls between 00:00 and 04:00. Outside that window, 30 points are taken off per hour of distance from the nearer edge, down to 0. |
+
+The sleep stages come from the ring's firmware. This project does not compute them. See [ACCURACY.md](ACCURACY.md).
+
+## Activity score
+
+| Contributor | Weight | How it is scored |
+|---|---|---|
+| Steps | 60 | Ramp from 0 to 10,000 steps. |
+| Movement | 40 | Active hours: ramp from 0 to 10. |
+
+## Readiness score
+
+Readiness has five contributors. Temperature and activity balance compare with a **14-day baseline**: the mean of each value over the 14 days before, once it was recorded on at least 3 of them (steps: at least 7, so one or two quiet first days don't make a normal walk look like a big jump). HRV and resting heart rate compare with a **normal range** once there is enough data, and with the 14-day baseline until then.
+
+The dashboard's vitals tiles and the shaded bands on the trend charts use the 14-day baseline (mean plus or minus one standard deviation), as before. `build_dashboard.py` computes them.
+
+### Normal range (HRV and resting heart rate)
+
+- **Nightly value.** HRV: the natural log of the night's mean HRV. Resting heart rate: the night's lowest heart rate. A night without a value, or with 0, counts as missing. Missing nights are left out, never filled in.
+- **7-night average.** The mean of the valid nightly values from the day itself and the 6 days before. Needs last night's value and at least 3 valid nights in those 7.
+- **Normal range.** From the 28 days before those 7 (days 7 to 34 before the day): the mean of the valid nightly values, plus or minus half their sample standard deviation. Needs at least 21 valid nights. The half-width is never less than 0.03 on the log scale for HRV (about 3 %) or 1 bpm for resting heart rate.
+- **Status.** Below, within or above the range. A value on an edge is within. "Learning" while the data above is not there yet.
+
+| Contributor | Weight | How it is scored |
+|---|---|---|
+| Resting heart rate | 25 | With a normal range: 100 when the 7-night average is within or below it. Above it: 100 minus 20 for each half-width above the top edge, down to 0. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 5 points per bpm, clamped to 0 to 100. |
+| HRV | 25 | With a normal range: 100 when the 7-night average is within or above it. Below it: 100 minus 20 for each half-width below the bottom edge, down to 0. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 3 points per ms, clamped to 0 to 100. |
+| Temperature | 15 | The size of the difference from the baseline, in either direction: ramp from 1.0 °C (0) to 0.2 °C (100). (unchanged) |
+| Sleep | 25 | That day's sleep score. (unchanged) |
+| Activity balance | 10 | The previous day's steps divided by the steps baseline. 100 for a ratio from 0.6 to 1.5. Otherwise 100 minus 60 times the distance of the ratio from 1, down to 0. Left out when there is no steps baseline (fewer than 7 of the 14 days have steps), or when the previous day had no step data or 0 steps (0 is taken to mean the ring was not worn). (unchanged) |
+
+Under the HRV and resting heart rate contributors, the Mac's dashboard and the phone show one status line (`scores.range_text`), for example "Below your normal range · 7-night average 35.8 ms (normal 42.3–47.3)", or while learning "Learning your normal range: 19 of 28 nights. Until then this compares last night with your 14-day average." (the count is every night recorded in the 35 days, so it moves every morning from the first night; with a night every day the range is ready at 28) The numbers are rounded to one decimal for display; the status is decided on the unrounded values. When a 7-night average just outside an edge would show the same number as that edge, the edge is rounded towards the inside of the range instead (the low edge up, the high edge down), and if the edge already is that number, the average is rounded away from the range; so a "Below" or "Above" line never shows the average on its edge or inside the range, and each number moves by less than 0.1.
+
+Worked examples (also unit tests): a 28-night baseline alternating 52 and 56 bpm has mean 54.0, sample SD 2.04 and a range of 52.98 to 55.02; a 7-night average of 57.0 is above it by 1.95 half-widths, so resting heart rate scores 61. A baseline alternating 40 and 50 ms gives an HRV range of 42.25 to 47.34 ms; 7 nights with a geometric mean of 35.84 ms are 2.90 half-widths below it, so HRV scores 42.
+
+### Where the method comes from
+
+There is no standard readiness score. The normal-range method is close to the one used in HRV-guided training studies: a 7-day rolling average of log HRV (Plews et al. 2012) compared with the mean ± 0.5 SD of a 28-value reference (Vesterinen et al. 2016; Javaloyes et al. 2019; Nuuttila et al. 2022, which used nightly wrist readings), with at least 3 valid days a week (Plews et al. 2014). HRV4Training uses a similar approach (a 7-day average against a normal range built from the past 60 days, for both HRV and resting heart rate); its exact band is not published, so this is not a copy of it. The minimum half-widths follow the smallest worthwhile changes in Buchheit (2014).
+
+Choices made for this project, not taken from a study:
+
+- the 28-night baseline is taken from the 28 nights before the 7-night window, leaving the current week out (Nuuttila et al. 2022 describe a 4-week rolling average; the sources do not say whether the current week is part of it);
+- last night's value is required, and 21 of the 28 nights are needed before a range is used;
+- the standard deviation is the sample SD of the daily values;
+- HRV is the log of the firmware's nightly mean, not the ln RMSSD of one morning measurement as in the studies;
+- full points inside the range, and 20 points per half-width outside it (decision D5 below);
+- no penalty for high HRV or low resting heart rate. In the studies a value outside the range in either direction was a reason to train easy (Nuuttila et al. 2022 counted values above or below the range as negative); here those directions are shown in neutral words and get full points.
+
+**D5: points and advice when a range is flagged.** With 20 points per half-width, a 7-night average just outside the range costs few points, so a day can score 85 or more while HRV is below its range or resting heart rate above it. In the studies such a week is the signal to go easy. So the advice is decided by the flag as well as the score: on a flagged day the insight never says "Good to go."; at 85 or more it says "Go steady today: normal day, don't overreach." (no band word, so it never contradicts the band label beside the score), from 70 to 84 "Fair: normal day, don't overreach." and below 70 "Take it a bit easier today.", followed by what is outside the range. The points per half-width are unchanged.
+
+**D9: the morning note's body rule caps the advice too.** The morning note says "take today a bit easier" when last night's resting heart rate is at least 5 bpm and the skin temperature at least 0.5 °C above their medians over the last 14 valid nights (both, `note_facts` "body_signals"). On that day Readiness's first sentence follows D5: never "Good to go."; at 85 or more "Go steady today: normal day, don't overreach." The rest of the line is unchanged (the weakest contributor, or what is outside the range). The Mac (`build_dashboard`) and the phone (`DashboardDay.compute`, `RingHistory.report`) work out the note's facts for each day to decide this, so the two never disagree on the same page.
+
+The ring's HRV number is a nightly mean of the firmware's own HRV values, which are not documented and have not been validated; the studies used RMSSD.
+
+### "Calibrating"
+
+Readiness is marked as calibrating while none of resting heart rate, night HRV and night temperature has a baseline yet, that is, before any of them was recorded on 3 of the previous 14 days. A calibrating Readiness score is still computed from the contributors that are available, usually sleep; if only activity balance is available, Readiness is that number alone. The dashboard text says how many of the 3 nights exist so far.
+
+## Sleep debt and regularity
+
+The iPhone app shows these under "Last night" (`ios/RingKit/Sources/RingScores/SleepBalance.swift`). They are not part of any score, and the Mac's dashboard does not show them yet.
+
+- **A night's length** is the sleep record from start to end, awake minutes inside it included (the morning note's "in bed" time). Firmware sleep stages are not used. Records shorter than 3 hours or longer than 16 hours are left out.
+- **Sleep need** is the middle value (median; the lower of the two middle ones for an even count) of the lengths of the nights in the 4 weeks (28 days) before the last 7 days, kept between 7 and 9 hours. With fewer than 7 such nights it is 8 hours, however many older nights there are.
+- **Sleep debt** adds up, over the last 7 nights that have a record (the day's own night included), how far each fell short of the need. Long nights do not pay it back. Under 2 hours is low, 2 to 5 hours moderate, over 5 hours high. It needs at least 4 of the 7 nights.
+- **Regularity** is 0 to 100. It takes the standard deviation of the bedtimes and of the wake times over the same nights (bedtimes counted from noon, wake times from 18:00, so midnight does not split them) and averages the two. 100 at 15 minutes or less, 0 at 90 minutes or more, in a straight line between. 85 or more is "Steady", 70 to 84 "Fairly steady", below 70 "Irregular". It also needs at least 4 nights.
+- **The line under Sleep debt** names the need and the nights it comes from: "a need of 7 h 45 m a night (the middle length of your nights in the 4 weeks before the last 7 days, kept between 7 h and 9 h)", or "8 h a night until there are 7 nights in the 4 weeks before the last 7 days". It does not call the need your usual night: the morning note's "your usual" comes from other nights (the latest 14 in the 4 weeks before the day, the mean of the two middle ones for an even count) and is not kept between 7 and 9 hours, so the two can differ on the same page.
+- **Tonight's bedtime** (`ios/RingDiaryCore/Sources/RingDiaryCore/TonightBedtime.swift`) is the wake-up time chosen in the Ring tab minus the sleep need above, across midnight when it has to be, rounded down to 5 minutes so the night it leaves on the clock is never shorter than the need: 07:30 less 7h 37m is 23:53, shown as 23:50. The line under it names the need and the wake-up time ("The 7 h 37 m sleep need, counted back from the 07:30 wake-up time in the Ring tab."). It shows on today's page only, once Sleep debt has its 4 nights, and not on a day with the morning note's body-signals sentence, when the note leaves out its own bedtime suggestion too.
+  - It never points another way from the page's other bedtime lines. On a day the morning note suggests going to bed around your usual time, that is the page's bedtime line and this one is left out. When the note ("An earlier night tonight may help."), the Sleep card (held back by a short night or low REM on a night of 9 hours or less, or by a "late or irregular bedtime" on any night, with or without "Aim for an earlier bedtime tonight.") or a moderate or high Sleep debt (2 hours or more) says early nights help, it shows only when it is earlier than last night's bedtime, the start of last night's sleep record (with no record there is nothing to compare, and it shows).
+  - Sleep debt does not change the time: long nights do not pay debt back, so nothing is added for it.
+  - It uses the wake-up time setting, not when you will actually wake. Like every time in the app it is clock time: on the night the clocks go forward an hour, the night it leaves is an hour shorter, in the ring's record and in Sleep debt too (an hour longer when they go back).
+  - It is arithmetic on two numbers the app already has, not advice.
+
+## Weekly summary
+
+These rules give a weekly summary of the last full week against the 4 weeks before (`ios/RingDiaryCore/Sources/RingDiaryCore/WeekReview.swift`). It is not part of any score, it changes no score, and the Mac's dashboard does not show it. The iPhone app shows it as the "Last week" card at the top of Trends.
+
+- **The week** is the last full Monday-to-Sunday week before today. Today is never in it. It is ready once a sync after Sunday has read Sunday's steps: a complete full pull, or a sync on Monday that read the day before's steps in whole.
+- **The 4 weeks before** are the 28 days before that Monday.
+- **What counts.** For time asleep and the usual bedtime and wake time, a night counts when its record is 3 to 16 hours long, start to end. Time asleep is light, deep and REM minutes; a night with none of them is left out. A resting heart rate or HRV of 0 counts as missing. A day with 0 steps counts as not worn, for steps and for Activity. Readiness is left out on a day when it was calibrating, or when its HRV or resting heart rate range was still learning, so the two ways of scoring those contributors are never mixed.
+- **Averages.** The mean of the days or nights that count, rounded to whole numbers (an exact half away from zero); steps to the nearest 100. When it has a steps average, the week also counts its days with 10,000 steps or more. Regularity is the week's own regularity (see above), with no comparison.
+- **How many are needed.** 4 of the 7 days or nights for a weekly average, and 14 of the 28 for a comparison. The summary needs 4 of 7 days with data.
+- **About the same.** The two shown numbers are compared. They are "about the same" when they differ by less than a limit. The limit is the larger of a floor and 2 × s × √(1/a + 1/b), rounded up (for steps, up to a multiple of 100), where s is the standard deviation (with n - 1) of the values that counted in the 4 weeks before, and a and b are how many counted in the week and before. The floors are 3 points (scores), 20 minutes (time asleep), 2 bpm (resting heart rate), 3 ms (HRV), and 10% of the earlier value or 100 steps, whichever is more (steps). This is a rough allowance chosen for this project, not a statistical test. It changes only the words.
+- **Usual bedtime and wake time** are the middle values of the week's nights (the lower of the two for an even count), counted from noon and from 18:00 so midnight does not split them. They need 4 nights.
+
+The sentences are fixed text chosen from these numbers. They are not advice.
+
+## Cardio load and daily target
+
+The iPhone app's Activity card shows one line under the steps on a day with heart rate readings (`ios/RingDiaryCore/Sources/RingDiaryCore/CardioStrain.swift`). It is not part of any score, it changes no score, and the Mac's dashboard does not show it. These are rough numbers chosen for this project, not any other maker's method.
+
+- **Readings.** The day's own heart rate readings (00:00 to midnight). Readings under 35 or over 220 bpm are left out. Each reading counts as 5 minutes, whatever the ring's logging interval, so with one reading every 30 minutes the load reads low.
+- **Zones.** Each reading is placed in the heart rate reserve between the 14-day average resting heart rate (else the day's own, else 60 bpm) and a fixed maximum of 185 bpm, the reserve being at least 30 bpm. From 50 % of the reserve it is zone 1, from 60 % zone 2, from 70 % zone 3, from 80 % zone 4 and from 90 % zone 5.
+- **Load.** The minutes in zones 1 to 5 count 0.35, 1, 2.1, 3.6 and 5.5 each, and a minute from 30 % to 50 % of the reserve counts 0.12. The load is 21 × (1 - e^(-sum / 95)), to one decimal, so it never passes 21. Under 4 is "Rest", 4 to 9.9 "Light", 10 to 13.9 "Moderate", 14 to 17.9 "High", 18 and up "Peak". The line also gives the minutes in zone 2 and up ("aerobic+").
+- **Target.** From the morning's Readiness: below 70 a Recovery day (6,000 steps, load 4 to 8.5); below 85, or when HRV is below its normal range or resting heart rate above it (the contributors Readiness names as outside their range), a Steady day (9,000 steps, load 10 to 13.5); otherwise a Push day (11,000 steps, load 14 to 17.5). With no Readiness it is a Steady day (9,000 steps, load 9 to 13). The line shows the load range as listed here, with a half where a bound has one ("load 14 to 17.5"). The 10,000 steps bar above the line does not change.
+
+The line is fixed text chosen from these numbers. It is not advice.
+
+## Overnight heart rate sentence
+
+The iPhone app's Last night card adds one sentence under the overnight heart rate chart (`ios/RingDiaryCore/Sources/RingDiaryCore/OvernightHRCurve.swift`). It is not part of any score, it changes no score, and the Mac's dashboard does not show it. These are rough numbers chosen for this project, not any other maker's method.
+
+- **Readings.** Only the heart rate readings inside the night's sleep record, from its start to its end, both included. Readings under 30 or over 180 bpm are left out. With no sleep record, or a record without sleep stages (the card then says "No sleep recorded"), there is no sentence (with no record the chart still shows the readings before 09:00).
+- **The chart's lowest.** The chart draws every reading from the start of the hour the night began to its end, with no bpm limits, and marks the lowest ("Lowest 52 bpm at 03:10", the first of equal ones). The sentence is left out unless that point is inside the sleep record, within 30 to 180 bpm, and the lowest of the readings the sentence uses, so the two never speak of different lowests.
+- **Enough readings.** The record must be 3 to 16 hours long, both included, and hold at least 6 readings, at least 2 in each third of it. With one reading every 30 minutes that is most nights; a night with fewer than 2 readings in any third (a gap over most of a third, for example) gets no sentence.
+- **Steady.** When the highest reading is at most 3 bpm above the lowest, it names the record's start and end, since the chart also draws the readings from before sleep: "From 23:40 to 07:10 your heart rate stayed between 55 and 58 bpm." A steady night gets no sentence when a reading inside the record is over 180 bpm: the sentence leaves it out, but the chart draws it.
+- **Otherwise** it names the first reading, in time, within 2 bpm of the night's lowest, and the third of the night it fell in: "Your heart rate came within 2 bpm of its lowest by 00:45, in the first third of the night." A later reading at most 2 bpm under the one named never moves it. One further under it can, to later in the night and into another third (see ACCURACY.md), because the ring logs heart rate only every 30 minutes.
+
+The sentence describes the readings only. It names no cause and makes no judgement. The chart's caption and the "Lowest 52 bpm at 03:10" line above the chart are unchanged.
+
+## Daily tags
+
+The iPhone app's "Daily tags" card on Today keeps, for each day, which of a fixed list of things happened, and puts the nights after a tag's days next to the other nights (`ios/RingDiaryCore/Sources/RingDiaryCore/DailyTags.swift`). It is not part of any score, it changes no score, and the Mac's dashboard does not show it.
+
+- **Tags.** Late meal, Late caffeine, Alcohol, Workout, Morning walk, Magnesium, Cold shower, Travel, High stress, Rest day and Late screen, or "Nothing to tag" when none of them happened. Tapping a tag ends "Nothing to tag" for that day, and "Nothing to tag" ends the day's tags from the list. A day with nothing tapped has no entry and is not counted at all. On today's page, from midnight to the wake-up time, the card is for yesterday, as the widget shows yesterday then, so an evening's tags tapped after midnight go on that evening; a second line under the prompt says so. The card reads the clock again every minute, so a page that was today's before midnight keeps its own day after it.
+- **Where they are kept.** `day-tags.json`, next to the phone's `ring.db`, written whole after each tap. A file that could not be read is never written over: the card says so, with a Try again button. A damaged file, or one written by a newer build, shows an empty list with a notice that the earlier tags could not be read and are kept on the phone. Before the next tap writes a new file, its bytes are kept as `day-tags.json.damaged`, or `day-tags.json.damaged-2` and so on up to `-99` when that name holds other bytes: a copy is never written over, and bytes a copy already holds are not copied again. If no name is free, or the copy cannot be written, the tap is not saved. Tags this build does not know are kept as they are, also when "Nothing to tag" is tapped, and still make the day an entry; the card says how many such tags the day has.
+- **The night after.** A day's tags go with the night that ended on the next calendar day: Thursday's tags with the night from Thursday into Friday. A day whose next day has no night (a sleep record of 3 to 16 hours) is left out; it is never paired with a later night, and the resting heart rate a day without a record has (the lowest reading from 00:00 to 07:00) is not used. Only the nights that ended in the last 30 days count (the trend days), whatever day is shown. The night that ended today counts once a full pull today has read it, by the rule the widget uses: a complete full pull after the wake-up time, or after the end of the night the phone holds. An early read on opening the app that is not the full pull does not count. A full pull in the night (after a day without one) or during a lie-in can read a night that is cut short; it is compared as it is until a later sync reads it again.
+- **What is compared.** Time in bed (the night's length, start to end of the sleep record with awake minutes inside it, as for Sleep debt; records shorter than 3 hours or longer than 16 hours are left out) and resting heart rate (0 counts as missing). For each tag, the nights after days with the tag are compared with the nights after the other days with an entry: "Nothing to tag" days, days with only other tags, and days with tags this build does not know.
+- **How many are needed.** 7 nights after the tag's days and 14 other nights, for each of the two. A tag shows with each measure that has them: time in bed first, and resting heart rate, which can have fewer nights when a record has no heart rate reading. Until any tag has them, the card says that comparisons use the nights of the last 30 days, that only days with a tap count (a tag, or "Nothing to tag"), the counts needed, how many such days with a night after them there are now, and how many of those each tag has. A tag tapped less than about twice a week may never reach 7 within 30 days.
+- **About the same, or not clear.** The two shown averages (whole minutes, whole bpm) are "about the same" when they differ by less than a floor. The floors are 20 minutes and 2 bpm. From the floor up, a difference is named ("longer" or "shorter", "higher" or "lower") only when it is at least a limit, as in the weekly summary: the larger of the floor and 3.5 × s × √(1/a + 1/b), rounded up, where s is the standard deviation (with n - 1) of the other nights, a the tag's nights and b the other nights. Between the floor and the limit the sentence says "not clearly" longer (shorter, higher, lower), followed by "Your other nights vary enough that a gap this size can happen by chance." It is 3.5 rather than the weekly summary's 2 because the card makes many comparisons at once (up to two for each tag). One unusual night among the other nights (a 12-hour night, say) widens the limit, so the card then names fewer differences. This is a rough allowance chosen for this project, not a statistical test.
+- **No ranking.** Tags are listed in the card's own order, never by the size of a difference.
+
+The sentences are fixed text chosen from these numbers. They compare a person's own nights, and days differ for many reasons, so they do not show what a tag does. They are not advice.
+
+## The one-line explanations
+
+`scores.insights` writes one sentence per score for the dashboard:
+
+- Sleep: hours asleep, and the two weakest contributors if they are below 80. When Total sleep is one of them, the sentence says which side the night is on: "short night (6h 10m vs 7h+ target)" under 7 hours, "long night (10h 30m vs 7–9h target)" over 9 hours. "Aim for an earlier bedtime tonight." follows a short night or low REM, and never a night over 9 hours, whichever contributor is low: REM counts as a share of the time asleep, which a long night thins out.
+- Readiness: "Good to go." at 85 or more, "Take it a bit easier today." below 70, otherwise "Fair: normal day, don't overreach.", followed by the calibration status, a note that resting heart rate and HRV were not recorded, or the weakest contributor.
+- When the 7-night HRV average is below its normal range, or the resting heart rate average above it, that is said instead of the weakest contributor, and at 85 or more the first sentence is "Go steady today: normal day, don't overreach." instead of "Good to go." (decision D5 above); below 85 it is unchanged.
+- The same cap applies when the morning note's body rule fires that day (decision D9 above): at 85 or more the first sentence is "Go steady today: normal day, don't overreach."; the rest of the line is unchanged.
+- Activity: the step count and how many steps are left to 10,000.
+
+These sentences are fixed text chosen from the numbers above. They are not advice from anyone qualified to give it.
+
+## References
+
+1. Plews DJ, Laursen PB, Kilding AE, Buchheit M. Heart rate variability in elite triathletes, is variation in variability the key to effective training? A case comparison. *Eur J Appl Physiol.* 2012;112:3729–3741. doi:10.1007/s00421-012-2354-4.
+2. Plews DJ, Laursen PB, Le Meur Y, Hausswirth C, Kilding AE, Buchheit M. Monitoring training with heart-rate variability: how much compliance is needed for valid assessment? *Int J Sports Physiol Perform.* 2014;9(5):783–790. doi:10.1123/IJSPP.2013-0455.
+3. Vesterinen V, Nummela A, Heikura I, Laine T, Hynynen E, Botella J, Häkkinen K. Individual endurance training prescription with heart rate variability. *Med Sci Sports Exerc.* 2016;48(7):1347–1354. doi:10.1249/MSS.0000000000000910.
+4. Javaloyes A, Sarabia JM, Lamberts RP, Moya-Ramon M. Training prescription guided by heart-rate variability in cycling. *Int J Sports Physiol Perform.* 2019. PMID 29809080.
+5. Nuuttila OP, Nummela A, Korhonen E, Häkkinen K, Kyröläinen H. Individualized endurance training based on recovery and training status in recreational runners. *Med Sci Sports Exerc.* 2022;54(10):1690–1701. doi:10.1249/MSS.0000000000002968.
+6. Manresa-Rocamora A, Sarabia JM, Javaloyes A, Flatt AA, Moya-Ramon M. Heart rate variability-guided training for enhancing cardiac-vagal modulation, aerobic fitness, and endurance performance: a methodological systematic review with meta-analysis. *Int J Environ Res Public Health.* 2021;18:10299. doi:10.3390/ijerph181910299.
+7. Buchheit M. Monitoring training status with HR measures: do all roads lead to Rome? *Front Physiol.* 2014;5:73. doi:10.3389/fphys.2014.00073.
+8. Altini M, Plews D. What is behind changes in resting heart rate and heart rate variability? A large-scale analysis of longitudinal measurements acquired in free-living. *Sensors.* 2021;21(23):7932. doi:10.3390/s21237932.
+9. Altini M. What's your normal range for heart rate variability (HRV)? HRV4Training. https://marcoaltini.substack.com/p/whats-your-normal-range-for-heart
+10. Task Force of the European Society of Cardiology and the North American Society of Pacing and Electrophysiology. Heart rate variability: standards of measurement, physiological interpretation and clinical use. *Circulation.* 1996;93(5):1043–1065. doi:10.1161/01.CIR.93.5.1043. (Context only: it standardises how HRV is measured from beat-to-beat intervals, which this ring does not report; it defines no readiness score.)

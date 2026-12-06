@@ -1,0 +1,64 @@
+# Who must review a change. A pull request that touches a path below needs an
+# approving review from its owner before it can merge (with the ruleset's
+# "Require review from Code Owners" switched on).
+
+# Everything, by default
+*                                       @roshanis
+
+# Talking to the ring: commands, the write guard, the sync and the decoder
+/ring_guard.py                          @roshanis
+/read_connected.py                      @roshanis
+/ring_sync.py                           @roshanis
+/ring_sync.sh                           @roshanis
+/ring_pin.py                            @roshanis
+/ring_check.sh                          @roshanis
+/ringsync_launcher.c                    @roshanis
+/parsers.py                             @roshanis
+/input_listener.py                      @roshanis
+/tools/diag.py                          @roshanis
+/tools/probe.py                         @roshanis
+/tools/scan.py                          @roshanis
+/tools/unpair_ring.py                   @roshanis
+/docs/PROTOCOL.md                       @roshanis
+/docs/PARSER-INTERFACE.md               @roshanis
+/ios/RingKit/Sources/RingProtocol/      @roshanis
+/ios/RingKit/Sources/RingGuard/         @roshanis
+/ios/RingKit/Sources/RingSync/          @roshanis
+/ios/RingKit/Sources/RingDecode/        @roshanis
+
+# Health data: where it is stored, backed up, exported or sent
+/store.py                               @roshanis
+/ingest.py                              @roshanis
+/backup_db.sh                           @roshanis
+/export_csv.py                          @roshanis
+/note_ai.py                             @roshanis
+/note_prompt.txt                        @roshanis
+/morning_note.py                        @roshanis
+/docs/PRIVACY.md                        @roshanis
+/ios/RingKit/Sources/RingStore/         @roshanis
+/ios/RingKit/Sources/RingHealth/        @roshanis
+/ios/RingKit/Sources/RingIngest/        @roshanis
+/ios/RingKit/Sources/CSQLite/           @roshanis
+/ios/RingDiaryCore/Sources/RingDiaryCore/ClaudeNote.swift   @roshanis
+
+# Signing, entitlements, install scripts and background jobs
+/ios/RingDiary/Config/                  @roshanis
+/ios/RingDiary/RingDiary/RingDiary.entitlements   @roshanis
+/ios/RingDiary/RingDiary.xcodeproj/     @roshanis
+/tools/make_ios_local_config.py         @roshanis
+/autosync_install.sh                    @roshanis
+/autosync_uninstall.sh                  @roshanis
+/linklog_install.sh                     @roshanis
+/auto_sync.sh                           @roshanis
+
+# Repository rules, automation and policy
+/.github/                               @roshanis
+/.gitignore                             @roshanis
+/AGENTS.md                              @roshanis
+/CONTRIBUTING.md                        @roshanis
+/SECURITY.md                            @roshanis
+/LICENSE                                @roshanis
+/THIRD_PARTY_NOTICES.md                 @roshanis
+/vendor/                                @roshanis
+/requirements.txt                       @roshanis
+/requirements-dev.txt                   @roshanis

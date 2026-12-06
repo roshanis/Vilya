@@ -1,0 +1,144 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        description: "Also take iPhone app screenshots with sample data"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the older run. Runs on main are never
+# cancelled, so every commit on main gets a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  # macOS runs only on push to main and on manual start. The repository is
+  # private for now, and GitHub bills macOS minutes at ten times the Linux rate.
+  macos:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  # The iPhone app's core (reading today.json, the refresh date, the wording) and RingKit (the
+  # phone's ring toolkit), on Linux. RingKit needs SQLite's headers for its CSQLite target.
+  swift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update && apt-get install -y libsqlite3-dev
+      - run: swift test --package-path ios/RingDiaryCore
+      - run: swift test --package-path ios/RingKit
+
+  # Build the Roshi Ring app for the iOS Simulator, unsigned, and build and test RingKit for iOS
+  # (`swift test` on the runner covers macOS only). macOS minutes cost more, so this runs with the
+  # macOS job: on push to main and on manual start.
+  ios:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild -version
+      - run: swift test --package-path ios/RingDiaryCore
+      - run: swift test --package-path ios/RingKit
+      - name: Build RingKit for iOS
+        working-directory: ios/RingKit
+        run: >-
+          xcodebuild -scheme RingKit -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO build
+      - name: Build RingSync for iOS
+        working-directory: ios/RingKit
+        run: >-
+          xcodebuild -scheme RingSync -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO build
+      - name: Test RingKit on an iOS Simulator
+        working-directory: ios/RingKit
+        run: |
+          scheme=$(xcodebuild -list -json | python3 -c 'import json, sys
+          d = json.load(sys.stdin)
+          schemes = (d.get("workspace") or d.get("project") or {}).get("schemes", [])
+          print("RingKit-Package" if "RingKit-Package" in schemes else "RingKit")')
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          def version(runtime):
+              return [int(n) for n in re.findall(r"\d+", runtime.split("iOS-")[-1])]
+          phones = [(version(r), d["udid"]) for r, ds in devices.items() if ".iOS-" in r
+                    for d in ds if d.get("isAvailable", True) and d["name"].startswith("iPhone")]
+          print(max(phones)[1])')
+          echo "scheme $scheme, simulator $udid"
+          xcodebuild test -scheme "$scheme" -destination "id=$udid" CODE_SIGNING_ALLOWED=NO
+      - run: >-
+          xcodebuild -project ios/RingDiary/RingDiary.xcodeproj -scheme RingDiary
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+  # Screenshots of the iPhone app in the Simulator, with sample data only (never a real ring).
+  # Manual only: start the workflow by hand with "screenshots" ticked. The pictures go to a new
+  # branch named screenshots/<run number>, which can be deleted after use.
+  screenshots:
+    if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: python -m pip install -r requirements.txt
+      - run: tools/ios_screenshots.sh "$RUNNER_TEMP/shots"
+      - name: Save the pictures on a branch
+        run: |
+          cd "$RUNNER_TEMP/shots"
+          git init -q -b shots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898583+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Roshi Ring screenshots (sample data) from run ${{ github.run_number }}"
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" \
+            "shots:refs/heads/screenshots/${{ github.run_number }}"

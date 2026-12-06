@@ -1,0 +1,100 @@
+// RingStore: the fixed schema and its additive migrations.
+// Source of truth: store.py (SCHEMA and connect()). The schema text below is store.py's SCHEMA,
+// character for character: SQLite keeps each CREATE statement's text in sqlite_master, and the
+// schema golden (tools/make_schema_golden.py) checks that both hosts end with the same dump.
+#if canImport(SQLite3)
+import SQLite3
+#else
+import CSQLite
+#endif
+import Foundation
+
+public enum RingSchema {
+    /// The linked SQLite library's version, e.g. "3.45.1".
+    public static var sqliteVersion: String { SQLiteConnection.libraryVersion }
+
+    /// How long a write waits for another connection's lock (the Mac's 30 s rule from the plan).
+    public static let busyTimeoutMilliseconds: Int32 = 30_000
+
+    /// store.py's SCHEMA (without its first and last newline). Every statement is CREATE ... IF NOT EXISTS.
+    public static let script: SQL = """
+CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+CREATE TABLE IF NOT EXISTS sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
+CREATE TABLE IF NOT EXISTS sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER, PRIMARY KEY (session, ts));
+CREATE TABLE IF NOT EXISTS raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT);
+CREATE TABLE IF NOT EXISTS sync_runs (synced_at TEXT PRIMARY KEY, battery INTEGER, notes TEXT);
+CREATE TABLE IF NOT EXISTS battery_log (ts TEXT, percent INTEGER, charging INTEGER, source TEXT,
+                                        PRIMARY KEY (ts, source));
+CREATE TABLE IF NOT EXISTS link_log (ts TEXT PRIMARY KEY, linked INTEGER, hid_devices INTEGER);
+CREATE TABLE IF NOT EXISTS morning_notes (
+  day TEXT PRIMARY KEY,                -- wake day, YYYY-MM-DD
+  created_at TEXT NOT NULL,            -- local time of the last write, YYYY-MM-DDTHH:MM
+  facts TEXT NOT NULL,                 -- JSON: the "facts" part of the bundle
+  note_values TEXT NOT NULL,           -- JSON: {"values": ..., "local": ...}
+  plain TEXT NOT NULL,                 -- plain_text(bundle)
+  fixed TEXT NOT NULL DEFAULT '',      -- fixed_sentence(bundle), shown under either note
+  source TEXT NOT NULL CHECK (source IN ('plain','ai')),
+  ai_text TEXT,                        -- accepted reply with values put in; NULL unless source = 'ai'
+  reason TEXT NOT NULL,                -- reason code; 'ok' when source = 'ai'
+  sent TEXT,                           -- exact stdin handed to the tool, written right BEFORE the child starts
+  sent_instructions TEXT,              -- exact note_prompt.txt content handed with it; NULL if none
+  sent_at TEXT                         -- local time the child was started, YYYY-MM-DDTHH:MM; NULL if none
+);
+CREATE TABLE IF NOT EXISTS past_samples (
+  kind TEXT, ts TEXT, value REAL,      -- a reading that is no longer the one shown for (kind, ts)
+  why TEXT NOT NULL,                   -- 'replaced' (a later sync), 'rebuild' (a re-parse)
+  PRIMARY KEY (kind, ts, value)        -- each value once; rows are only ever added
+);
+CREATE TABLE IF NOT EXISTS past_sleep (
+  start TEXT, end TEXT, wake_day TEXT, -- a night that is no longer the one shown
+  stages TEXT NOT NULL,                -- its stages as ts|stage|minutes, joined by ';'
+  why TEXT NOT NULL,                   -- 'replaced', 'refused' (worse than the stored night), 'rebuild'
+  PRIMARY KEY (start, end, stages)
+);
+"""
+
+    /// Phone-only, additive: the ledger of imported files (IPHONE-PLAN.md, Storage: `phone_imports(sha256 PK)`).
+    /// store.py has no such table yet, so it is not part of `script` and a new database still matches
+    /// store.py's schema exactly (golden f). The history import creates it in its own transaction.
+    /// The text is the one in `tools/make_import_golden.py` (PHONE_IMPORTS_DDL), character for character;
+    /// when the Mac's Phase A migrations add the table, they use the same text.
+    public static let phoneImportsTable: SQL = """
+CREATE TABLE IF NOT EXISTS phone_imports (
+  sha256 TEXT PRIMARY KEY,             -- SHA-256 of the imported file, lower-case hex
+  imported_at TEXT NOT NULL,           -- local time of the import, YYYY-MM-DDTHH:MM
+  kind TEXT NOT NULL,                  -- what was imported: 'mac-backup'
+  source_name TEXT NOT NULL,           -- the file's name only (ring-YYYY-MM-DD.db), never a path
+  counts TEXT NOT NULL                 -- JSON: rows per table (source, added, present, conflicts, skipped)
+);
+"""
+
+    /// Columns added after a table first shipped. Each is added once, when missing, and never removed.
+    /// Rows written before the column existed keep its default (NULL, or 'ok' for sync_runs.status).
+    static let additiveColumns: [(table: String, column: String, alter: SQL)] = [
+        ("sync_runs", "status", "ALTER TABLE sync_runs ADD COLUMN status TEXT DEFAULT 'ok'"),   // pre-2026-11-15
+        ("link_log", "hid_devices", "ALTER TABLE link_log ADD COLUMN hid_devices INTEGER"),     // pre-positive-control
+        ("raw_packets", "batch", "ALTER TABLE raw_packets ADD COLUMN batch INTEGER"),           // NULL for older rows
+    ]
+
+    /// Brings `db` to the current schema, the same steps as store.py's connect():
+    /// 1. a sleep_stages table from before 2026-11-14 (no PRIMARY KEY (session, ts)) is kept as sleep_stages_v1;
+    /// 2. every CREATE TABLE IF NOT EXISTS;
+    /// 3. the additive columns.
+    /// Nothing is ever dropped or rewritten. Runs in one transaction.
+    static func migrate(_ db: SQLiteConnection) throws {
+        try db.transaction {
+            if let old = try db.scalar("SELECT sql FROM sqlite_master WHERE name='sleep_stages'")?.string,
+               !old.contains("PRIMARY KEY (session, ts)") {
+                try db.execute("ALTER TABLE sleep_stages RENAME TO sleep_stages_v1")
+            }
+            try db.executeScript(script)
+            for item in additiveColumns {
+                let names = try db.query("SELECT name FROM pragma_table_info(?)", [.text(item.table)])
+                    .compactMap { $0.first?.string }
+                if !names.contains(item.column) {
+                    try db.execute(item.alter)
+                }
+            }
+        }
+    }
+}

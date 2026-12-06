@@ -1,0 +1,5 @@
+# Everything needed to run the tests: python -m pytest -q
+-r requirements.txt
+pytest>=8.0
+# Optional: without hypothesis, only tests/test_decoder_fuzz.py is skipped.
+hypothesis>=6.100

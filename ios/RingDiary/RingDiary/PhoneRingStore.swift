@@ -1,0 +1,448 @@
+import Foundation
+import RingDiaryCore
+import RingHealth
+import RingKit
+import RingSync
+
+/// The phone's own ring database (`Application Support/Ring/ring.db`, the Mac's schema) and the only
+/// code that touches it. One `RingHistory` that reads and writes, owned by this actor (RingKit's rule is
+/// one owner at a time), and in WAL mode a second, read-only one (`reader`).
+///
+/// Every call except `sync` runs start to finish without waiting, so it cannot interleave with another.
+/// `sync` waits while the engine works on the same history, so while it runs the other calls refuse
+/// (`busy`) instead of touching the history at the same time; the app asks again afterwards. Four reads
+/// are the exception (`night`, `snapshot`, `dashboardIndex`, `dayPage`): during a sync they read a
+/// second, read-only connection to the same file (`reader`), held at the moment the sync started, so
+/// the screens keep the data as it was and never show a sync half written. That needs the file in WAL
+/// mode, where a held read never stops a write; when WAL could not be turned on there is no reader, and
+/// those four refuse during a sync too.
+actor PhoneRingStore {
+    enum StoreError: Error {
+        case busy
+    }
+
+    /// What the Today screen needs from the phone's data.
+    struct Snapshot: Sendable {
+        var summary: TodaySummary?
+        /// Whether today has at least one score worked out on the phone.
+        var hasToday: Bool
+        /// What the phone holds of last night: when it ended, as the ring recorded it, or that no night
+        /// which ended today is stored (for "is last night in?" and "is it read again?"). `.unknown`
+        /// only when today's date could not be worked out.
+        var night: NightOnPhone
+        /// Whether the phone holds any ring data at all (then Today shows the phone's dashboard).
+        var hasData: Bool = false
+        /// How many nights Readiness's baseline has today (`ReadinessScore.nights`), for the home screen
+        /// widget's "2 of 3 nights". Nil when there is no summary.
+        var todayReadinessNights: Int? = nil
+    }
+
+    private let history: RingHistory
+    /// A second, read-only connection to the same file, read only while a sync runs (`readHistory`). Nil
+    /// when the file could not be put in WAL mode or the reader could not be opened, and in sample mode.
+    private let reader: RingHistory?
+    /// Whether `reader` holds the data as it was when the running sync started (`sync`).
+    private var readerHeld = false
+    private var syncing = false
+    /// The running engine, so the background-time expiration handler can stop it from any thread.
+    nonisolated let running = RunningEngine()
+
+    /// Bumped whenever the database may have changed (a sync or an import ran), which empties the
+    /// dashboard caches below.
+    private var generation = 0
+    /// The dashboard's days, worked out once per day and generation.
+    private var dashboardCache: (today: RingDay, generation: Int, days: [DashboardDay])?
+    /// The pages already worked out for this generation, by day, so moving between days stays fast.
+    private var pageCache: [String: DayPage] = [:]
+    /// Last week's summary, worked out once per week end and generation (nil: no day of the 35 had data).
+    private var weekCache: (end: RingDay, generation: Int, review: WeekReview?)?
+
+    private init(history: RingHistory, reader: RingHistory? = nil) {
+        self.history = history
+        self.reader = reader
+    }
+
+    /// Where the four reads that work during a sync read: `history` when no sync runs, as every other
+    /// call does; during a sync, `reader`, held at the moment the sync started. During a sync without a
+    /// held reader they refuse (`busy`), as before. SQLite ends a read itself after an I/O or memory
+    /// error; then the reader is no longer held, and the rest of the sync refuses too, rather than read
+    /// the file one statement at a time while the sync writes it.
+    private func readHistory() throws -> RingHistory {
+        guard syncing else { return history }
+        guard readerHeld, let reader else { throw StoreError.busy }
+        guard reader.database.connection.inTransaction else {
+            readerHeld = false
+            throw StoreError.busy
+        }
+        return reader
+    }
+
+    /// Opens (and migrates) the phone's database, puts the file in WAL mode (`RingDatabase.enableWAL`) and
+    /// opens the read-only `reader`. When WAL cannot be turned on, the database works as before, with no
+    /// reader. The folder is protected until the phone is first unlocked after a restart, so a background
+    /// sync can write while the phone is locked; SQLite makes its -wal and -shm files in that folder, as
+    /// it made its journal file before.
+    static func open() throws -> PhoneRingStore {
+        let fm = FileManager.default
+        let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let dir = base.appendingPathComponent("Ring", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                               attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        let file = dir.appendingPathComponent("ring.db")
+        let history = try RingHistory(path: file.path)
+        var reader: RingHistory?
+        if (try? history.database.enableWAL()) != nil {
+            reader = try? RingHistory.openConcurrentReader(path: file.path)
+        }
+        return PhoneRingStore(history: history, reader: reader)
+    }
+
+#if DEBUG && targetEnvironment(simulator)
+    /// Sample mode only: a synthetic database made for the screenshots (tools/make_screenshot_data.py).
+    static func openSample(atPath path: String) throws -> PhoneRingStore {
+        PhoneRingStore(history: try RingHistory(path: path))
+    }
+#endif
+
+    // MARK: syncing
+
+    /// Runs one sync over `link`. The phone's build mode is `.owner`, but the only write it asks for is
+    /// the ring's clock (`RingClockPolicy`: a full sync, after the history pull, once a day or when the
+    /// UTC offset changed). It never passes a settings profile, so no settings are written, and no live
+    /// readings; `settingsWrites: false` makes the engine refuse settings writes even if a profile were
+    /// passed later. A marker can only lower the mode (to `.readOnly`, which also stops the clock set).
+    /// A steps-only scope (`.steps`) sends the activity request alone (`SyncOptions.stepsOnly`).
+    /// `rereadNight` makes a today-only sync read last night again (the V2 sleep and SpO2 requests of the
+    /// full pull; `SmartWakeSync.shouldReadNight` decides, which includes `AutoSyncPolicy.rereadsNight`). Nil
+    /// when a sync is already running.
+    ///
+    /// `profile` is passed by "Turn on overnight logging" (Ring tab) and by whole syncs while logging isn't
+    /// confirmed on (`RingSyncModel.runSync`): then, and only then, the engine may write the settings that
+    /// differ from it and reads each back.
+    func sync(link: any RingLink, scope: SyncScope, rereadNight: Bool = false, profile: SettingsProfile? = nil,
+              progress: @escaping @Sendable (SyncProgress) -> Void) async -> SyncResult? {
+        guard !syncing else { return nil }
+        syncing = true
+        defer { syncing = false }
+        // The four reads that work during a sync see the data as it is now, never a sync half written.
+        if let reader {
+            readerHeld = (try? reader.database.connection.beginReadSnapshot()) != nil
+        }
+        defer {
+            if readerHeld { reader?.database.connection.endReadSnapshot() }
+            readerHeld = false
+            // With no read held now, a checkpoint copies this sync's commits back into the file and empties
+            // the -wal file. SQLite's own checkpoints run only after commits, all made while the read was
+            // held, so without this the -wal file would only grow. A failure leaves the frames for next time.
+            if let reader, !reader.database.connection.inTransaction { try? history.database.checkpointWAL() }
+        }
+        defer { dataChanged() }
+        let engine = SyncEngine(link: link, history: history, buildMode: PhoneRingStore.buildMode,
+                                settingsWrites: profile != nil,
+                                markerMode: { PhoneRingStore.markerMode() },
+                                wallNow: { PhoneRingStore.wallNow() },
+                                onProgress: progress)
+        running.set(engine)
+        defer { running.set(nil) }
+        let options: SyncOptions
+        if case .steps(let yesterday) = scope {
+            options = SyncOptions.stepsOnly(yesterday: yesterday)
+        } else {
+            options = SyncOptions(scope: scope, liveOpen: false, readSettings: true, settingsProfile: profile,
+                                  setClock: PhoneRingStore.clockDue(now: Date()), rereadNight: rereadNight)
+        }
+        let result = await engine.run(options)
+        if let written = result.clockSetTo { PhoneRingStore.recordClockSet(now: Date(), wall: written) }
+        return result
+    }
+
+    /// The mode this build is approved for: owner (the owner's yes, 2026-11-18, for the ring's clock).
+    /// Settings are written only to match `loggingProfile`: on "Turn on overnight logging" (the owner's
+    /// yes, 2026-11-20) and, since the owner asked for logging on by default (2026-11-21), on every whole
+    /// sync while the last read didn't find it on. Steps-only syncs pass no profile and build the engine
+    /// with `settingsWrites: false`.
+    static let buildMode: GuardMode = .owner
+
+    /// What overnight logging asks the ring for: heart rate every 30 minutes, SpO2, stress, HRV and
+    /// temperature on. The same as the Mac's profile (read_connected.py PREFS, HR_INTERVAL_MIN = 30).
+    static let loggingProfile: SettingsProfile = try! SettingsProfile([
+        .heartRate(enabled: true, intervalMinutes: 30), .spo2(enabled: true), .stress(enabled: true),
+        .hrv(enabled: true), .temperature(enabled: true),
+    ])
+
+    /// UserDefaults key of the owner's marker. Missing means the build mode. The effective mode is
+    /// min(build mode, marker), so a marker can only lower what this build may send.
+    static let markerKey = "ringsync.marker-mode"
+
+    static func markerMode() -> GuardMode {
+        guard let raw = UserDefaults.standard.object(forKey: markerKey) as? Int else { return buildMode }
+        return GuardMode(rawValue: raw) ?? .probe
+    }
+
+    /// UserDefaults keys of the last clock set: its local day and the phone's UTC offset then.
+    static let clockDayKey = "ringsync.clock-set-day"
+    static let clockOffsetKey = "ringsync.clock-set-offset"
+
+    static func clockPolicy() -> RingClockPolicy {
+        let d = UserDefaults.standard
+        return RingClockPolicy(lastSetDay: d.string(forKey: clockDayKey),
+                               lastSetOffset: d.object(forKey: clockOffsetKey) as? Int)
+    }
+
+    /// Whether a full sync now should set the ring's clock.
+    static func clockDue(now: Date) -> Bool {
+        let zone = TimeZone.current
+        return clockPolicy().shouldSet(full: true, today: RingClockPolicy.dayText(now, timeZone: zone),
+                                       offset: zone.secondsFromGMT(for: now))
+    }
+
+    /// Records a clock set: `wall` is the wall second the sync wrote to the ring (`SyncResult.clockSetTo`).
+    /// Adds it with the phone's UTC offset at `now` to the clock-set log (`ClockSetLog.recording`: the
+    /// newest 200 kept, and a seed from the two keys above when the log is empty), then writes the two keys
+    /// as before. The log is left as it is when that offset is more than 18 hours either way.
+    static func recordClockSet(now: Date, wall: WallSecond) {
+        let zone = TimeZone.current
+        let defaults = UserDefaults.standard
+        if let entry = ClockSet(wall: wall, secondsFromGMT: zone.secondsFromGMT(for: now)) {
+            let log = ClockSetLog.recording(entry, to: defaults.stringArray(forKey: ClockSetLog.key) ?? [],
+                                            lastSetDay: defaults.string(forKey: clockDayKey),
+                                            lastSetOffset: defaults.object(forKey: clockOffsetKey) as? Int)
+            defaults.set(log, forKey: ClockSetLog.key)
+        }
+        UserDefaults.standard.set(RingClockPolicy.dayText(now, timeZone: zone), forKey: clockDayKey)
+        UserDefaults.standard.set(zone.secondsFromGMT(for: now), forKey: clockOffsetKey)
+    }
+
+    /// The phone's local wall clock, the clock the ring keeps.
+    static func wallNow() -> WallSecond {
+        let now = Date()
+        return WallSecond(instant: now, timeZone: .current)
+            ?? WallSecond(secondsSince1970: Int64(now.timeIntervalSince1970))!
+    }
+
+    // MARK: reading
+
+    /// What the phone holds of last night right now: the same look the snapshot takes, without working
+    /// out any scores, so a sync can take it just before it decides whether to read the night again
+    /// (`AutoSyncPolicy.rereadsNight`). `.unknown` only when today's date could not be worked out.
+    func night(now: Date) throws -> NightOnPhone {
+        let store = try readHistory()
+        guard let today = WallMinute(instant: now, timeZone: .current)?.ringDay else { return .unknown }
+        return try storedNight(for: today, in: store)
+    }
+
+    /// The night stored for `today` and when it ended: the one the screens show (the longest that ended
+    /// on that day), or `.missing` when none is stored.
+    private func storedNight(for today: RingDay, in store: RingHistory) throws -> NightOnPhone {
+        let end = try store.sleepRecord(for: today).flatMap { PhoneRingStore.date($0.end) }
+        return end.map { NightOnPhone.ended($0) } ?? .missing
+    }
+
+    /// The phone's own summary for the Today screen: the last 7 days' scores worked out here by
+    /// RingScores (through one bulk-preloaded `RingHistory.reports(through:count:)`), in the same shape
+    /// as the Mac's today.json.
+    func snapshot(now: Date, lastSync: Date?, battery: Int?) throws -> Snapshot {
+        let store = try readHistory()
+        let hasData = try store.hasReadings()
+        guard let today = WallMinute(instant: now, timeZone: .current)?.ringDay else {
+            return Snapshot(summary: nil, hasToday: false, night: .unknown, hasData: hasData)
+        }
+        // Looked up first, so every return below says whether a night that ended today is stored.
+        let night = try storedNight(for: today, in: store)
+        let batch = try store.reports(through: today, count: 7)
+        var days: [TodaySummary.Day] = []
+        var todayReport: DayReport?
+        for report in batch {
+            let row = PhoneRingStore.day(report)
+            let isToday = report.scores.date == today
+            let hasRowData = row.sleep != nil || row.readiness != nil || row.activity != nil
+                || (row.steps ?? 0) > 0 || row.sleepWindow != nil
+            if hasRowData || isToday { days.append(row) }
+            if isToday { todayReport = report }
+        }
+        let todayRow = days.last { $0.date == today.iso }
+        let hasToday = todayRow.map { $0.sleep != nil || $0.readiness != nil || $0.activity != nil } ?? false
+        guard hasToday || days.count > 1 else {
+            return Snapshot(summary: nil, hasToday: false, night: night, hasData: hasData)
+        }
+        var note: TodaySummary.Note?
+        if hasToday, let text = todayReport?.noteText, !text.isEmpty {
+            note = TodaySummary.Note(day: today.iso, text: text, author: TodaySummary.Note.phoneAuthor, newerData: false)
+        }
+        let synced = lastSync.flatMap { WallMinute(instant: $0, timeZone: .current)?.iso }
+        let summary = TodaySummary(generatedAt: synced ?? today.midnight.iso, day: today.iso, lastSync: synced,
+                                   battery: .init(percent: battery, label: battery.map { "\($0)%" } ?? "–"),
+                                   note: note, days: days)
+        return Snapshot(summary: summary, hasToday: hasToday, night: night, hasData: hasData,
+                        todayReadinessNights: todayReport?.scores.readiness.nights)
+    }
+
+    /// One day in today.json's shape, the way build_dashboard.today_payload writes it.
+    private static func day(_ report: DayReport) -> TodaySummary.Day {
+        let scores = report.scores
+        let night = scores.metrics.sleep
+        let asleep = (night?.stages ?? []).filter { ["light", "deep", "rem"].contains($0.stage) }
+            .reduce(0) { $0 + $1.minutes }
+        return TodaySummary.Day(
+            date: scores.date.iso, sleep: scores.sleep.score, readiness: scores.readiness.score,
+            activity: scores.activity.score, calibrating: scores.readiness.calibrating, steps: scores.metrics.steps,
+            asleepMinutes: asleep > 0 ? asleep : nil,
+            sleepWindow: night.map { [$0.start.iso, $0.end.iso] },
+            insights: TodaySummary.Insights(sleep: report.insights.sleep, readiness: report.insights.readiness,
+                                            activity: report.insights.activity))
+    }
+
+    /// A wall-clock minute as a time on this phone's calendar.
+    static func date(_ minute: WallMinute) -> Date? {
+        let day = minute.ringDay
+        return Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day,
+                                                          hour: minute.hour, minute: minute.minute))
+    }
+
+    // MARK: history from the Mac
+
+    /// Imports a private copy of one of the Mac's daily backups. The copy is opened read-only and never
+    /// changed; only rows the phone does not have are added. Then, as after a sync, the -wal file is copied
+    /// into the database file and emptied, so the import is not kept twice until the next sync and the
+    /// file's size (`databaseBytes`) is right again. No read is held outside a sync; a checkpoint that
+    /// fails leaves the frames for the next one.
+    func importBackup(atPath path: String, now: Date) throws -> HistoryImportReport {
+        guard !syncing else { throw StoreError.busy }
+        let minute = WallMinute(instant: now, timeZone: .current) ?? PhoneRingStore.wallNow().minute
+        defer {
+            if reader?.database.connection.inTransaction != true { try? history.database.checkpointWAL() }
+            dataChanged()
+        }
+        return try history.importMacBackup(atPath: path, now: minute)
+    }
+
+    // MARK: the phone's own backups
+
+    /// A checked copy of the whole database for the phone backup of `day`, in a new folder of the app's
+    /// own temporary folder (`tmp/phone-backup-<random>/ring-phone-YYYY-MM-DD.db`). Made with SQLite's own
+    /// backup on this actor's writing connection (`RingHistory.writeBackup`), start to finish without waiting,
+    /// so no write happens during it. It only reads: no row changes, and nothing here is cached anew.
+    /// `PhoneBackupFiles.save` removes the folder afterwards; on a failure here it is removed at once.
+    func writeBackup(day: RingDay) throws -> PhoneBackupCopy {
+        guard !syncing else { throw StoreError.busy }
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory
+            .appendingPathComponent(PhoneBackupFiles.snapshotFolderPrefix + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: false)
+        do {
+            return try history.writeBackup(toPath: work.appendingPathComponent(PhoneBackupName(day: day).fileName).path)
+        } catch {
+            try? fm.removeItem(at: work)
+            throw error
+        }
+    }
+
+    /// The size of the phone's database file now (0 when unknown), for the alert before a folder is chosen.
+    func databaseBytes() -> Int64 {
+        guard let path = history.database.connection.filePath,
+              let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber else { return 0 }
+        return size.int64Value
+    }
+
+    // MARK: Apple Health
+
+    /// What the Apple Health export reads (`HealthExportRunner`): the steps slots in `window` and, for each
+    /// day in it, the night the app shows (`RingHistory.healthRows`). Read-only. Refused (`busy`) while a
+    /// sync runs, like every call but the four reads of `readHistory`; the export then waits for the next
+    /// trigger (the sync's end).
+    func healthSource(window: ClosedRange<RingDay>) throws -> HealthSourceRows {
+        guard !syncing else { throw StoreError.busy }
+        let rows = try history.healthRows(window: window)
+        return HealthSourceRows(window: window, steps: rows.steps, nights: rows.nights)
+    }
+
+    // MARK: the dashboard
+
+    /// The database may have changed: forget what the dashboard worked out.
+    private func dataChanged() {
+        generation += 1
+        dashboardCache = nil
+        pageCache = [:]
+        weekCache = nil
+    }
+
+    /// The dashboard's day list (the last 30 days with data, today always), the trends and the
+    /// battery card, worked out here, off the main thread. The days are kept until the next sync or
+    /// import (days read during a sync are not kept); the battery card is worked out at every call,
+    /// because it depends on the time.
+    func dashboardIndex(now: Date) throws -> DashboardIndex {
+        let store = try readHistory()
+        let minute = WallMinute(instant: now, timeZone: .current) ?? PhoneRingStore.wallNow().minute
+        let today = minute.ringDay
+        let days: [DashboardDay]
+        if let cached = dashboardCache, cached.today == today, cached.generation == generation {
+            days = cached.days
+        } else {
+            days = try store.dashboardDays(through: today)
+            if !syncing { dashboardCache = (today, generation, days) }
+        }
+        let battery = BatteryPage(try store.batteryOverview(through: today, now: minute))
+        return DashboardIndex(today: today.iso, days: days.map(\.date.iso), trends: days.map(TrendDay.init),
+                              battery: battery)
+    }
+
+    /// The summary of the last full Monday-to-Sunday week before today ("today" as `dashboardIndex` takes
+    /// it), worked out here from the 35 days up to that week's Sunday and that Sunday's sleep balance.
+    /// Read-only. Kept until the next sync or import. Nil when none of the 35 days has data.
+    func weekReview(now: Date) throws -> WeekReview? {
+        guard !syncing else { throw StoreError.busy }
+        let minute = WallMinute(instant: now, timeZone: .current) ?? PhoneRingStore.wallNow().minute
+        guard let endISO = WeekReview.weekEnd(today: minute.ringDay.iso), let end = RingDay(iso: endISO) else {
+            return nil
+        }
+        if let cached = weekCache, cached.end == end, cached.generation == generation { return cached.review }
+        let days = try history.dashboardDays(through: end, count: WeekReview.windowDays)
+        var review: WeekReview?
+        if days.contains(where: { $0.hasData }) {
+            let balance = try history.sleepBalance(for: end)
+            review = WeekReview.compute(weekEnd: endISO, days: days.map { WeekDay($0) },
+                                        regularity: balance.regularity, regularityNights: balance.nights)
+        }
+        weekCache = (end, generation, review)
+        return review
+    }
+
+    /// Everything the cards show for one day (scores, last night, vitals, activity and the series
+    /// through the day). Kept until the next sync or import. A page already worked out is served even
+    /// while a sync runs: it is a plain value that touches no history, and the sync's end empties the
+    /// cache (`dataChanged`).
+    func dayPage(_ iso: String) throws -> DayPage? {
+        if let page = pageCache[iso] { return page }
+        let store = try readHistory()
+        guard let day = RingDay(iso: iso) else { return nil }
+        var cachedEntry: DashboardDay?
+        if let cached = dashboardCache, cached.generation == generation {
+            cachedEntry = cached.days.first { $0.date == day }
+        }
+        let entry = try cachedEntry ?? store.dashboardDay(for: day)
+        var page = DayPage(entry, intraday: try store.intraday(for: day))
+        page.balance = try? store.sleepBalance(for: day)
+        if !syncing { pageCache[iso] = page }
+        return page
+    }
+}
+
+/// The engine of the sync that is running, if any. Thread-safe.
+final class RunningEngine: @unchecked Sendable {
+    private let lock = NSLock()
+    private var engine: SyncEngine?
+
+    func set(_ engine: SyncEngine?) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.engine = engine
+    }
+
+    /// Asks the running sync to stop: it keeps what it stored and disconnects.
+    func cancel() {
+        lock.lock()
+        let engine = self.engine
+        lock.unlock()
+        engine?.cancel()
+    }
+}

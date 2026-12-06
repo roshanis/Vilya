@@ -1,0 +1,192 @@
+// RingStore: putting a checked copy of the phone's database into the folder its owner chose. Every
+// decision is here; the app only supplies the folder (`PhoneBackupFolderAccess`, coordinated file
+// access on the phone) and runs it off the main thread.
+//
+// Rules:
+// - The folder check (`PhoneBackupFolder.verdict`) runs first, every time. Anything but "ready" stops
+//   here and nothing is written.
+// - A folder without a marker gets this install's marker first: written under a temporary name and
+//   renamed into place, never over an existing marker.
+// - Today's file ("ring-phone-YYYY-MM-DD.db") may be replaced only when it is this install's own copy
+//   (`PhoneBackupRetention.isOwnCopy`: same folder number, day and size). Any other file of that name,
+//   or only its iCloud stand-in, is left as it is and nothing is written ("today taken").
+// - The copy is written under a temporary name (".ring-phone-YYYY-MM-DD.db.tmp", or the next free one
+//   of `PhoneBackupName.tempNames`), its size is checked, and only then is it renamed into place (or
+//   swapped with this install's own file of that day). A cut-off write leaves only the temporary name,
+//   never a half file under the real name.
+// - Nothing is ever removed from the folder: `PhoneBackupFolderAccess` has no way to remove a file.
+//   A temporary name that is already there (an earlier write that was cut off) is left alone, and this
+//   try takes the next free temporary name of the sequence, so a leftover never blocks a later try.
+//   Only when every name of the sequence is taken does the try end with "not saved", writing nothing.
+import Foundation
+import RingTime
+
+/// The folder the person chose, as the backup sees it. Every call either does exactly what it says
+/// or throws and changes nothing. There is deliberately no call that removes a file.
+public protocol PhoneBackupFolderAccess {
+    /// Every name in the folder (hidden names and iCloud stand-ins included), each with its size in
+    /// bytes (nil for an iCloud stand-in, a folder, or a size that could not be read). Throws when the
+    /// folder cannot be listed.
+    func list() throws -> [ListedBackup]
+    /// The marker (`PhoneBackupFolder.markerName`) as read; `listed` is the listing just taken.
+    func readMarker(listed: [String]) -> PhoneBackupFolder.MarkerRead
+    /// Creates the new file `name` holding `contents`. Throws, writing nothing, when `name` exists.
+    func create(_ name: String, contents: Data) throws
+    /// Copies the local file at `path` into the folder as the new file `name`. Throws when `name` exists.
+    func copy(localFile path: String, to name: String) throws
+    /// Renames `from` to `to` inside the folder. Throws, changing nothing, when `to` exists.
+    func rename(_ from: String, to: String) throws
+    /// Puts the folder's file `from` in place of its existing file `name`; afterwards only `name` exists.
+    func replace(_ name: String, with from: String) throws
+    /// The size of the folder's file `name` in bytes.
+    func size(of name: String) throws -> Int64
+}
+
+/// Why a backup was not saved, or why a chosen folder cannot be used.
+public enum PhoneBackupProblem: Error, Hashable, Sendable {
+    /// The folder cannot be reached (its bookmark does not resolve, or it cannot be listed).
+    case noAccess
+    /// The marker could not be read yet (still in iCloud).
+    case notReadable
+    /// It is the Mac's backups folder.
+    case macFolder
+    /// Another phone or an earlier install keeps its backups there.
+    case otherOwner
+    /// Today's file in the folder is not this install's own copy; it was left as it is.
+    case todayTaken
+    /// The copy could not be written.
+    case notSaved
+
+    /// Whether a folder the person has just chosen is kept when the check or its first backup ends with
+    /// this: only a folder that passed the folder check ("ready") is kept.
+    public var keepsChosenFolder: Bool {
+        switch self {
+        case .todayTaken, .notSaved: return true
+        case .noAccess, .notReadable, .macFolder, .otherOwner: return false
+        }
+    }
+}
+
+/// What a backup will do in a folder that passed the check.
+public struct PhoneBackupPlan: Hashable, Sendable {
+    /// The marker to write first (the folder has none yet); nil when the folder already has this
+    /// install's marker.
+    public var markerToWrite: Data?
+    /// The folder number the copy is written under.
+    public var folder: String
+    /// The backup's file name and day.
+    public var name: PhoneBackupName
+    /// True when today's file is this install's own copy and the new copy takes its place.
+    public var replacesOwnCopy: Bool
+}
+
+/// A backup that was saved.
+public struct PhoneBackupSaved: Hashable, Sendable {
+    /// The entry for the list of copies this install wrote.
+    public var written: WrittenCopy
+    /// Whether the marker was written in this run.
+    public var wroteMarker: Bool
+    /// Whether the copy took the place of this install's own earlier copy of the same day.
+    public var replacedOwnCopy: Bool
+}
+
+public enum PhoneBackupSave {
+    /// What a backup of `day` would do in a folder with this listing and marker, or why it cannot run.
+    /// Pure. `newFolder` is the folder number to use when the folder has no marker yet.
+    public static func plan(listing: [ListedBackup], marker: PhoneBackupFolder.MarkerRead, owner: String,
+                            written: [WrittenCopy], day: RingDay,
+                            newFolder: String) -> Result<PhoneBackupPlan, PhoneBackupProblem> {
+        let names = listing.map(\.name)
+        let folder: String
+        var markerToWrite: Data?
+        switch PhoneBackupFolder.verdict(names: names, marker: marker, owner: owner) {
+        case .macFolder: return .failure(.macFolder)
+        case .otherOwner: return .failure(.otherOwner)
+        case .notReadable: return .failure(.notReadable)
+        case .ready(writeMarker: true, _):
+            guard !owner.isEmpty, !newFolder.isEmpty else { return .failure(.notSaved) }
+            folder = newFolder
+            markerToWrite = PhoneBackupFolder.markerData(owner: owner, folder: newFolder)
+        case .ready(writeMarker: false, let number):
+            guard let number, !number.isEmpty else { return .failure(.otherOwner) }
+            folder = number
+        }
+        let name = PhoneBackupName(day: day)
+        let todayListed = names.contains(name.fileName) || names.contains(name.placeholderName)
+        var replaces = false
+        if todayListed {
+            guard PhoneBackupRetention.isOwnCopy(day: day, listing: listing, written: written, folder: folder) else {
+                return .failure(.todayTaken)
+            }
+            replaces = true
+        }
+        return .success(PhoneBackupPlan(markerToWrite: markerToWrite, folder: folder, name: name,
+                                         replacesOwnCopy: replaces))
+    }
+
+    /// The folder check and the plan, reading the folder only (nothing is written). The app runs it
+    /// before it takes a snapshot, so no snapshot is made for a folder that cannot take it.
+    public static func check(_ access: PhoneBackupFolderAccess, owner: String, written: [WrittenCopy],
+                             day: RingDay) -> Result<PhoneBackupPlan, PhoneBackupProblem> {
+        let listing: [ListedBackup]
+        do { listing = try access.list() } catch { return .failure(.noAccess) }
+        let marker = access.readMarker(listed: listing.map(\.name))
+        return plan(listing: listing, marker: marker, owner: owner, written: written, day: day,
+                    newFolder: "not-written")
+    }
+
+    /// Saves `copy` (a checked snapshot, `RingDatabase.writeBackup`) as the backup of `day` in the folder.
+    /// The folder is listed and checked again first. `newFolder` is a new random folder number, used
+    /// only when the folder has no marker yet.
+    public static func save(_ copy: PhoneBackupCopy, day: RingDay, into access: PhoneBackupFolderAccess,
+                            owner: String, written: [WrittenCopy],
+                            newFolder: String) -> Result<PhoneBackupSaved, PhoneBackupProblem> {
+        let listing: [ListedBackup]
+        do { listing = try access.list() } catch { return .failure(.noAccess) }
+        let names = Set(listing.map(\.name))
+        let marker = access.readMarker(listed: listing.map(\.name))
+        let plan: PhoneBackupPlan
+        switch Self.plan(listing: listing, marker: marker, owner: owner, written: written, day: day,
+                         newFolder: newFolder) {
+        case .failure(let problem): return .failure(problem)
+        case .success(let p): plan = p
+        }
+
+        // The temporary names are chosen before anything is written: the first of each sequence that is
+        // not listed. With every name of a sequence that is needed taken, nothing is written.
+        guard let temp = firstFree(plan.name.tempNames, listed: names) else { return .failure(.notSaved) }
+        let markerTemp = firstFree(PhoneBackupFolder.markerTempNames, listed: names)
+        if plan.markerToWrite != nil, markerTemp == nil { return .failure(.notSaved) }
+
+        if let data = plan.markerToWrite, let markerTemp {
+            do {
+                try access.create(markerTemp, contents: data)
+                try access.rename(markerTemp, to: PhoneBackupFolder.markerName)
+            } catch {
+                return .failure(.notSaved)
+            }
+        }
+
+        do {
+            try access.copy(localFile: copy.path, to: temp)
+            guard try access.size(of: temp) == copy.bytes else { return .failure(.notSaved) }
+            if plan.replacesOwnCopy {
+                try access.replace(plan.name.fileName, with: temp)
+            } else {
+                try access.rename(temp, to: plan.name.fileName)
+            }
+        } catch {
+            return .failure(.notSaved)
+        }
+        return .success(PhoneBackupSaved(written: WrittenCopy(folder: plan.folder, day: day.iso, bytes: copy.bytes),
+                                         wroteMarker: plan.markerToWrite != nil,
+                                         replacedOwnCopy: plan.replacesOwnCopy))
+    }
+
+    /// The first of `candidates` that is not in the listing, neither as itself nor as its iCloud stand-in
+    /// ("." + name + ".icloud"); nil when every one is taken. Create, copy and rename still refuse a name
+    /// that exists, so a name that appears after the listing ends the try instead of being overwritten.
+    static func firstFree(_ candidates: [String], listed: Set<String>) -> String? {
+        candidates.first { !listed.contains($0) && !listed.contains("." + $0 + ".icloud") }
+    }
+}

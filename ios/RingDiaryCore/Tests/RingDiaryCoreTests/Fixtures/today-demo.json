@@ -1,0 +1,140 @@
+{
+ "schema": 1,
+ "kind": "ring-diary-today",
+ "generated_at": "2026-11-13T09:00",
+ "day": "2026-11-13",
+ "last_sync": "2026-11-13 08:00",
+ "battery": {
+  "percent": 96,
+  "label": "96%"
+ },
+ "note": null,
+ "days": [
+  {
+   "date": "2026-11-07",
+   "sleep": 100,
+   "readiness": 92,
+   "activity": 100,
+   "calibrating": false,
+   "steps": 12899,
+   "asleep_minutes": 428,
+   "sleep_window": [
+    "2026-11-06T22:27",
+    "2026-11-07T05:52"
+   ],
+   "insights": {
+    "sleep": "7h 08m asleep. Solid on every contributor.",
+    "readiness": "Good to go. Weakest contributor: resting heart rate (82).",
+    "activity": "12,899 steps, goal reached."
+   }
+  },
+  {
+   "date": "2026-11-08",
+   "sleep": 99,
+   "readiness": 93,
+   "activity": 100,
+   "calibrating": false,
+   "steps": 12349,
+   "asleep_minutes": 415,
+   "sleep_window": [
+    "2026-11-07T22:42",
+    "2026-11-08T05:47"
+   ],
+   "insights": {
+    "sleep": "6h 55m asleep. Solid on every contributor.",
+    "readiness": "Good to go. Weakest contributor: resting heart rate (83).",
+    "activity": "12,349 steps, goal reached."
+   }
+  },
+  {
+   "date": "2026-11-09",
+   "sleep": 98,
+   "readiness": 92,
+   "activity": 100,
+   "calibrating": false,
+   "steps": 9938,
+   "asleep_minutes": 410,
+   "sleep_window": [
+    "2026-11-08T22:35",
+    "2026-11-09T05:35"
+   ],
+   "insights": {
+    "sleep": "6h 50m asleep. Solid on every contributor.",
+    "readiness": "Good to go. Weakest contributor: HRV balance (81).",
+    "activity": "9,938 steps, 62 to go for 10,000."
+   }
+  },
+  {
+   "date": "2026-11-10",
+   "sleep": 100,
+   "readiness": 92,
+   "activity": 100,
+   "calibrating": false,
+   "steps": 10224,
+   "asleep_minutes": 457,
+   "sleep_window": [
+    "2026-11-09T22:49",
+    "2026-11-10T06:35"
+   ],
+   "insights": {
+    "sleep": "7h 37m asleep. Solid on every contributor.",
+    "readiness": "Good to go. Weakest contributor: HRV balance (83).",
+    "activity": "10,224 steps, goal reached."
+   }
+  },
+  {
+   "date": "2026-11-11",
+   "sleep": 100,
+   "readiness": 88,
+   "activity": 100,
+   "calibrating": false,
+   "steps": 10516,
+   "asleep_minutes": 431,
+   "sleep_window": [
+    "2026-11-10T22:56",
+    "2026-11-11T06:22"
+   ],
+   "insights": {
+    "sleep": "7h 11m asleep. Solid on every contributor.",
+    "readiness": "Good to go. Weakest contributor: resting heart rate (74).",
+    "activity": "10,516 steps, goal reached."
+   }
+  },
+  {
+   "date": "2026-11-12",
+   "sleep": 99,
+   "readiness": 93,
+   "activity": 100,
+   "calibrating": false,
+   "steps": 11860,
+   "asleep_minutes": 433,
+   "sleep_window": [
+    "2026-11-11T22:54",
+    "2026-11-12T06:27"
+   ],
+   "insights": {
+    "sleep": "7h 13m asleep. Solid on every contributor.",
+    "readiness": "Good to go. Weakest contributor: HRV balance (85).",
+    "activity": "11,860 steps, goal reached."
+   }
+  },
+  {
+   "date": "2026-11-13",
+   "sleep": 94,
+   "readiness": 94,
+   "activity": 67,
+   "calibrating": false,
+   "steps": 5816,
+   "asleep_minutes": 389,
+   "sleep_window": [
+    "2026-11-12T22:59",
+    "2026-11-13T05:35"
+   ],
+   "insights": {
+    "sleep": "6h 29m asleep. Solid on every contributor.",
+    "readiness": "Good to go. Weakest contributor: HRV balance (85).",
+    "activity": "5,816 steps, 4,184 to go for 10,000."
+   }
+  }
+ ]
+}

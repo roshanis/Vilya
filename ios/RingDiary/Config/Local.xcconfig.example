@@ -1,0 +1,10 @@
+// Local.xcconfig (git-ignored) holds the two personal settings for installing Ring Diary on a
+// phone. Make it with `.venv/bin/python tools/make_ios_local_config.py`, which finds the team id
+// of the Apple ID signed in to Xcode and picks a bundle id that is unique and holds no name.
+//
+// The bundle id must be unique among all Apple developers and must never change: a new id is a
+// new app, and the old app's data stays behind in the old one.
+// The widget's bundle id is this id plus `.widget`, and the keychain group the app shares with its
+// widget is the team id, a dot and this id; both are worked out by the build, not written here.
+DEVELOPMENT_TEAM = CHANGE-ME
+RING_BUNDLE_ID = local.ringdiary.CHANGE-ME

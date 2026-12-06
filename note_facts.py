@@ -1,0 +1,431 @@
+"""Facts for the morning note, and the plain note written from them.
+
+Pure and deterministic: this module reads ring.db through store.py and does
+nothing else. No subprocess, no network, no file writes, no clock (the day is
+an argument). The facts are worked out here, in code. The text that may leave
+the Mac (payload_text) is built only from the fixed lines of PHRASE_TABLE and
+holds no digit and no measurement. See docs/PRIVACY.md.
+"""
+import re
+import statistics
+from datetime import date, datetime, time, timedelta
+from types import MappingProxyType
+
+import store
+
+MIN_NIGHT_MIN = 180        # valid night: sleep record length in minutes, inclusive
+MAX_NIGHT_MIN = 960
+WINDOW_DAYS = 28           # prior window: wake days today-1 ... today-28
+BASELINE_MAX = 14          # "usual" uses the most recent 14 valid prior nights
+EARLY_AT = 7               # comparisons start at 7 valid prior nights
+SETTLED_AT = 14            # and are called settled at 14
+SHORT_NIGHT_MIN = 360      # fixed short-night rule, allowed from night 1
+LENGTH_DIFF_MIN = 45
+BEDTIME_DIFF_MIN = 45
+STEPS_FEWER = 0.75
+STEPS_MORE = 1.25
+STEPS_MIN_DAYS = 7
+STEPS_WINDOW = (2, 15)     # steps "usual": days today-2 ... today-15
+BODY_RHR_BPM = 5
+BODY_TEMP_C = 0.5
+PAYLOAD_MAX = 1000
+
+HEADER = "Facts for this morning's note, worked out by a program on the person's own computer."
+INSTRUCTION = "Use these words exactly as written for each fact you mention:"
+
+# (label, kind, mapping) in output order. kind is "bare" (a placeholder on its own)
+# or "locked" (fixed words). mapping: value of the fact named in PHRASE_FACT -> phrase.
+PHRASE_TABLE = (
+    ("sleep length", "bare", MappingProxyType({"recorded": "{night_length}"})),
+    ("sleep times", "locked", MappingProxyType({"recorded": "from {bedtime} to {wake_time}"})),
+    ("short night", "locked", MappingProxyType({True: "a short night"})),
+    ("sleep length compared with usual", "locked", MappingProxyType({
+        "shorter": "shorter than your usual {usual_night_length}",
+        "longer": "longer than your usual {usual_night_length}",
+        "about the same": "close to your usual {usual_night_length}"})),
+    ("bedtime compared with usual", "locked", MappingProxyType({
+        "later": "later than your usual {usual_bedtime}",
+        "earlier": "earlier than your usual {usual_bedtime}",
+        "about the same": "close to your usual {usual_bedtime}"})),
+    ("steps yesterday", "bare", MappingProxyType({"recorded": "{steps_yesterday}"})),
+    ("steps compared with usual", "locked", MappingProxyType({
+        "fewer": "fewer than usual",
+        "more": "more than usual",
+        "about the same": "about your usual"})),
+    ("suggestion", "locked", MappingProxyType({
+        "earlier_night": "an earlier night tonight may help",
+        "usual_bedtime": "going to bed around your usual time tonight may help"})),
+)
+
+# label -> the facts key whose value selects the phrase
+PHRASE_FACT = MappingProxyType({
+    "sleep length": "last_night",
+    "sleep times": "last_night",
+    "short night": "short_night",
+    "sleep length compared with usual": "night_length_vs_usual",
+    "bedtime compared with usual": "bedtime_vs_usual",
+    "steps yesterday": "steps_yesterday",
+    "steps compared with usual": "steps_yesterday_vs_usual",
+    "suggestion": "suggestion",
+})
+
+_CHECK_NAMES = (
+    ("check_layout", "layout"), ("check_charset", "characters"), ("check_length", "length"),
+    ("check_placeholder", "placeholders"), ("check_phrase", "fixed words"),
+    ("check_binding", "sentence order"), ("check_number", "numbers"), ("check_meta", "error text"),
+    ("check_medical", "health words"), ("check_judgement", "comparisons"), ("check_advice", "advice"),
+    ("check_feeling", "feelings"), ("check_words", "word list"), ("check_final", "final"),
+)
+
+REASON_TEXT = {
+    "none": "Nothing was sent to Claude for this note.",
+    "setting_unreadable": "The morning note setting could not be read, so nothing was sent.",
+    "engine_plain": "You chose plain notes, so nothing is sent.",
+    "nothing_to_send": "Last night's sleep record was missing, under 3 hours or over 16 hours, so nothing was sent.",
+    "recomputed": "The data for this day changed after the morning step ran, so this note was worked out again. "
+                  "Nothing was sent to Claude for it.",
+    "body_signals": "Today's note uses fixed wording, so nothing was sent.",
+    "internal_error": "Something went wrong in this project's note code, so the plain note is shown.",
+    "not_installed": "The Claude tool was not found on this Mac, so nothing was sent.",
+    "logged_out": "Claude needs you to sign in again: open Terminal, type claude, and follow the sign-in steps.",
+    "login_not_readable": "Claude is signed in, but Ring Sync could not read the sign-in in the background, "
+                          "so nothing was sent.",
+    "login_not_readable_sent": "Claude is signed in, but Ring Sync could not read the sign-in in the background. "
+                               "The phrases below were sent, but Claude did not answer them.",
+    "api_key_in_use": "Claude is set up with a pay-per-use key on this Mac. The note only uses your Claude "
+                      "subscription, so nothing was sent.",
+    "unknown_option": "The Claude tool on this Mac does not accept an option the note needs. It may need an update.",
+    "login_expired": "Claude's sign-in has expired. Sign in again in Terminal.",
+    "model_unavailable": "The Claude tool did not accept the note's model setting.",
+    "usage_limit": "Your Claude usage limit was reached, so the plain note is shown.",
+    "service_busy": "Claude was busy, so the plain note is shown.",
+    "no_network": "The Mac could not reach Claude, so the plain note is shown.",
+    "timeout": "Claude took too long, so the plain note is shown.",
+    "no_time_left": "There was not enough time left for Claude, so the plain note is shown.",
+    "started": "The AI step was stopped because it took too long, so the plain note is shown.",
+    "empty_reply": "Claude's reply was empty.",
+    "odd_reply": "Claude's reply could not be read.",
+    "error_reply": "Claude reported a problem.",
+    "declined": "Claude did not write a note that met the rules.",
+    **{code: f'Claude\'s wording did not pass the safety check "{name}", so the plain note is shown.'
+       for code, name in _CHECK_NAMES},
+}
+
+ACTION_SHORT = {
+    "setting_unreadable": "the note setting could not be read",
+    "not_installed": "the Claude tool was not found",
+    "logged_out": "Claude needs you to sign in again",
+    "login_not_readable": "Ring Sync cannot read Claude's sign-in",
+    "login_not_readable_sent": "Ring Sync cannot read Claude's sign-in",
+    "api_key_in_use": "Claude uses a pay-per-use key here",
+    "unknown_option": "the Claude tool needs an update",
+    "login_expired": "Claude's sign-in has expired",
+    "model_unavailable": "the model setting was not accepted",
+}
+
+# Made up, the same every time. Used only by the self-tests; never read from ring.db.
+SELFTEST_BUNDLE = {
+    "day": None,
+    "facts": {"data_stage": "learning", "last_night": "recorded", "short_night": False,
+              "night_length_vs_usual": None, "bedtime_vs_usual": None,
+              "steps_yesterday": "recorded", "steps_yesterday_vs_usual": None,
+              "body_signals": False, "suggestion": "none"},
+    "values": {"bedtime": "23:30", "wake_time": "06:45", "night_length": "7h 15m",
+               "steps_yesterday": "6,000 steps"},
+    "local": {"baseline_nights": 0, "nights_recorded": 1, "nights_recorded_text": "1 night from the last four weeks, counting last night",
+              "body_inputs": None},
+}
+
+
+def fmt_length(minutes: int) -> str:
+    """415 -> "6h 55m" (same format as scores._hm and the template's hm())."""
+    return f"{minutes // 60}h {minutes % 60:02d}m"
+
+
+# ---------------------------------------------------------------- reading ring.db
+
+def _night(db, d: date):
+    """(start, end, length in minutes) of the sleep record that ended on day d, or None.
+    Only start and end are used; sleep stages never are."""
+    sl = store.sleep_for_day(db, d)
+    if not sl:
+        return None
+    start, end = sl["start"], sl["end"]
+    return start, end, int((end - start).total_seconds() // 60)
+
+
+def _valid(night) -> bool:
+    return night is not None and MIN_NIGHT_MIN <= night[2] <= MAX_NIGHT_MIN
+
+
+def _steps(db, d: date):
+    """Same value as store.day_metrics(db, d)["steps"], reading only the steps samples."""
+    rows = store.series(db, "steps", *_day_bounds(d))
+    return int(sum(v for _, v in rows)) if rows else None
+
+
+def _day_bounds(d: date):
+    day0 = datetime.combine(d, time())
+    return day0, day0 + timedelta(days=1)
+
+
+def _night_body(db, night):
+    """(resting_hr, temp_night) in the record window: the same values as
+    store.day_metrics()["resting_hr"] and ["temp_night"], reading only hr and temp."""
+    start, end = night[0], night[1]
+    hr = [v for _, v in store.series(db, "hr", start, end)]
+    temp = [v for _, v in store.series(db, "temp", start, end)]
+    return (min(hr) if hr else None), (sum(temp) / len(temp) if temp else None)
+
+
+def _after_noon(t) -> int:
+    """Minutes after noon, so 23:50 and 00:10 are 20 minutes apart."""
+    return (t.hour * 60 + t.minute - 720) % 1440
+
+
+def _clock(x: float) -> str:
+    m = (round(x) + 720) % 1440
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def _compare(diff, lo, hi, words):
+    if diff <= lo:
+        return words[0]
+    if diff >= hi:
+        return words[2]
+    return words[1]
+
+
+def compute(db, today: date) -> dict:
+    """The bundle {"day", "facts", "values", "local"} for wake day `today` (spec 3.2)."""
+    tonight = _night(db, today)
+    prior = []                                   # valid prior nights, newest first
+    for i in range(1, WINDOW_DAYS + 1):
+        n = _night(db, today - timedelta(days=i))
+        if _valid(n):
+            prior.append(n)
+    baseline = prior[:BASELINE_MAX]
+    nb = len(prior)
+    stage = "learning" if nb < EARLY_AT else ("early" if nb < SETTLED_AT else "settled")
+
+    if tonight is None:
+        last = "missing"
+    elif tonight[2] < MIN_NIGHT_MIN:
+        last = "partial"
+    elif tonight[2] > MAX_NIGHT_MIN:
+        last = "unclear"
+    else:
+        last = "recorded"
+
+    values = {}
+    if last in ("recorded", "partial"):
+        values["bedtime"] = tonight[0].strftime("%H:%M")
+        values["wake_time"] = tonight[1].strftime("%H:%M")
+
+    short = length_vs = bed_vs = None
+    if last == "recorded":
+        length = tonight[2]
+        values["night_length"] = fmt_length(length)
+        short = length < SHORT_NIGHT_MIN
+        if stage != "learning":
+            usual_len = round(statistics.median(n[2] for n in baseline))
+            length_vs = _compare(length - usual_len, -LENGTH_DIFF_MIN, LENGTH_DIFF_MIN,
+                                 ("shorter", "about the same", "longer"))
+            values["usual_night_length"] = fmt_length(usual_len)
+            usual_bed = round(statistics.median(_after_noon(n[0]) for n in baseline))  # compare what is shown
+            bed_vs = _compare(_after_noon(tonight[0]) - usual_bed, -BEDTIME_DIFF_MIN, BEDTIME_DIFF_MIN,
+                              ("earlier", "about the same", "later"))
+            values["usual_bedtime"] = _clock(usual_bed)
+
+    steps = _steps(db, today - timedelta(days=1))
+    steps = steps if steps and steps > 0 else None   # 0 or less counts as not recorded (ring not worn, or bad data)
+    steps_rec = "recorded" if steps else "not recorded"
+    steps_vs = None
+    if steps:
+        values["steps_yesterday"] = "1 step" if steps == 1 else f"{steps:,} steps"
+        if stage != "learning":
+            earlier = [s for s in (_steps(db, today - timedelta(days=i))
+                                   for i in range(STEPS_WINDOW[0], STEPS_WINDOW[1] + 1)) if s and s > 0]
+            if len(earlier) >= STEPS_MIN_DAYS:
+                ratio = steps / statistics.median(earlier)
+                steps_vs = "fewer" if ratio < STEPS_FEWER else ("more" if ratio > STEPS_MORE else "about the same")
+
+    body, body_inputs = False, None
+    if last == "recorded":
+        rhr, temp = _night_body(db, tonight)
+        if rhr is not None and temp is not None:
+            both = []
+            for n in prior:
+                r, t = _night_body(db, n)
+                if r is not None and t is not None:
+                    both.append((r, t))
+            if len(both) >= BASELINE_MAX:
+                both = both[:BASELINE_MAX]
+                rhr_usual = statistics.median(r for r, _ in both)
+                temp_usual = statistics.median(t for _, t in both)
+                body = (rhr - rhr_usual >= BODY_RHR_BPM) and (temp - temp_usual >= BODY_TEMP_C)
+                body_inputs = {"resting_hr": round(rhr, 2), "resting_hr_usual": round(rhr_usual, 2),
+                               "temp_night": round(temp, 2), "temp_night_usual": round(temp_usual, 2)}
+
+    if body:
+        suggestion = "none"
+    elif last == "recorded" and (short or length_vs == "shorter") and length_vs != "longer" and bed_vs != "earlier":
+        suggestion = "earlier_night"
+    elif bed_vs == "later":
+        suggestion = "usual_bedtime"
+    else:
+        suggestion = "none"
+
+    facts = {"data_stage": stage, "last_night": last, "short_night": short,
+             "night_length_vs_usual": length_vs, "bedtime_vs_usual": bed_vs,
+             "steps_yesterday": steps_rec, "steps_yesterday_vs_usual": steps_vs,
+             "body_signals": body, "suggestion": suggestion}
+    recorded = nb + (1 if last == "recorded" else 0)
+    local = {"baseline_nights": nb, "nights_recorded": recorded,
+             "nights_recorded_text": ("no nights" if recorded == 0 else "1 night" if recorded == 1 else
+                                      f"{recorded} nights") + " from the last four weeks"
+                                     + (", counting last night" if last == "recorded" else ""),
+             "body_inputs": body_inputs}
+    return {"day": today.isoformat(), "facts": facts, "values": values, "local": local}
+
+
+# ---------------------------------------------------------------- the text that may be sent
+
+def _phrase_for(mapping, value):
+    # bool and str only: a stray 1 or 0 must not match the True key
+    if value is None or not isinstance(value, (bool, str)):
+        return None
+    for k, phrase in mapping.items():
+        if type(k) is type(value) and k == value:
+            return phrase
+    return None
+
+
+def phrase_lines(facts: dict) -> list[tuple[str, str]]:
+    """[(label, phrase)] in PHRASE_TABLE order, for the facts that apply."""
+    out = []
+    for label, _kind, mapping in PHRASE_TABLE:
+        phrase = _phrase_for(mapping, facts.get(PHRASE_FACT[label]))
+        if phrase is not None:
+            out.append((label, phrase))
+    return out
+
+
+def locked_phrases(facts: dict) -> list[tuple[str, str]]:
+    """phrase_lines minus the two bare placeholders."""
+    kinds = {label: kind for label, kind, _ in PHRASE_TABLE}
+    return [(label, phrase) for label, phrase in phrase_lines(facts) if kinds[label] == "locked"]
+
+
+def payload_text(facts: dict) -> str:
+    """The exact stdin text (spec 5.4). It ends with a single newline."""
+    lines = [HEADER, INSTRUCTION] + [f"{label}: {phrase}" for label, phrase in phrase_lines(facts)]
+    return "\n".join(lines) + "\n"
+
+
+def check_payload(text: str) -> None:
+    """Raise ValueError unless text is exactly the fixed format: the two fixed lines,
+    then known "label: phrase" lines in table order, no digit, at most 1,000 characters."""
+    if not isinstance(text, str):
+        raise ValueError("payload is not text")
+    if len(text) > PAYLOAD_MAX:
+        raise ValueError("payload too long")
+    if re.search(r"\d", text):
+        raise ValueError("payload has a digit")
+    if not text.endswith("\n") or text.endswith("\n\n"):
+        raise ValueError("payload must end with exactly one newline")
+    lines = text[:-1].split("\n")
+    if len(lines) < 3 or lines[0] != HEADER or lines[1] != INSTRUCTION:
+        raise ValueError("payload header lines differ")
+    order = {label: i for i, (label, _, _) in enumerate(PHRASE_TABLE)}
+    allowed = {f"{label}: {phrase}": label for label, _, mapping in PHRASE_TABLE for phrase in mapping.values()}
+    last = -1
+    seen = set()
+    for line in lines[2:]:
+        label = allowed.get(line)
+        if label is None:
+            raise ValueError("payload has a line that is not in the phrase table")
+        if order[label] <= last:
+            raise ValueError("payload labels out of order or repeated")
+        last = order[label]
+        seen.add(label)
+    if "sleep length" not in seen:
+        raise ValueError("payload has no sleep length line")
+
+
+# ---------------------------------------------------------------- the plain note
+
+_T1 = {
+    "recorded": "Your ring's sleep record last night was {night_length}, from {bedtime} to {wake_time}.",
+    "partial": "The ring's sleep record last night was only a short stretch ({bedtime} to {wake_time}), "
+               "so it may not have been worn all night.",
+    "missing": "The ring sent no sleep record for last night. If you wore it, the record may still arrive "
+               "with a later sync.",
+    "unclear": "Last night's sleep record looks unusual, so this note leaves it out.",
+}
+_T2_SHORT = {
+    "shorter": "That is a short night, and shorter than your usual {usual_night_length}.",
+    "about the same": "That is a short night, close to your usual {usual_night_length}.",
+    "longer": "That is a short night, though longer than your usual {usual_night_length}.",
+}
+_T2_SHORT_OTHER = "That is a short night (under 6 hours)."
+_T2 = {
+    "shorter": "That is shorter than your usual {usual_night_length}.",
+    "longer": "That is longer than your usual {usual_night_length}.",
+    "about the same": "That is close to your usual {usual_night_length}.",
+}
+_T3 = {
+    "later": "You went to sleep later than your usual {usual_bedtime}.",
+    "earlier": "You went to sleep earlier than your usual {usual_bedtime}.",
+}
+_T5_END = {"fewer": ", fewer than usual.", "more": ", more than usual.", "about the same": ", about your usual."}
+_T5_NONE = "The ring has no step count for yesterday."
+_T6 = ("Your ring's overnight readings were a little different from your usual. "
+       "If you feel like it, take today a bit easier.")
+_T7 = {"earlier_night": "An earlier night tonight may help.",
+       "usual_bedtime": "Going to bed around your usual time tonight may help."}
+_T8 = {
+    "learning": "The ring is still learning your normal: it has {nights_recorded_text}. "
+                "Comparisons with your usual start once there are 7 nights before last night, and settle at 14.",
+    "early": "Comparisons with your usual are still early: they use {baseline_nights} nights and settle after 14.",
+}
+
+
+def plain_sentences(bundle: dict) -> str:
+    """T1, T2, T3, T5 and T7 joined by single spaces."""
+    f, v = bundle["facts"], bundle["values"]
+    out = []
+    t1 = _T1.get(f["last_night"])
+    if t1:
+        out.append(t1.format(**v))
+    length_vs = f.get("night_length_vs_usual")
+    if f.get("short_night") is True:
+        out.append(_T2_SHORT.get(length_vs, _T2_SHORT_OTHER).format(**v))
+    elif length_vs in _T2:
+        out.append(_T2[length_vs].format(**v))
+    if f.get("bedtime_vs_usual") in _T3:
+        out.append(_T3[f["bedtime_vs_usual"]].format(**v))
+    if f.get("steps_yesterday") == "recorded":
+        out.append("Yesterday the ring counted " + v["steps_yesterday"]
+                   + _T5_END.get(f.get("steps_yesterday_vs_usual"), "."))
+    elif f["last_night"] != "missing":
+        out.append(_T5_NONE)
+    if f.get("suggestion") in _T7:
+        out.append(_T7[f["suggestion"]])
+    return " ".join(out)
+
+
+def body_sentence(bundle: dict) -> str:
+    """T6 or ""."""
+    return _T6 if bundle["facts"].get("body_signals") is True else ""
+
+
+def plain_text(bundle: dict) -> str:
+    """plain_sentences + body_sentence (stored in column plain)."""
+    return " ".join(s for s in (plain_sentences(bundle), body_sentence(bundle)) if s)
+
+
+def fixed_sentence(bundle: dict) -> str:
+    """T8 or "" (stored in column fixed, shown under either note)."""
+    t8 = _T8.get(bundle["facts"]["data_stage"])
+    return t8.format(**bundle["local"]) if t8 else ""

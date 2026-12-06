@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>ringdiary.morning-sync</string>
+	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Roshi Ring reads your ring's data over Bluetooth to work out your scores on this phone.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Roshi Ring doesn't read anything from Health.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Roshi Ring writes your ring's sleep and steps to the Health app on this iPhone, only after you turn this on in the Ring tab.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>fetch</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
+</dict>
+</plist>

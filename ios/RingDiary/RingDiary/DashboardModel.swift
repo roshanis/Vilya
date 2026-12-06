@@ -1,0 +1,128 @@
+import Foundation
+import RingDiaryCore
+
+/// The phone's dashboard on the Today screen: which day is chosen, and what the cards show for it.
+/// Every read runs on PhoneRingStore's actor, off the main thread, and the store keeps what it worked
+/// out per day until the next sync or import, so moving between days stays fast.
+@MainActor
+final class DashboardModel: ObservableObject {
+    /// The day list, trends and battery card; nil until the first read.
+    @Published private(set) var index: DashboardIndex?
+    /// The chosen day, "2026-11-16".
+    @Published private(set) var selected: String?
+    /// The cards for the chosen day; nil while it is read.
+    @Published private(set) var page: DayPage?
+    /// A sync is running, so the ring data can't be read just now (the app reads again when it ends).
+    @Published private(set) var busy = false
+    /// The read failed for another reason (not a sync): the screen says so calmly and offers a retry.
+    @Published private(set) var failed = false
+    /// Last week's summary (the "Last week" card on Trends); nil until it was read, and when none of
+    /// the 35 days it covers has data.
+    @Published private(set) var week: WeekReview?
+
+    /// A day a tap on the home screen widget asked for: the next read of the list chooses it, then forgets it.
+    /// A day the person picks drops it (`WidgetDayRequest`, RingDiaryCore).
+    private var request = WidgetDayRequest()
+
+    private var loadTask: Task<Void, Never>?
+    private var pageTask: Task<Void, Never>?
+    private var weekTask: Task<Void, Never>?
+
+    var days: [String] { index?.days ?? [] }
+    var today: String? { index?.today }
+
+    /// Reads the day list again (after a sync, an import, or when the screen opens). A day a tap on the widget
+    /// asked for (and the person has not moved away from) is chosen first; otherwise the chosen day stays chosen while it is still
+    /// in the list, and the newest day (today) is chosen when it is not.
+    func reload(store: PhoneRingStore?) {
+        guard let store else { return }
+        loadTask?.cancel()
+        loadTask = Task {
+            do {
+                let fresh = try await store.dashboardIndex(now: Date())
+                guard !Task.isCancelled else { return }
+                busy = false
+                failed = false
+                let day = request.reread(selected: selected, shownToday: index?.today, freshToday: fresh.today,
+                                         in: fresh.days)
+                index = fresh
+                show(day, store: store, force: true)
+            } catch PhoneRingStore.StoreError.busy {
+                guard !Task.isCancelled else { return }
+                busy = true   // a sync is running: the app reloads when it ends
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true
+            }
+        }
+    }
+
+    /// Reads last week's summary again (Trends asks, while the app is open). When the read fails, the
+    /// last value stays: while a sync runs the store refuses (`busy`), and Trends asks again after it.
+    func loadWeek(store: PhoneRingStore?) {
+        guard let store else { return }
+        weekTask?.cancel()
+        weekTask = Task {
+            do {
+                let fresh = try await store.weekReview(now: Date())
+                guard !Task.isCancelled else { return }
+                week = fresh
+            } catch {
+                // A sync is running (`busy`) or the read failed: keep what the card shows.
+            }
+        }
+    }
+
+    /// A tap on the home screen widget: Today on `day` (the day the tile showed; nil for today). With the day
+    /// list read, at once, and the day is kept for the read that follows the tap; before it (a tap that
+    /// launched the app), when it is read.
+    func open(day: String?, store: PhoneRingStore?) {
+        show(request.tapped(day, today: index?.today, in: days), store: store)
+    }
+
+    /// Moves `step` days (-1 earlier, +1 later) through the days that have data.
+    func move(_ step: Int, store: PhoneRingStore?) {
+        guard let next = DayNavigation.move(from: selected, by: step, in: days) else { return }
+        choose(next, store: store)
+    }
+
+    /// A day the person picked (the day arrows, a swipe, the date picker): a widget tap's request is dropped.
+    func choose(_ day: String?, store: PhoneRingStore?) {
+        request.picked()
+        show(day, store: store)
+    }
+
+    private func show(_ day: String?, store: PhoneRingStore?, force: Bool = false) {
+        guard let day, let store else { return }
+        guard force || day != selected else { return }
+        selected = day
+        failed = false
+        pageTask?.cancel()
+        pageTask = Task {
+            do {
+                let p = try await store.dayPage(day)
+                guard !Task.isCancelled, selected == day else { return }
+                page = p
+                busy = false
+                failed = false
+                // Read the day before too, so a swipe back shows it at once.
+                if let before = DayNavigation.move(from: day, by: -1, in: days) {
+                    _ = try? await store.dayPage(before)
+                }
+            } catch PhoneRingStore.StoreError.busy {
+                guard !Task.isCancelled else { return }
+                busy = true   // the sync's end reloads the index, which chooses this day again
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true
+            }
+        }
+    }
+
+    /// The chosen page, only while it belongs to the chosen day (so a stale page never shows under
+    /// another day's title).
+    var shownPage: DayPage? {
+        guard let page, page.iso == selected else { return nil }
+        return page
+    }
+}

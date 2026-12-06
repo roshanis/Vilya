@@ -1,0 +1,53 @@
+# data & secrets-adjacent
+ring.db
+*.db-wal
+*.db-shm
+backups/
+logs/
+*.db-journal
+# environments & caches
+.venv*/
+__pycache__/
+.pytest_cache/
+.hypothesis/
+.coverage
+# generated / raw dumps
+dashboard.html
+packets-*.txt
+RingSync.app/
+ringsync.cdhash
+.ring_id
+.claude/
+# personal data & run outputs: never publish
+*.local.json
+archive/
+settings-backup-*.json
+ring-check-*.txt
+sync-*.txt
+results-*.txt
+cli-results.txt
+connected-out.txt
+diag-out*.txt
+probe-*.log
+probe-run.txt
+runall-out.txt
+scan-*.txt
+exports/
+demo.db
+demo-dashboard.html
+tests/vectors-private/
+
+# iPhone app summary (built from ring.db each morning)
+today.json
+.today.json.tmp
+widget.json
+
+# iPhone app: personal signing settings and Xcode output
+ios/RingDiary/Config/Local.xcconfig
+*.mobileprovision
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.swiftpm/
+ios/**/.build/
+*.xcresult

@@ -1,0 +1,425 @@
+// RingStoreTests: putting a phone backup into the chosen folder. The folder is a temporary directory
+// behind a stand-in for the app's coordinated file access, which records every change it makes.
+// Synthetic files only.
+import Foundation
+import XCTest
+import RingTime
+@testable import RingStore
+
+/// The chosen folder as a plain directory. Like the app's folder access, every call does what it says or
+/// throws and changes nothing, and there is no call that removes a file.
+final class DirectoryFolder: PhoneBackupFolderAccess {
+    struct Refused: Error {}
+
+    let url: URL
+    /// Every change, in order: "create NAME", "copy NAME", "rename FROM TO", "replace NAME FROM".
+    private(set) var changes: [String] = []
+    /// When set, a copy writes only this many bytes under its name, then fails (a cut-off write).
+    var cutOffCopyAfter: Int?
+    /// When set, the marker read gives this instead of reading the file.
+    var markerOverride: PhoneBackupFolder.MarkerRead?
+    /// When true, the folder cannot be listed.
+    var unreachable = false
+
+    init(_ url: URL) { self.url = url }
+
+    private func file(_ name: String) -> URL { url.appendingPathComponent(name) }
+    private func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: file(name).path) }
+
+    func list() throws -> [ListedBackup] {
+        if unreachable { throw Refused() }
+        return try FileManager.default.contentsOfDirectory(atPath: url.path).sorted().map { name in
+            let size = (try? FileManager.default.attributesOfItem(atPath: file(name).path)[.size] as? NSNumber)?.int64Value
+            return ListedBackup(name: name, bytes: name.hasSuffix(".icloud") ? nil : size)
+        }
+    }
+
+    func readMarker(listed: [String]) -> PhoneBackupFolder.MarkerRead {
+        if let markerOverride { return markerOverride }
+        if listed.contains(PhoneBackupFolder.markerName), let data = try? Data(contentsOf: file(PhoneBackupFolder.markerName)) {
+            return .bytes(data)
+        }
+        return listed.contains(PhoneBackupFolder.markerPlaceholderName) ? .notDownloaded : .absent
+    }
+
+    func create(_ name: String, contents: Data) throws {
+        guard !exists(name) else { throw Refused() }
+        try contents.write(to: file(name))
+        changes.append("create \(name)")
+    }
+
+    func copy(localFile path: String, to name: String) throws {
+        guard !exists(name) else { throw Refused() }
+        if let cut = cutOffCopyAfter {
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+            try bytes.prefix(cut).write(to: file(name))
+            changes.append("copy \(name) (cut off)")
+            throw Refused()
+        }
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: file(name))
+        changes.append("copy \(name)")
+    }
+
+    func rename(_ from: String, to: String) throws {
+        guard exists(from), !exists(to) else { throw Refused() }
+        try FileManager.default.moveItem(at: file(from), to: file(to))
+        changes.append("rename \(from) \(to)")
+    }
+
+    func replace(_ name: String, with from: String) throws {
+        guard exists(name), exists(from) else { throw Refused() }
+        // A stand-in for the app's atomic swap; only this test folder's own files are involved.
+        let parked = file(".parked-" + UUID().uuidString)
+        try FileManager.default.moveItem(at: file(name), to: parked)
+        try FileManager.default.moveItem(at: file(from), to: file(name))
+        try FileManager.default.removeItem(at: parked)
+        changes.append("replace \(name) \(from)")
+    }
+
+    func size(of name: String) throws -> Int64 {
+        guard let n = try FileManager.default.attributesOfItem(atPath: file(name).path)[.size] as? NSNumber else {
+            throw Refused()
+        }
+        return n.int64Value
+    }
+}
+
+final class PhoneBackupSaveTests: XCTestCase {
+    private var root: URL!
+    private var folderURL: URL!
+    private var folder: DirectoryFolder!
+    private var snapshot: PhoneBackupCopy!
+    private let me = "owner-me"
+    private let today = RingDay(iso: "2026-11-19")!
+
+    override func setUpWithError() throws {
+        root = try ImportFixtures.tempDirectory()
+        folderURL = root.appendingPathComponent("Chosen", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        folder = DirectoryFolder(folderURL)
+        let db = try BackupSnapshotTests.makePhoneDatabase(at: root.appendingPathComponent("ring.db").path)
+        snapshot = try db.writeBackup(toPath: root.appendingPathComponent("ring-phone-2026-11-19.db").path)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func put(_ name: String, _ text: String) throws {
+        try Data(text.utf8).write(to: folderURL.appendingPathComponent(name))
+    }
+
+    private func bytes(_ name: String) throws -> Data { try Data(contentsOf: folderURL.appendingPathComponent(name)) }
+
+    private func names() throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: folderURL.path)) }
+
+    /// Every file in the folder with its bytes.
+    private func contents() throws -> [String: Data] {
+        var out: [String: Data] = [:]
+        for name in try names() { out[name] = try bytes(name) }
+        return out
+    }
+
+    private func save(written: [WrittenCopy] = [], day: RingDay? = nil, newFolder: String = "folder-new")
+        -> Result<PhoneBackupSaved, PhoneBackupProblem> {
+        PhoneBackupSave.save(snapshot, day: day ?? today, into: folder, owner: me, written: written, newFolder: newFolder)
+    }
+
+    private func adoptAsMine(folderNumber: String = "folder-1") throws {
+        try Data(PhoneBackupFolder.markerData(owner: me, folder: folderNumber))
+            .write(to: folderURL.appendingPathComponent(PhoneBackupFolder.markerName))
+    }
+
+    // MARK: - Writing
+
+    func testEmptyFolderGetsTheMarkerThenTheCopy() throws {
+        let saved = try save().get()
+        XCTAssertEqual(saved, PhoneBackupSaved(written: WrittenCopy(folder: "folder-new", day: "2026-11-19", bytes: snapshot.bytes),
+                                               wroteMarker: true, replacedOwnCopy: false))
+        XCTAssertEqual(folder.changes, [
+            "create .roshi-ring-backups.json.tmp",
+            "rename .roshi-ring-backups.json.tmp roshi-ring-backups.json",
+            "copy .ring-phone-2026-11-19.db.tmp",
+            "rename .ring-phone-2026-11-19.db.tmp ring-phone-2026-11-19.db",
+        ])
+        XCTAssertEqual(try names(), ["roshi-ring-backups.json", "ring-phone-2026-11-19.db"])
+        XCTAssertEqual(try bytes("roshi-ring-backups.json"), PhoneBackupFolder.markerData(owner: me, folder: "folder-new"))
+        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        XCTAssertEqual(try RingSHA256.hex(fileAtPath: folderURL.appendingPathComponent("ring-phone-2026-11-19.db").path),
+                       snapshot.sha256)
+    }
+
+    func testAFolderWithItsOwnMarkerKeepsItsNumber() throws {
+        try adoptAsMine(folderNumber: "folder-1")
+        let saved = try save(newFolder: "folder-unused").get()
+        XCTAssertEqual(saved.written.folder, "folder-1")
+        XCTAssertFalse(saved.wroteMarker)
+        XCTAssertEqual(try bytes("roshi-ring-backups.json"), PhoneBackupFolder.markerData(owner: me, folder: "folder-1"))
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp",
+                                        "rename .ring-phone-2026-11-19.db.tmp ring-phone-2026-11-19.db"])
+    }
+
+    /// The backup's real name is only ever made by renaming a whole, size-checked temporary copy.
+    func testTheRealNameIsOnlyEverMadeFromTheTemporaryCopy() throws {
+        try adoptAsMine()
+        _ = try save().get()
+        let first = try save(written: [WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: snapshot.bytes)]).get()
+        XCTAssertTrue(first.replacedOwnCopy)
+        for change in folder.changes {
+            let parts = change.split(separator: " ").map(String.init)
+            switch parts[0] {
+            case "copy", "create":
+                XCTAssertTrue(parts[1].hasPrefix(".") && parts[1].hasSuffix(".tmp"), change)
+            case "rename":
+                XCTAssertTrue(parts[1].hasSuffix(".tmp"), change)
+            case "replace":
+                XCTAssertEqual(parts[1], "ring-phone-2026-11-19.db", change)
+                XCTAssertEqual(parts[2], ".ring-phone-2026-11-19.db.tmp", change)
+            default:
+                XCTFail(change)
+            }
+        }
+        XCTAssertEqual(try names(), ["roshi-ring-backups.json", "ring-phone-2026-11-19.db"])
+    }
+
+    func testACutOffCopyLeavesOnlyTheTemporaryName() throws {
+        try adoptAsMine()
+        folder.cutOffCopyAfter = 100
+        XCTAssertEqual(save(), .failure(.notSaved))
+        XCTAssertFalse(try names().contains("ring-phone-2026-11-19.db"))
+        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.tmp").count, 100)
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp (cut off)"])
+    }
+
+    /// A leftover copy under today's temporary name (here a cut-off one) never blocks a later try the same
+    /// day: that try takes the next free temporary name. The leftover is never removed or changed.
+    func testALeftoverCopyTempDoesNotBlockTheSameDay() throws {
+        try adoptAsMine()
+        folder.cutOffCopyAfter = 100
+        XCTAssertEqual(save(), .failure(.notSaved))
+        let leftover = try bytes(".ring-phone-2026-11-19.db.tmp")
+        folder.cutOffCopyAfter = nil
+        let saved = try save().get()
+        XCTAssertEqual(saved.written, WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: snapshot.bytes))
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp (cut off)",
+                                        "copy .ring-phone-2026-11-19.1.db.tmp",
+                                        "rename .ring-phone-2026-11-19.1.db.tmp ring-phone-2026-11-19.db"])
+        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.tmp"), leftover)
+        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        XCTAssertEqual(try names(), [PhoneBackupFolder.markerName, ".ring-phone-2026-11-19.db.tmp",
+                                     "ring-phone-2026-11-19.db"])
+        // The next day writes under its own first temporary name; the leftover still stays as it was.
+        let next = try save(day: RingDay(iso: "2026-11-20")!).get()
+        XCTAssertEqual(next.written.day, "2026-11-20")
+        XCTAssertEqual(Array(folder.changes.suffix(2)), ["copy .ring-phone-2026-11-20.db.tmp",
+                                                         "rename .ring-phone-2026-11-20.db.tmp ring-phone-2026-11-20.db"])
+        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.tmp"), leftover)
+    }
+
+    func testACopyWhoseSizeDiffersIsNeverPutInPlace() throws {
+        try adoptAsMine()
+        let short = PhoneBackupCopy(path: snapshot.path, bytes: snapshot.bytes + 1, sha256: snapshot.sha256)
+        XCTAssertEqual(PhoneBackupSave.save(short, day: today, into: folder, owner: me, written: [], newFolder: "x"),
+                       .failure(.notSaved))
+        XCTAssertFalse(try names().contains("ring-phone-2026-11-19.db"))
+        // The copy left under the temporary name does not block the next try that day.
+        let leftover = try bytes(".ring-phone-2026-11-19.db.tmp")
+        XCTAssertEqual(try save().get().written.day, "2026-11-19")
+        XCTAssertEqual(folder.changes.last, "rename .ring-phone-2026-11-19.1.db.tmp ring-phone-2026-11-19.db")
+        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.tmp"), leftover)
+    }
+
+    /// A leftover marker under its temporary name (the marker's create worked, then the rename did not, or
+    /// the app was stopped in between) never blocks the folder: the next try writes the marker under the next
+    /// free temporary name, then the copy. The leftover is never removed or changed.
+    func testALeftoverMarkerTempDoesNotBlockTheFolder() throws {
+        try put(".roshi-ring-backups.json.tmp", "a marker that was cut off")
+        let saved = try save().get()
+        XCTAssertTrue(saved.wroteMarker)
+        XCTAssertEqual(saved.written.folder, "folder-new")
+        XCTAssertEqual(folder.changes, [
+            "create .roshi-ring-backups.1.json.tmp",
+            "rename .roshi-ring-backups.1.json.tmp roshi-ring-backups.json",
+            "copy .ring-phone-2026-11-19.db.tmp",
+            "rename .ring-phone-2026-11-19.db.tmp ring-phone-2026-11-19.db",
+        ])
+        XCTAssertEqual(try bytes(".roshi-ring-backups.json.tmp"), Data("a marker that was cut off".utf8))
+        XCTAssertEqual(try bytes(PhoneBackupFolder.markerName), PhoneBackupFolder.markerData(owner: me, folder: "folder-new"))
+        XCTAssertEqual(try names(), [".roshi-ring-backups.json.tmp", PhoneBackupFolder.markerName, "ring-phone-2026-11-19.db"])
+    }
+
+    /// A temporary name listed only as an iCloud stand-in is taken too: the next name is used.
+    func testATemporaryNameStillInICloudIsTaken() throws {
+        try put("..roshi-ring-backups.json.tmp.icloud", "stand-in")
+        try put("..ring-phone-2026-11-19.db.tmp.icloud", "stand-in")
+        _ = try save().get()
+        XCTAssertEqual(folder.changes, [
+            "create .roshi-ring-backups.1.json.tmp",
+            "rename .roshi-ring-backups.1.json.tmp roshi-ring-backups.json",
+            "copy .ring-phone-2026-11-19.1.db.tmp",
+            "rename .ring-phone-2026-11-19.1.db.tmp ring-phone-2026-11-19.db",
+        ])
+    }
+
+    /// Past the last temporary name of a sequence the try ends with "not saved" and writes nothing at all.
+    func testPastTheLastTemporaryNameNothingIsWritten() throws {
+        let copyTemps = PhoneBackupName(day: today).tempNames
+        // A folder with its marker, every temporary name of today's copy taken.
+        try adoptAsMine()
+        for name in copyTemps { try put(name, "left over") }
+        var before = try contents()
+        XCTAssertEqual(save(), .failure(.notSaved))
+        XCTAssertEqual(try contents(), before)
+        // A folder without a marker, every temporary name of today's copy taken: not even the marker.
+        try FileManager.default.removeItem(at: folderURL.appendingPathComponent(PhoneBackupFolder.markerName))
+        before = try contents()
+        XCTAssertEqual(save(), .failure(.notSaved))
+        XCTAssertEqual(try contents(), before)
+        // A folder without a marker, every temporary name of the marker taken: neither marker nor copy.
+        for name in copyTemps { try FileManager.default.removeItem(at: folderURL.appendingPathComponent(name)) }
+        for name in PhoneBackupFolder.markerTempNames { try put(name, "left over") }
+        before = try contents()
+        XCTAssertEqual(save(), .failure(.notSaved))
+        XCTAssertEqual(try contents(), before)
+        XCTAssertEqual(folder.changes, [])
+        // A folder that has its marker needs no marker name, so it still gets its copy.
+        try adoptAsMine()
+        XCTAssertEqual(try save().get().written.folder, "folder-1")
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp",
+                                        "rename .ring-phone-2026-11-19.db.tmp ring-phone-2026-11-19.db"])
+    }
+
+    // MARK: - Today's file
+
+    func testOwnCopyOfTodayIsReplaced() throws {
+        try adoptAsMine()
+        try put("ring-phone-2026-11-19.db", "an earlier copy of today")
+        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 24)
+        let saved = try save(written: [mine]).get()
+        XCTAssertTrue(saved.replacedOwnCopy)
+        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp",
+                                        "replace ring-phone-2026-11-19.db .ring-phone-2026-11-19.db.tmp"])
+    }
+
+    func testAnotherInstallsFileForTodayIsLeftAlone() throws {
+        try adoptAsMine()
+        try put("ring-phone-2026-11-19.db", "another install's copy")
+        let before = try contents()
+        // Not in `written`, written under another folder number, or with another size: never this install's.
+        for written in [[], [WrittenCopy(folder: "folder-2", day: "2026-11-19", bytes: 22)],
+                        [WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 23)]] {
+            XCTAssertEqual(save(written: written), .failure(.todayTaken))
+        }
+        XCTAssertEqual(try contents(), before)
+        XCTAssertEqual(folder.changes, [])
+    }
+
+    func testAStandInForTodayIsLeftAlone() throws {
+        try adoptAsMine()
+        try put(".ring-phone-2026-11-19.db.icloud", "stand-in")
+        let before = try contents()
+        XCTAssertEqual(save(written: [WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: snapshot.bytes)]),
+                       .failure(.todayTaken))
+        XCTAssertEqual(try contents(), before)
+        XCTAssertEqual(folder.changes, [])
+    }
+
+    // MARK: - Folders that are not used
+
+    func testTheMacsFolderGetsNothing() throws {
+        for name in ["ring-2026-11-18.db", "today.json"] {
+            try FileManager.default.removeItem(at: folderURL)
+            try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+            try put(name, "the Mac's file")
+            let before = try contents()
+            XCTAssertEqual(save(), .failure(.macFolder), name)
+            XCTAssertEqual(try contents(), before, name)
+        }
+        XCTAssertEqual(folder.changes, [])
+    }
+
+    func testAnotherInstallsFolderGetsNothing() throws {
+        // Its marker.
+        try Data(PhoneBackupFolder.markerData(owner: "owner-other", folder: "folder-9"))
+            .write(to: folderURL.appendingPathComponent(PhoneBackupFolder.markerName))
+        try put("ring-phone-2026-11-18.db", "another phone's copy")
+        var before = try contents()
+        XCTAssertEqual(save(), .failure(.otherOwner))
+        XCTAssertEqual(try contents(), before)
+        // Phone backups without a marker.
+        try FileManager.default.removeItem(at: folderURL.appendingPathComponent(PhoneBackupFolder.markerName))
+        before = try contents()
+        XCTAssertEqual(save(), .failure(.otherOwner))
+        XCTAssertEqual(try contents(), before)
+        // A marker that is not this app's.
+        try put(PhoneBackupFolder.markerName, "{}")
+        before = try contents()
+        XCTAssertEqual(save(), .failure(.otherOwner))
+        XCTAssertEqual(try contents(), before)
+        XCTAssertEqual(folder.changes, [])
+    }
+
+    func testAMarkerStillInICloudGetsNothing() throws {
+        try put(PhoneBackupFolder.markerPlaceholderName, "stand-in")
+        try put("ring-phone-2026-11-18.db", "a copy")
+        let before = try contents()
+        XCTAssertEqual(save(), .failure(.notReadable))
+        XCTAssertEqual(try contents(), before)
+        XCTAssertEqual(folder.changes, [])
+    }
+
+    func testAFolderThatCannotBeListedIsNoAccess() {
+        folder.unreachable = true
+        XCTAssertEqual(save(), .failure(.noAccess))
+        XCTAssertEqual(PhoneBackupSave.check(folder, owner: me, written: [], day: today).map(\.folder), .failure(.noAccess))
+        XCTAssertEqual(folder.changes, [])
+    }
+
+    // MARK: - Nothing is removed
+
+    func testNothingInTheFolderIsEverRemovedOrChanged() throws {
+        try adoptAsMine()
+        let others = ["photo.jpg": "a photo", "notes.txt": "notes", "ring-phone-2026-11-01.db": "an older copy",
+                      ".ring-phone-2026-11-02.db.icloud": "stand-in", ".ring-phone-2026-11-03.db.tmp": "a cut-off copy"]
+        for (name, text) in others { try put(name, text) }
+        let marker = try bytes(PhoneBackupFolder.markerName)
+        var written: [WrittenCopy] = []
+        for iso in ["2026-11-17", "2026-11-18", "2026-11-19", "2026-11-19"] {
+            let saved = try save(written: written, day: RingDay(iso: iso)!).get()
+            written.append(saved.written)
+        }
+        for (name, text) in others { XCTAssertEqual(try bytes(name), Data(text.utf8), name) }
+        XCTAssertEqual(try bytes(PhoneBackupFolder.markerName), marker)
+        XCTAssertEqual(try names(), Set(others.keys).union([PhoneBackupFolder.markerName, "ring-phone-2026-11-17.db",
+                                                             "ring-phone-2026-11-18.db", "ring-phone-2026-11-19.db"]))
+        XCTAssertEqual(folder.changes.filter { $0.hasPrefix("replace") },
+                       ["replace ring-phone-2026-11-19.db .ring-phone-2026-11-19.db.tmp"])
+    }
+
+    // MARK: - The check before a snapshot
+
+    func testTheCheckWritesNothing() throws {
+        XCTAssertEqual(PhoneBackupSave.check(folder, owner: me, written: [], day: today).map(\.replacesOwnCopy),
+                       .success(false))
+        XCTAssertEqual(try names(), [])
+        try put("today.json", "{}")
+        XCTAssertEqual(PhoneBackupSave.check(folder, owner: me, written: [], day: today).map(\.folder), .failure(.macFolder))
+        XCTAssertEqual(folder.changes, [])
+    }
+
+    func testPlanNeedsAnOwnerAndAFolderNumber() {
+        XCTAssertEqual(PhoneBackupSave.plan(listing: [], marker: .absent, owner: "", written: [], day: today,
+                                            newFolder: "f").map(\.folder), .failure(.notSaved))
+        XCTAssertEqual(PhoneBackupSave.plan(listing: [], marker: .absent, owner: me, written: [], day: today,
+                                            newFolder: "").map(\.folder), .failure(.notSaved))
+    }
+
+    func testOnlyAReadyFolderIsKeptWhenChosen() {
+        XCTAssertTrue(PhoneBackupProblem.todayTaken.keepsChosenFolder)
+        XCTAssertTrue(PhoneBackupProblem.notSaved.keepsChosenFolder)
+        for problem: PhoneBackupProblem in [.noAccess, .notReadable, .macFolder, .otherOwner] {
+            XCTAssertFalse(problem.keepsChosenFolder, "\(problem)")
+        }
+    }
+}

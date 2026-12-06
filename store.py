@@ -1,0 +1,397 @@
+"""SQLite store for ring history (local time, naive ISO timestamps)."""
+import json
+import sqlite3
+from pathlib import Path
+from datetime import date, datetime, time, timedelta
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+CREATE TABLE IF NOT EXISTS sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
+CREATE TABLE IF NOT EXISTS sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER, PRIMARY KEY (session, ts));
+CREATE TABLE IF NOT EXISTS raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT);
+CREATE TABLE IF NOT EXISTS sync_runs (synced_at TEXT PRIMARY KEY, battery INTEGER, notes TEXT);
+CREATE TABLE IF NOT EXISTS battery_log (ts TEXT, percent INTEGER, charging INTEGER, source TEXT,
+                                        PRIMARY KEY (ts, source));
+CREATE TABLE IF NOT EXISTS link_log (ts TEXT PRIMARY KEY, linked INTEGER, hid_devices INTEGER);
+CREATE TABLE IF NOT EXISTS morning_notes (
+  day TEXT PRIMARY KEY,                -- wake day, YYYY-MM-DD
+  created_at TEXT NOT NULL,            -- local time of the last write, YYYY-MM-DDTHH:MM
+  facts TEXT NOT NULL,                 -- JSON: the "facts" part of the bundle
+  note_values TEXT NOT NULL,           -- JSON: {"values": ..., "local": ...}
+  plain TEXT NOT NULL,                 -- plain_text(bundle)
+  fixed TEXT NOT NULL DEFAULT '',      -- fixed_sentence(bundle), shown under either note
+  source TEXT NOT NULL CHECK (source IN ('plain','ai')),
+  ai_text TEXT,                        -- accepted reply with values put in; NULL unless source = 'ai'
+  reason TEXT NOT NULL,                -- reason code; 'ok' when source = 'ai'
+  sent TEXT,                           -- exact stdin handed to the tool, written right BEFORE the child starts
+  sent_instructions TEXT,              -- exact note_prompt.txt content handed with it; NULL if none
+  sent_at TEXT                         -- local time the child was started, YYYY-MM-DDTHH:MM; NULL if none
+);
+CREATE TABLE IF NOT EXISTS past_samples (
+  kind TEXT, ts TEXT, value REAL,      -- a reading that is no longer the one shown for (kind, ts)
+  why TEXT NOT NULL,                   -- 'replaced' (a later sync), 'rebuild' (a re-parse)
+  PRIMARY KEY (kind, ts, value)        -- each value once; rows are only ever added
+);
+CREATE TABLE IF NOT EXISTS past_sleep (
+  start TEXT, end TEXT, wake_day TEXT, -- a night that is no longer the one shown
+  stages TEXT NOT NULL,                -- its stages as ts|stage|minutes, joined by ';'
+  why TEXT NOT NULL,                   -- 'replaced', 'refused' (worse than the stored night), 'rebuild'
+  PRIMARY KEY (start, end, stages)
+);
+"""
+
+# Battery readings recovered from early text logs live in a LOCAL, git-ignored file
+# (archive/battery-history.json: [[iso_ts, percent, charging|null], ...]).
+LOG_BATTERY_FILE = Path(__file__).parent / "archive" / "battery-history.json"
+
+
+def connect(path) -> sqlite3.Connection:
+    db = sqlite3.connect(path)
+    old = db.execute("SELECT sql FROM sqlite_master WHERE name='sleep_stages'").fetchone()
+    if old and "PRIMARY KEY (session, ts)" not in old[0]:  # pre-2026-11-14 schema
+        db.execute("ALTER TABLE sleep_stages RENAME TO sleep_stages_v1")
+    db.executescript(SCHEMA)
+    cols = [r[1] for r in db.execute("PRAGMA table_info(sync_runs)")]
+    if "status" not in cols:  # pre-2026-11-15: only successful runs were recorded
+        db.execute("ALTER TABLE sync_runs ADD COLUMN status TEXT DEFAULT 'ok'")
+    if "hid_devices" not in [r[1] for r in db.execute("PRAGMA table_info(link_log)")]:
+        db.execute("ALTER TABLE link_log ADD COLUMN hid_devices INTEGER")  # pre-positive-control table
+    if "batch" not in [r[1] for r in db.execute("PRAGMA table_info(raw_packets)")]:
+        db.execute("ALTER TABLE raw_packets ADD COLUMN batch INTEGER")  # NULL for pre-2026-11-15 rows
+    return db
+
+
+def add_battery(db, ts: datetime, percent: int, charging, source: str) -> None:
+    db.execute("INSERT OR REPLACE INTO battery_log VALUES (?,?,?,?)",
+               (_iso(ts), percent, None if charging is None else int(bool(charging)), source))
+    db.commit()
+
+
+# Connections that ingest.reparse is replaying into: their writers leave the commit to reparse, so the
+# delete and the whole replay are one transaction. Each writer call is a savepoint inside it, so a call
+# that fails part way leaves nothing behind, as a live call (its own transaction) and the phone do.
+_IN_REPARSE: set[int] = set()
+
+
+def _reparse_call(db, write) -> int:
+    db.execute("SAVEPOINT store_call")
+    try:
+        n = write()
+    except BaseException:
+        if db.in_transaction:  # else SQLite already rolled the whole rebuild back
+            db.execute("ROLLBACK TO store_call")
+            db.execute("RELEASE store_call")
+        raise
+    db.execute("RELEASE store_call")
+    return n
+
+
+def battery_history(db, since: datetime | None = None):
+    rows = db.execute("SELECT ts, percent, charging, source FROM battery_log WHERE ts >= ? ORDER BY ts, source",
+                      (_iso(since) if since else "",)).fetchall()
+    return [(datetime.fromisoformat(t), p, None if c is None else bool(c), s) for t, p, c, s in rows]
+
+
+def backfill_battery_from_logs(db, readings=None) -> int:
+    """Insert historical readings once (default: the local LOG_BATTERY_FILE);
+    returns how many were new."""
+    if readings is None:
+        readings = json.loads(LOG_BATTERY_FILE.read_text()) if LOG_BATTERY_FILE.exists() else []
+    before = db.execute("SELECT COUNT(*) FROM battery_log WHERE source='log-backfill'").fetchone()[0]
+    for ts, pct, chg in readings:
+        db.execute("INSERT OR IGNORE INTO battery_log VALUES (?,?,?,?)",
+                   (ts, pct, None if chg is None else int(chg), "log-backfill"))
+    db.commit()
+    return db.execute("SELECT COUNT(*) FROM battery_log WHERE source='log-backfill'").fetchone()[0] - before
+
+
+def record_run(db, ts: datetime, status: str, battery, notes: dict) -> None:
+    # Same-minute runs share a key: a failed run must never overwrite a successful one.
+    db.execute("INSERT INTO sync_runs (synced_at, battery, notes, status) VALUES (?,?,?,?) "
+               "ON CONFLICT(synced_at) DO UPDATE SET battery=excluded.battery, notes=excluded.notes, "
+               "status=excluded.status WHERE COALESCE(sync_runs.status,'ok') != 'ok' OR excluded.status = 'ok'",
+               (_iso(ts), battery, json.dumps(notes, default=str), status))
+    db.commit()
+
+
+def synced_ok_since(db, since: datetime) -> bool:
+    return db.execute("SELECT COUNT(*) FROM sync_runs WHERE synced_at >= ? AND COALESCE(status,'ok')='ok'",
+                      (_iso(since),)).fetchone()[0] > 0
+
+
+def _iso(t: datetime) -> str:
+    return t.isoformat(timespec="minutes")
+
+
+# A newer value for a stored (kind, ts) replaces it, except that a blank (NULL) or zero never replaces
+# a real reading: a bad reply must not erase one. A real reading it replaces goes to past_samples.
+_KEEP_REPLACED_SQL = ("INSERT OR IGNORE INTO past_samples SELECT kind, ts, value, 'replaced' FROM samples "
+                      "WHERE kind = ? AND ts = ? AND COALESCE(value, 0) <> 0 AND COALESCE(?, 0) <> 0 "
+                      "AND value IS NOT ?")
+_UPSERT_SAMPLE_SQL = ("INSERT INTO samples VALUES (?,?,?) ON CONFLICT (kind, ts) DO UPDATE "
+                      "SET value = excluded.value "
+                      "WHERE COALESCE(excluded.value, 0) <> 0 OR COALESCE(samples.value, 0) = 0")
+
+
+def _series_rows(db, kind: str, rows) -> int:
+    for t, v in rows:
+        ts = _iso(t)
+        db.execute(_KEEP_REPLACED_SQL, (kind, ts, v, v))
+        db.execute(_UPSERT_SAMPLE_SQL, (kind, ts, v))
+    return len(rows)
+
+
+def upsert_series(db, kind: str, rows, commit=True) -> int:
+    if id(db) in _IN_REPARSE:
+        return _reparse_call(db, lambda: _series_rows(db, kind, rows))
+    if not commit:  # part of the caller's own transaction
+        return _series_rows(db, kind, rows)
+    with db:  # one transaction: a reply that fails part way leaves none of its readings behind
+        return _series_rows(db, kind, rows)
+
+
+def _steps_rows(db, rows) -> int:
+    for k, idx in (("steps", 1), ("calories", 2), ("distance", 3)):
+        _series_rows(db, k, [(r[0], r[idx]) for r in rows])
+    return len(rows)
+
+
+def upsert_steps(db, rows) -> int:
+    if id(db) in _IN_REPARSE:
+        return _reparse_call(db, lambda: _steps_rows(db, rows))
+    with db:  # one transaction for all three kinds
+        return _steps_rows(db, rows)
+
+
+def night_stages_text(db, start: str) -> str:
+    """A stored night's stages as one text (past_sleep.stages): ts|stage|minutes, joined by ';'."""
+    return ";".join(f"{ts}|{stage}|{mins}" for ts, stage, mins in db.execute(
+        "SELECT ts, stage, minutes FROM sleep_stages WHERE session=? ORDER BY ts", (start,)))
+
+
+def stored_night(db, start: str):
+    """(start, end, wake_day, stages text) of a stored night, or None."""
+    row = db.execute("SELECT start, end, wake_day FROM sleep_sessions WHERE start=?", (start,)).fetchone()
+    return None if row is None else (*row, night_stages_text(db, start))
+
+
+# A night sent again replaces the stored nights it overlaps, unless it is more than this many minutes
+# shorter than the longest of them: then it is a cut-off copy, the stored nights stay, and the new
+# copy goes to past_sleep as 'refused'.
+NIGHT_DROP_LIMIT_MINUTES = 30
+
+
+def _night_minutes(start: str, end: str, db) -> int:
+    return db.execute("SELECT CAST(ROUND((julianday(?) - julianday(?)) * 1440) AS INTEGER)", (end, start)).fetchone()[0]
+
+
+def _new_night(sid: str, s) -> tuple:
+    """The new night as stored_night would read it back: stage starts filled in, last copy of a start wins."""
+    stages, t = {}, s["start"]
+    for ts, stage, mins in s["stages"]:
+        ts = ts or t
+        stages[_iso(ts)] = (stage, mins)
+        t = ts + timedelta(minutes=mins)
+    text = ";".join(f"{ts}|{stage}|{mins}" for ts, (stage, mins) in sorted(stages.items()))
+    return (sid, _iso(s["end"]), s["end"].date().isoformat(), text)
+
+
+def keep_past_night(db, night, why: str) -> None:
+    """Adds a night (stored_night's tuple) to past_sleep; a night already there keeps its first reason."""
+    db.execute("INSERT OR IGNORE INTO past_sleep VALUES (?,?,?,?,?)", (*night, why))
+
+
+def _upsert_sleep_rows(db, sessions) -> int:
+    for s in sessions:
+        sid = _iso(s["start"])
+        stale = [r[0] for r in db.execute(
+            "SELECT start FROM sleep_sessions WHERE start = ? OR (start < ? AND end > ?)",
+            (sid, _iso(s["end"]), sid))]
+        replaced = [stored_night(db, old) for old in stale]
+        new_len = _night_minutes(sid, _iso(s["end"]), db)
+        if any(_night_minutes(n[0], n[1], db) - new_len > NIGHT_DROP_LIMIT_MINUTES for n in replaced):
+            keep_past_night(db, _new_night(sid, s), "refused")
+            continue
+        for old in stale:
+            db.execute("DELETE FROM sleep_stages WHERE session=?", (old,))
+            db.execute("DELETE FROM sleep_sessions WHERE start=?", (old,))
+        db.execute("INSERT OR REPLACE INTO sleep_sessions VALUES (?,?,?)",
+                   (sid, _iso(s["end"]), s["end"].date().isoformat()))
+        t = s["start"]
+        for ts, stage, mins in s["stages"]:
+            ts = ts or t
+            db.execute("INSERT OR REPLACE INTO sleep_stages VALUES (?,?,?,?)", (sid, _iso(ts), stage, mins))
+            t = ts + timedelta(minutes=mins)
+        # Each night it replaced is kept in past_sleep, unless the new copy is the same night again.
+        now = stored_night(db, sid)
+        for night in replaced:
+            if night != now:
+                keep_past_night(db, night, "replaced")
+    return len(sessions)
+
+
+def upsert_sleep(db, sessions) -> int:
+    """The ring re-sends recent nights on every sync, sometimes with a revised
+    start/end, so a new session replaces any stored session it overlaps or that has
+    the same start, with all of that session's stages. Each night it replaces is
+    kept in past_sleep, unless the new copy is the same night again. A copy more than
+    NIGHT_DROP_LIMIT_MINUTES shorter than a night it would replace is refused (kept
+    in past_sleep only), so a cut-off copy never erases a whole night."""
+    if id(db) in _IN_REPARSE:
+        return _reparse_call(db, lambda: _upsert_sleep_rows(db, sessions))
+    with db:
+        return _upsert_sleep_rows(db, sessions)
+
+
+def add_raw(db, synced_at: datetime, label: str, packets) -> int:
+    """Store one reply batch verbatim; each call gets its own batch number so
+    --reparse replays batches exactly as they were received."""
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    with db:
+        batch = db.execute("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets").fetchone()[0]
+        db.executemany("INSERT INTO raw_packets (synced_at,label,hex,batch) VALUES (?,?,?,?)",
+                       [(_iso(synced_at), label, bytes(p).hex(" "), batch) for p in packets])
+    return batch
+
+
+def series(db, kind: str, start: datetime, end: datetime):
+    rows = db.execute("SELECT ts, value FROM samples WHERE kind=? AND ts>=? AND ts<? ORDER BY ts",
+                      (kind, _iso(start), _iso(end))).fetchall()
+    return [(datetime.fromisoformat(t), v) for t, v in rows]
+
+
+def sleep_for_day(db, d: date):
+    """Longest sleep session that ended on day d."""
+    row = db.execute("SELECT start, end FROM sleep_sessions WHERE wake_day=? "
+                     "ORDER BY julianday(end)-julianday(start) DESC LIMIT 1", (d.isoformat(),)).fetchone()
+    if not row:
+        return None
+    st = db.execute("SELECT ts, stage, minutes FROM sleep_stages WHERE session=? ORDER BY ts", (row[0],)).fetchall()
+    return {"start": datetime.fromisoformat(row[0]), "end": datetime.fromisoformat(row[1]),
+            "stages": [(datetime.fromisoformat(t), s, m) for t, s, m in st]}
+
+
+def _mean(xs):
+    return sum(xs) / len(xs) if xs else None
+
+
+def day_metrics(db, d: date) -> dict:
+    day0 = datetime.combine(d, time())
+    sl = sleep_for_day(db, d)
+    n0, n1 = (sl["start"], sl["end"]) if sl else (day0, day0 + timedelta(hours=7))
+    steps = series(db, "steps", day0, day0 + timedelta(days=1))
+    per_hour: dict[int, float] = {}
+    for t, v in steps:
+        per_hour[t.hour] = per_hour.get(t.hour, 0) + v
+    night_hr = [v for _, v in series(db, "hr", n0, n1)]
+    dist = series(db, "distance", day0, day0 + timedelta(days=1))
+    return {  # None = no data (not zero)
+        "date": d.isoformat(),
+        "steps": int(sum(v for _, v in steps)) if steps else None,
+        "distance_m": int(sum(v for _, v in dist)) if dist else None,
+        "active_hours": sum(1 for v in per_hour.values() if v >= 250) if steps else None,
+        "resting_hr": min(night_hr) if night_hr else None,
+        "hrv_night": _mean([v for _, v in series(db, "hrv", n0, n1)]),
+        "temp_night": _mean([v for _, v in series(db, "temp", n0, n1)]),
+        "spo2_night": _mean([v for _, v in series(db, "spo2", n0, n1)]),
+        "stress_day": _mean([v for _, v in series(db, "stress", day0, day0 + timedelta(days=1))]),
+        "sleep": sl,
+    }
+
+
+NOTE_COLUMNS = ("day", "created_at", "facts", "note_values", "plain", "fixed", "source",
+                "ai_text", "reason", "sent", "sent_instructions", "sent_at")
+_NOTE_JSON = ("facts", "note_values")
+
+
+def save_note(db, row: dict) -> None:
+    """INSERT OR REPLACE today's morning note with every column, then commit.
+    facts and note_values may be dicts (stored as JSON) or JSON text. day may be a
+    date. created_at defaults to the local time now. Missing optional columns are NULL
+    (fixed: ""). Rejected replies and tool output are never passed here."""
+    unknown = set(row) - set(NOTE_COLUMNS)
+    if unknown:
+        raise ValueError(f"unknown morning_notes columns: {sorted(unknown)}")
+    r = {c: row.get(c) for c in NOTE_COLUMNS}
+    if isinstance(r["day"], date):
+        r["day"] = r["day"].isoformat()
+    if r["created_at"] is None:
+        r["created_at"] = _iso(datetime.now())
+    if r["fixed"] is None:
+        r["fixed"] = ""
+    for c in _NOTE_JSON:
+        if r[c] is not None and not isinstance(r[c], str):
+            r[c] = json.dumps(r[c])
+    with db:
+        db.execute(f"INSERT OR REPLACE INTO morning_notes ({','.join(NOTE_COLUMNS)}) "
+                   f"VALUES ({','.join('?' * len(NOTE_COLUMNS))})", [r[c] for c in NOTE_COLUMNS])
+
+
+def note_for_day(db, day: date) -> dict | None:
+    """The morning_notes row for `day` as a dict (facts and note_values parsed from JSON), or None."""
+    got = db.execute(f"SELECT {','.join(NOTE_COLUMNS)} FROM morning_notes WHERE day=?",
+                     (day.isoformat() if isinstance(day, date) else day,)).fetchone()
+    if got is None:
+        return None
+    r = dict(zip(NOTE_COLUMNS, got))
+    for c in _NOTE_JSON:
+        r[c] = json.loads(r[c])
+    return r
+
+
+class no_deletes:
+    """While active, any DELETE on samples or raw_packets aborts (TEMP triggers,
+    this connection only). Upserts on the same (kind, ts) still work: REPLACE
+    conflict resolution doesn't fire delete triggers (recursive_triggers is off).
+    The live sync runs inside this, so it can only ever add or update data."""
+
+    TABLES = ("samples", "raw_packets")
+
+    def __init__(self, db):
+        self.db = db
+
+    def __enter__(self):
+        self.db.execute("PRAGMA recursive_triggers = OFF")
+        for t in self.TABLES:
+            self.db.execute(f"CREATE TEMP TRIGGER IF NOT EXISTS guard_{t} BEFORE DELETE ON main.{t} "
+                            f"BEGIN SELECT RAISE(ABORT, 'sync may not delete from {t}'); END")
+        return self.db
+
+    def __exit__(self, *exc):
+        for t in self.TABLES:
+            self.db.execute(f"DROP TRIGGER IF EXISTS temp.guard_{t}")
+        return False
+
+
+def integrity_ok(db) -> bool:
+    return db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+LINK_CSV = Path.home() / "Library" / "Application Support" / "colmi-ring" / "link_log.csv"
+
+
+def import_link_csv(db, path=None) -> int:
+    """Copy the link logger's CSV (ts,linked) into link_log; idempotent."""
+    path = Path(path or globals()["LINK_CSV"])  # looked up at call time (tests patch it)
+    if not path.exists():
+        return 0
+    rows = []
+    for line in path.read_text().splitlines():
+        parts = [x.strip() for x in line.split(",")]
+        if len(parts) < 2 or parts[1] not in ("0", "1", ""):
+            continue
+        try:
+            datetime.fromisoformat(parts[0])
+        except ValueError:
+            continue
+        devices = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None
+        rows.append((parts[0], int(parts[1]) if parts[1] else None, devices))
+    with db:
+        db.executemany("INSERT OR IGNORE INTO link_log VALUES (?,?,?)", rows)
+    return len(rows)
+
+
+def link_samples(db, since: datetime):
+    return [(datetime.fromisoformat(t), v) for t, v in
+            db.execute("SELECT ts, linked FROM link_log WHERE ts >= ? ORDER BY ts", (_iso(since),))]

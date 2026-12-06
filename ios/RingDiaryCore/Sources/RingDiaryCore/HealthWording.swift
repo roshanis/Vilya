@@ -1,0 +1,104 @@
+import Foundation
+
+/// Every text for sending the ring's sleep and steps to Apple Health: the card on the Ring tab, the
+/// note about steps, the Remove confirmation, the two usage texts and the About sentence. Wellness
+/// wording only. Times are on the 24-hour clock (`AutoSyncPolicy.clock`); a day is written as the
+/// Nights list writes it (`DashboardWording.longDay`).
+public enum HealthWording {
+    // MARK: the card
+
+    public static let sectionHeader = "Apple Health"
+    public static let toggle = "Send to Apple Health"
+    public static let footerOff =
+        "Sends your ring's sleep and steps to the Health app on this iPhone. Nothing is sent until you turn this on, and nothing is read from Health."
+    public static let footerOn =
+        "Sends each night's sleep stages and the ring's steps for every 15 minutes to Health on this iPhone, for the last 30 days and from now on. It sends while Roshi Ring is open, so Health shows new data after you open the app. Health may keep a copy in your iCloud, as your Health settings say."
+    /// Instead of the switch, where Apple Health is not available.
+    public static let notAvailable = "Apple Health isn't available on this device."
+
+    // MARK: the note about steps
+
+    /// The note's title, before Apple's own screen on the first switch-on (`HealthSwitch`).
+    public static let stepsNoteTitle = "Steps in Health"
+    public static let stepsNoteBody =
+        "Health also counts steps from your Apple Watch and iPhone. When more than one counted at the same time, Health uses the one higher in its list, and Roshi Ring starts at the top. To keep your Watch's or iPhone's count first, open Health, tap Browse, then Activity, then Steps, then Data Sources & Access, tap Edit and drag Apple Watch or iPhone above Roshi Ring. The ring's steps then count mostly for times the others counted none. If you want only sleep in Health, leave Steps off on the next screen."
+    public static let stepsNoteContinue = "Continue"
+    public static let stepsNoteCancel = "Cancel"
+    /// The card's way back to the same note.
+    public static let aboutStepsLabel = "About steps in Health"
+
+    // MARK: status lines
+
+    /// "Sent to Health at 07:45" when `lastRun` is on the same day as `now` in `calendar`, otherwise
+    /// "Sent to Health on Sat 14 Nov at 07:45" (the day in the order of `locale`). Nil `lastRun`: the
+    /// line for nothing sent yet.
+    public static func sentLine(lastRun: Date?, now: Date, calendar: Calendar,
+                                locale: Locale = .current) -> String {
+        guard let lastRun else { return notSentYet }
+        let parts = calendar.dateComponents([.hour, .minute], from: lastRun)
+        let clock = AutoSyncPolicy.clock((parts.hour ?? 0) * 60 + (parts.minute ?? 0))
+        if calendar.isDate(lastRun, inSameDayAs: now) {
+            return "Sent to Health at \(clock)"
+        }
+        let day = String(WallClock.isoMinute(lastRun, timeZone: calendar.timeZone).prefix(10))
+        return "Sent to Health on \(DashboardWording.longDay(day, locale: locale)) at \(clock)"
+    }
+
+    public static let notSentYet = "Not sent yet. It sends the next time you open Roshi Ring."
+    public static let sendingNow = "Sending to Health…"
+
+    /// Which of the two kinds Health allows Roshi Ring to write; nil when neither.
+    public static func sendingLine(sleep: Bool, steps: Bool) -> String? {
+        switch (sleep, steps) {
+        case (true, true): return "Sending sleep and steps."
+        case (true, false): return "Sending sleep only."
+        case (false, true): return "Sending steps only."
+        case (false, false): return nil
+        }
+    }
+
+    /// The line when `n` step counts or nights were left out around a clock change; nil when none.
+    public static func clockSkipLine(_ n: Int) -> String? {
+        n > 0 ? "Some times around a clock change were left out." : nil
+    }
+
+    public static let notAllowed =
+        "Health didn't allow Roshi Ring to write sleep or steps. You can change that in the Health app: tap your picture, then Apps, then Roshi Ring."
+    public static let failed = "Couldn't send to Health this time. It tries again the next time you open Roshi Ring."
+
+    // MARK: removing
+
+    public static let removeButton = "Remove what Roshi Ring sent to Health"
+    public static let removeConfirmTitle = "Remove from Health?"
+    public static let removeConfirmMessage =
+        "This removes the sleep and steps Roshi Ring sent to the Health app on this iPhone, and stops sending. Your ring's data in Roshi Ring stays."
+    /// The destructive button of the confirmation.
+    public static let removeConfirmButton = "Remove"
+    public static let removeCancelButton = "Cancel"
+
+    /// "Removed 12 entries from Health. Sending is off."; "1 entry" for one.
+    public static func removed(_ n: Int) -> String {
+        "Removed \(n) \(n == 1 ? "entry" : "entries") from Health. Sending is off."
+    }
+
+    /// After a removal in which a delete or a ledger change failed (added in part 3b). Sending is off all
+    /// the same; the button stays while Health allows writing, so it can be tapped again.
+    public static let removeFailed =
+        "Couldn't remove everything from Health this time. Try again, or delete it in the Health app."
+
+    /// While Health refuses Roshi Ring at least one kind (added in part 3b): Remove cannot delete that kind,
+    /// so the card says how to remove it (design 3.9).
+    public static let removeLimit =
+        "Roshi Ring can only remove what Health still lets it write. To remove the rest, allow it again in the Health app (tap your picture, then Apps, then Roshi Ring) and tap Remove, or delete it in Health."
+
+    // MARK: elsewhere
+
+    /// NSHealthUpdateUsageDescription.
+    public static let updateUsage =
+        "Roshi Ring writes your ring's sleep and steps to the Health app on this iPhone, only after you turn this on in the Ring tab."
+    /// NSHealthShareUsageDescription.
+    public static let shareUsage = "Roshi Ring doesn't read anything from Health."
+    /// The About card's sentence after the one about the internet (`PhoneBackupWording.aboutInternet`).
+    public static let aboutSentence =
+        "If you turn on Apple Health, Roshi Ring also writes sleep and steps to the Health app on this iPhone."
+}

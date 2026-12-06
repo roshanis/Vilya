@@ -1,0 +1,10 @@
+#!/bin/zsh
+# Removes the morning ring auto-sync (LaunchAgent + RingSync.app). Data and scripts stay.
+LABEL=local.colmi-ring.autosync
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null
+rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
+rm -rf "${0:A:h}/RingSync.app"
+launchctl bootout "gui/$(id -u)/local.colmi-ring.linklog" 2>/dev/null
+rm -f "$HOME/Library/LaunchAgents/local.colmi-ring.linklog.plist"
+# the link log CSV in ~/Library/Application Support/colmi-ring is kept (it's data)
+echo "auto-sync removed"

@@ -1,0 +1,727 @@
+{
+ "about": "Synthetic RingProtocol golden values from docs/PROTOCOL.md. Regenerate with tools/make_protocol_golden.py.",
+ "seed": 7,
+ "commands": [
+  {
+   "command": "battery",
+   "characteristic": "uartWrite",
+   "hex": "03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 03"
+  },
+  {
+   "command": "stress",
+   "characteristic": "uartWrite",
+   "hex": "37 00 00 00 00 00 00 00 00 00 00 00 00 00 00 37"
+  },
+  {
+   "command": "activity",
+   "days_ago": -1,
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "activity",
+   "days_ago": 0,
+   "characteristic": "uartWrite",
+   "hex": "43 00 0F 00 5F 01 00 00 00 00 00 00 00 00 00 B2"
+  },
+  {
+   "command": "activity",
+   "days_ago": 1,
+   "characteristic": "uartWrite",
+   "hex": "43 01 0F 00 5F 01 00 00 00 00 00 00 00 00 00 B3"
+  },
+  {
+   "command": "activity",
+   "days_ago": 3,
+   "characteristic": "uartWrite",
+   "hex": "43 03 0F 00 5F 01 00 00 00 00 00 00 00 00 00 B5"
+  },
+  {
+   "command": "activity",
+   "days_ago": 6,
+   "characteristic": "uartWrite",
+   "hex": "43 06 0F 00 5F 01 00 00 00 00 00 00 00 00 00 B8"
+  },
+  {
+   "command": "activity",
+   "days_ago": 7,
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "hrv",
+   "days_ago": -1,
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "hrv",
+   "days_ago": 0,
+   "characteristic": "uartWrite",
+   "hex": "39 00 00 00 00 00 00 00 00 00 00 00 00 00 00 39"
+  },
+  {
+   "command": "hrv",
+   "days_ago": 2,
+   "characteristic": "uartWrite",
+   "hex": "39 02 00 00 00 00 00 00 00 00 00 00 00 00 00 3B"
+  },
+  {
+   "command": "hrv",
+   "days_ago": 6,
+   "characteristic": "uartWrite",
+   "hex": "39 06 00 00 00 00 00 00 00 00 00 00 00 00 00 3F"
+  },
+  {
+   "command": "hrv",
+   "days_ago": 7,
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "hrv",
+   "days_ago": 300,
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "hrLog",
+   "day": "1969-12-31",
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "hrLog",
+   "day": "1970-01-01",
+   "characteristic": "uartWrite",
+   "hex": "15 00 00 00 00 00 00 00 00 00 00 00 00 00 00 15"
+  },
+  {
+   "command": "hrLog",
+   "day": "2024-02-29",
+   "characteristic": "uartWrite",
+   "hex": "15 00 C9 DF 65 00 00 00 00 00 00 00 00 00 00 22"
+  },
+  {
+   "command": "hrLog",
+   "day": "2026-11-09",
+   "characteristic": "uartWrite",
+   "hex": "15 00 0D F1 6A 00 00 00 00 00 00 00 00 00 00 7D"
+  },
+  {
+   "command": "hrLog",
+   "day": "2026-11-15",
+   "characteristic": "uartWrite",
+   "hex": "15 00 F6 F8 6A 00 00 00 00 00 00 00 00 00 00 6D"
+  },
+  {
+   "command": "hrLog",
+   "day": "2106-02-07",
+   "characteristic": "uartWrite",
+   "hex": "15 00 A5 FF FF 00 00 00 00 00 00 00 00 00 00 B8"
+  },
+  {
+   "command": "hrLog",
+   "day": "2106-02-08",
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "settingsRead",
+   "kind": "heartRate",
+   "characteristic": "uartWrite",
+   "hex": "16 01 00 00 00 00 00 00 00 00 00 00 00 00 00 17"
+  },
+  {
+   "command": "settingsRead",
+   "kind": "spo2",
+   "characteristic": "uartWrite",
+   "hex": "2C 01 00 00 00 00 00 00 00 00 00 00 00 00 00 2D"
+  },
+  {
+   "command": "settingsRead",
+   "kind": "stress",
+   "characteristic": "uartWrite",
+   "hex": "36 01 00 00 00 00 00 00 00 00 00 00 00 00 00 37"
+  },
+  {
+   "command": "settingsRead",
+   "kind": "hrv",
+   "characteristic": "uartWrite",
+   "hex": "38 01 00 00 00 00 00 00 00 00 00 00 00 00 00 39"
+  },
+  {
+   "command": "settingsRead",
+   "kind": "temperature",
+   "characteristic": "uartWrite",
+   "hex": "3A 03 01 00 00 00 00 00 00 00 00 00 00 00 00 3E"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "heartRate",
+   "enabled": true,
+   "interval": 5,
+   "characteristic": "uartWrite",
+   "hex": "16 02 01 05 00 00 00 00 00 00 00 00 00 00 00 1E"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "heartRate",
+   "enabled": true,
+   "interval": 10,
+   "characteristic": "uartWrite",
+   "hex": "16 02 01 0A 00 00 00 00 00 00 00 00 00 00 00 23"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "heartRate",
+   "enabled": false,
+   "interval": 30,
+   "characteristic": "uartWrite",
+   "hex": "16 02 02 1E 00 00 00 00 00 00 00 00 00 00 00 38"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "heartRate",
+   "enabled": true,
+   "interval": 60,
+   "characteristic": "uartWrite",
+   "hex": "16 02 01 3C 00 00 00 00 00 00 00 00 00 00 00 55"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "heartRate",
+   "enabled": true,
+   "interval": 0,
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "heartRate",
+   "enabled": true,
+   "interval": 7,
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "heartRate",
+   "enabled": true,
+   "interval": 65,
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "spo2",
+   "enabled": true,
+   "characteristic": "uartWrite",
+   "hex": "2C 02 01 00 00 00 00 00 00 00 00 00 00 00 00 2F"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "spo2",
+   "enabled": false,
+   "characteristic": "uartWrite",
+   "hex": "2C 02 00 00 00 00 00 00 00 00 00 00 00 00 00 2E"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "stress",
+   "enabled": true,
+   "characteristic": "uartWrite",
+   "hex": "36 02 01 00 00 00 00 00 00 00 00 00 00 00 00 39"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "stress",
+   "enabled": false,
+   "characteristic": "uartWrite",
+   "hex": "36 02 00 00 00 00 00 00 00 00 00 00 00 00 00 38"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "hrv",
+   "enabled": true,
+   "characteristic": "uartWrite",
+   "hex": "38 02 01 00 00 00 00 00 00 00 00 00 00 00 00 3B"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "hrv",
+   "enabled": false,
+   "characteristic": "uartWrite",
+   "hex": "38 02 00 00 00 00 00 00 00 00 00 00 00 00 00 3A"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "temperature",
+   "enabled": true,
+   "characteristic": "uartWrite",
+   "hex": "3A 03 02 01 00 00 00 00 00 00 00 00 00 00 00 40"
+  },
+  {
+   "command": "settingsWrite",
+   "kind": "temperature",
+   "enabled": false,
+   "characteristic": "uartWrite",
+   "hex": "3A 03 02 00 00 00 00 00 00 00 00 00 00 00 00 3F"
+  },
+  {
+   "command": "setTime",
+   "time": "2026-11-15T22:00:05",
+   "language": "english",
+   "characteristic": "uartWrite",
+   "hex": "01 26 11 15 22 00 05 01 00 00 00 00 00 00 00 75"
+  },
+  {
+   "command": "setTime",
+   "time": "2000-01-01T00:00:00",
+   "language": "chinese",
+   "characteristic": "uartWrite",
+   "hex": "01 00 01 01 00 00 00 00 00 00 00 00 00 00 00 03"
+  },
+  {
+   "command": "setTime",
+   "time": "2099-12-31T23:59:59",
+   "language": "english",
+   "characteristic": "uartWrite",
+   "hex": "01 99 12 31 23 59 59 01 00 00 00 00 00 00 00 B3"
+  },
+  {
+   "command": "setTime",
+   "time": "2024-02-29T12:34:56",
+   "language": "english",
+   "characteristic": "uartWrite",
+   "hex": "01 24 02 29 12 34 56 01 00 00 00 00 00 00 00 ED"
+  },
+  {
+   "command": "setTime",
+   "time": "1999-12-31T23:59:59",
+   "language": "english",
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "setTime",
+   "time": "2100-01-01T00:00:00",
+   "language": "english",
+   "characteristic": "uartWrite",
+   "hex": null
+  },
+  {
+   "command": "v2",
+   "type": "temperature",
+   "characteristic": "v2Write",
+   "hex": "BC 25 01 00 3E 81 02"
+  },
+  {
+   "command": "v2",
+   "type": "sleep",
+   "characteristic": "v2Write",
+   "hex": "BC 27 01 00 FF 00 FF"
+  },
+  {
+   "command": "v2",
+   "type": "spo2",
+   "characteristic": "v2Write",
+   "hex": "BC 2A 01 00 FF 00 FF"
+  },
+  {
+   "command": "liveStart",
+   "kind": "heartRate",
+   "characteristic": "uartWrite",
+   "hex": "69 01 01 00 00 00 00 00 00 00 00 00 00 00 00 6B"
+  },
+  {
+   "command": "liveStart",
+   "kind": "spo2",
+   "characteristic": "uartWrite",
+   "hex": "69 03 25 00 00 00 00 00 00 00 00 00 00 00 00 91"
+  },
+  {
+   "command": "liveStop",
+   "kind": "heartRate",
+   "characteristic": "uartWrite",
+   "hex": "6A 01 00 00 00 00 00 00 00 00 00 00 00 00 00 6B"
+  },
+  {
+   "command": "liveStop",
+   "kind": "spo2",
+   "characteristic": "uartWrite",
+   "hex": "6A 03 00 00 00 00 00 00 00 00 00 00 00 00 00 6D"
+  }
+ ],
+ "checksums": [
+  "A5 4D CA 18 25 30 BB 1D 6D 13 2C DE D6 23 7B FF",
+  "2E D9 1E 3F 72 1F CB 19 71 17 44 94 D6 49 3C 94",
+  "9D 5C 34 60 BE 31 20 1E 69 FE DA A0 EE E8 B9 2A",
+  "99 7F 5C 7C 29 99 FD AF E5 93 25 3C D6 54 AF 10",
+  "4D FA D7 14 27 A0 AE B3 FE E9 23 2F 8A F2 21 30",
+  "1F 9E E4 91 C5 B1 0B EC B5 56 3B FC 1E 6F 93 01",
+  "42 7E CB C8 FE 29 55 E5 CD 8E 46 DC 8E D4 B7 4A",
+  "C2 76 4D 2A 5A 4D 76 77 06 F8 5D 86 90 02 4A 00",
+  "D6 BD A3 40 1B E9 C8 CB CC C9 35 F6 CD 1F 61 1A",
+  "22 6A E1 53 38 AE 1A 34 00 4D 33 BA 0D 24 6A C9",
+  "C0 4C 81 B1 BA F2 3E 3B F9 EE F5 F7 9F 2B 49 49",
+  "34 AF 87 F5 52 0B 69 B9 4B 0D 98 2E 85 BB 55 91",
+  "B6 72 A8 72 63 7A CD 74 66 FC B6 0E 0E 8F F1 14",
+  "84 63 B0 E4 B2 BA 29 70 34 74 F0 64 AC 68 F7 87",
+  "00 F5 B0 2B 3D C6 66 F4 5B DE AA 2C CA ED CD C0",
+  "2B 51 57 41 0E 4D EE 4A F2 B3 4F 43 0A 07 34 23",
+  "47 DE 63 6C 0E 80 6C 95 7B A6 84 D6 43 1F B5 15",
+  "EA D7 42 4D 09 E1 5D 02 4C 58 48 F2 3D 1F A6 79",
+  "F7 36 1D 7F 61 8D 15 32 E7 0E 20 E2 A6 66 8D 8E",
+  "E7 F4 7E 84 67 E5 46 D5 3E C8 E2 A1 25 7B DB 48",
+  "25 6C 9B 3E 4F BB 49 81 46 EF 70 30 CB F9 53 2A",
+  "72 52 DC CE AD D7 64 B6 A3 2F BB 09 AD EA E1 1A",
+  "09 C4 A9 97 20 39 75 35 2B 87 8B 14 5C 8A 42 89",
+  "D8 84 CF 4C FD A7 2D 8E 1D 5D D9 25 89 08 2D 0C"
+ ],
+ "crc16": [
+  {
+   "payload": "31 32 33 34 35 36 37 38 39",
+   "crc": 19255
+  },
+  {
+   "payload": "",
+   "crc": 65535
+  },
+  {
+   "payload": "85",
+   "crc": 58238
+  },
+  {
+   "payload": "2A",
+   "crc": 40766
+  },
+  {
+   "payload": "71 22",
+   "crc": 63909
+  },
+  {
+   "payload": "87 3E E8 05 AD",
+   "crc": 12255
+  },
+  {
+   "payload": "D5 89 42 16 7A 38 52 86 19 5C 67 9F 9C 69 94 E4",
+   "crc": 2089
+  },
+  {
+   "payload": "5B 8A B1 09 80 12 07 09 61 F3 7D E4 36 DD FD C9 9D 6E 75 AF 65 47 CF B1 1B 42 07 24 82 DC 53 1C 2B C3 90 7C 96 17 EB 5E 50 89 E4 01 86 BA A8 A5 7D",
+   "crc": 21462
+  },
+  {
+   "payload": "11 9E 6F B6 5D 00 AB C3 2A F3 8E 66 7F 02 2E 87 2D 49 CC 15 C9 0B 99 9B 77 2B 4F C7 A6 FD 4C 91 4A 16 DB 47 08 75 2B 0F 15 44 B8 35 C0 E7 19 09 7D FA",
+   "crc": 54587
+  },
+  {
+   "payload": "87 01 E9 23 2F 21 F2 81 26 87 78 69 76 EB FC C3 27 F5 93 17 65 27 4B A9 82 9B 44 06 F6 1F F8 89 32 6F FA 94 92 ED EE EE 3C 66 9F 2B F2 08 94 EA 27 E6 89 C6 6B 6B 26 2E 48 86 B8 43 8F 39 BA 76",
+   "crc": 49526
+  },
+  {
+   "payload": "FE F8 C9 0C 51 01 FB E6 CF 9A 48 D5 B0 C0 A1 3D A9 00 A6 AD CB 3D 64 06 94 81 BE 21 C9 C7 27 B8 DB 8C 18 8F 34 1A 92 4C 7F 88 DF A1 61 BF DB 0E CC 68 29 19 D2 E6 46 92 F8 19 41 57 F1 D4 AF 90 98 82 85 CF 7A 9A F7 C9 3D 55 52 26 6A FE 70 E7 AA E6 DA 47 62 7C 2E 59 AF 2E A3 7A BC 84 67 0A D3 C4 D3 6B C0 8A AD 1F FF 8E B8 40 6E 2F 8A 7F C4 CC E4 DD 9F 0B 41 10 D9 F2 FA 00 25 C8 EF E5 7F 37 72 4F 4D 37 EA 2B 14 00 40 77 13 9B 41 80 DF 39 32 24 99 62 C6 85 72 00 05 9A EB 8E A1 7C F3 78 7E 0E D2 9D 1C 0B 63 FF D7 29 83 74 D9 BD 74 FC 11 AD D7 B9 CA 65 03 95 22 69 FD 66 9F 63 76 EE 71 87 97 37 FD 5F 72 F8 D5 1C 4A C9 1B 6D 0C 48 D4 1A 1E 5E C9 E6 A0 39 28 54 A8 61 5E EF 10 9F C1 BF A9 E2 56 37 01 28 8F 29 B3 D7 3F 6A C2 B6 9E DD 2C 19 F2 64 BE E4 62 A5 BA F2 0F",
+   "crc": 41007
+  }
+ ],
+ "reassembly": [
+  {
+   "chunks": [
+    "69 3F D0 BC 25 07 00",
+    "53 AF 11 ED 20 1F 83 63",
+    "20 BC",
+    "2A 02 00 26 FF 8B AB BC",
+    "25 02 00 B8 B5",
+    "A2",
+    "8D BC 25 00 00 FF FF"
+   ],
+   "discarded": 3,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": "11 ED 20 1F 83 63 20"
+    },
+    {
+     "corrupt": false,
+     "type": 42,
+     "payload": "8B AB"
+    },
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": "A2 8D"
+    },
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": ""
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "BC 27 07 00 5E A1 5D 04 9B 4D",
+    "78 A7 A3 BC 25 32 00 52 49 65 C8 51 7E D0 21",
+    "11 F6 A6 52 DA 35 24 87 2B 6A 31 D7 FF E4 58 77 44 D5 EB 78 3E 96 96",
+    "8F 89 BE 82 85 65 E0 7E 5F 7D 78 4E 90 60 A7 21 CA 80 7D 76 33 BC 25 00 00 FF FF",
+    "BC 25 07 00 0C D4 77 E5 BF 14 96 77 3D"
+   ],
+   "discarded": 0,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 39,
+     "payload": "5D 04 9B 4D 78 A7 A3"
+    },
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": "65 C8 51 7E D0 21 11 F6 A6 52 DA 35 24 87 2B 6A 31 D7 FF E4 58 77 44 D5 EB 78 3E 96 96 8F 89 BE 82 85 65 E0 7E 5F 7D 78 4E 90 60 A7 21 CA 80 7D 76 33"
+    },
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": ""
+    },
+    {
+     "corrupt": true,
+     "type": 37,
+     "declared_crc": 54284,
+     "computed_crc": 5148
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "DE 2D 72 BC 25 00 00 FF FF",
+    "BC 2A 01 00 FE 8D 13 BC 27 00 00 FF FF"
+   ],
+   "discarded": 3,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": ""
+    },
+    {
+     "corrupt": false,
+     "type": 42,
+     "payload": "13"
+    },
+    {
+     "corrupt": false,
+     "type": 39,
+     "payload": ""
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "BC 25 2C 01 98 75 A6 D1 BE 5E 9F 27 68 10 FD",
+    "F7 20 D0 33 CA 4F 2E 53 CB 8A D1 91 9D D5 1A 9F B6 D4 D5 09 BA 64 C8 CF 68 03 DE 50 D8 3A 2E CF BA EB 53 42 07 1A 48 CB 2D BD 57 4A B2 91 52 57 22 37 C4 FB 65 9A 40 16 F7 A1",
+    "1B C6 2C 52 71 CF 64 F2 5D 6F",
+    "15 CC 50 C4 B7 3F 4C 7E 62 15 13 A5 3C C7 E9 9C D7 9D 7F D9 C7 BC E4 E0 5B 0B 01 FA EE 78 E4 EA 5B F2 CC 36 22 41 B7 DC BB 2E E2 14 14 42 2A A0 28 1B C1 45 0D 21 38 63 43 FB 93 54 71 21 B3 81 51 A5 8C E9 49 82 F5 6A 86 79 A3 BE 12 65 5D CE 52 8E A7 C0 56 87 3A 18 B8 E7 35 81 C9 BE",
+    "87 C0 BC 4A B8 A9 29 E2 75 5A 18 97 81 9E A0 00 11 71 4C 94 DD D5 BA 18 43 FA 74 17 0B 1B 01 B5 9B 36 B6 72 D3 9A 44 68 BB F3 51 44 07 7C 4C E6 31 20 4A 8A CD 87 05 1C B3 E3 FC 7F 54 00 16 1F 0C CF 5F 79 51 1D 35 06 64 48 D3 66 D4 59 9E 20 99 18 F4 03 C0 DF EE 29 E7 59 73 35 85 76 13 3F AB 86 1A 88 DF 87 97 6F 2B 07 56 85 78 67 51 A7 62 C7 A8 7A C2 F0 F1 03 0D DF 77 9D 6C C8 27 57 4A BC 25 00 00 FF FF"
+   ],
+   "discarded": 0,
+   "frames": [
+    {
+     "corrupt": true,
+     "type": 37,
+     "declared_crc": 30104,
+     "computed_crc": 2149
+    },
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": ""
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "BC 27 78 00 02 37 15 22 17 21 BA 66 21 C4 36 7E 69 68 39 11 11 2C 93 F4 33 43 32 68 96 A3 AC D8 85 0A B3 83 90 18 BC A4 F3 93 0F D3 0F DF 32 B1 F0 18 6E 2E 93 57 DF 00 67 93 1B 02 B2 FB 30 FB 5E FD B1 85 51 91 6D 76 FF 54 38 29 FB 35 A7 B6 30 CD CA 2C D8 0C BE 69 9B 86 DB 57 C2 77 EB 40 11 B2 A7 4F E6 A5 56 ED E0 83 76 40 AB EC 79 62 88 9A 4F 4F 7E A7 B2 52 78 A7 60 84 34 54"
+   ],
+   "discarded": 0,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 39,
+     "payload": "15 22 17 21 BA 66 21 C4 36 7E 69 68 39 11 11 2C 93 F4 33 43 32 68 96 A3 AC D8 85 0A B3 83 90 18 BC A4 F3 93 0F D3 0F DF 32 B1 F0 18 6E 2E 93 57 DF 00 67 93 1B 02 B2 FB 30 FB 5E FD B1 85 51 91 6D 76 FF 54 38 29 FB 35 A7 B6 30 CD CA 2C D8 0C BE 69 9B 86 DB 57 C2 77 EB 40 11 B2 A7 4F E6 A5 56 ED E0 83 76 40 AB EC 79 62 88 9A 4F 4F 7E A7 B2 52 78 A7 60 84 34 54"
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "BC",
+    "27 01 00 3F 2B 9A BC 31 02 00 6A A6 64 37 BC",
+    "25 02 00 AF B2 69 C6 BC 25 07 00 79",
+    "FE DF 71 97 ED 0B 48 83"
+   ],
+   "discarded": 0,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 39,
+     "payload": "9A"
+    },
+    {
+     "corrupt": false,
+     "type": 49,
+     "payload": "64 37"
+    },
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": "69 C6"
+    },
+    {
+     "corrupt": false,
+     "type": 37,
+     "payload": "DF 71 97 ED 0B 48 83"
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "92 96 C0 BC 27 78 00 62 90 75 5C 3F E8 DD A0 85 32 D6 7C CC 50 80 D8 F7 E9 0A D1 5D A7 05 C7",
+    "FA 36 13 80 6F 52 66 B2 33 E9 68 F3 08 BD AF D2 E9 6B 5E C8 3E B6 1C 81 8C C3 CC 1F 06 26 D6 D7 B4 87 37 72 9B CD 70 C8 EC 6C 54 42 23 62 F0 73 4A B4 D3 EF 96 40 F0 B5 75 88 C0 81 DA 5F F6 01 8F B7 7D 9A A4 F5 F8 DB 2B B9 4E 9B C5 1D 2B A6 47 B0 07 05 6B 24 96 80 33 49 77 5F E7 B1 4E 6A CE 55 BC 25 78 00 FF 81 99 65 FD 6D 28 E0 3B 3C 87 D6 77 47 F2 FC 1D F7 EF 49 FB 7E FF 54 03 52 A4 EF FE 97 EE BF DA D6 26 5C B8 0E 0A 17 A9 30 F7 F8 49 11 6D D4",
+    "40 AD 30 BB AE F2 6B 91 DE AF D8 80 1A 94 95 B5 FC CE AA 8B B0 68 FC 3C A9 62 A2 99 41 2C 14 CC CF 19 CC 99 37 03 17 61 F3 1E C0 4B 2A 6C 14 EA 59 33 5C 12 D7 33 06 BC 47 9E 84 9A 5E D7 11 A3 0A DC 1B FE 14 3C D7 CF E4 22 BC 31 32 00 64 2E 4F F3 D3 34 2A F1 6C 4D 07 DA 02 04 3E 2D 6F 3E 42 F1 09 8D 7C E6 5F 19 BB 4A 2B 96 FF EB 82 1A 10 05 1F 07 28 C7 9F 9F 54 F9 1E A1 BC E0 F0 55 4A 3B BC 27 78 00 44 86 D4 F4 C5 E7 8B AA 95 8F 1F AA 07 4D 9E DB 7E C0 C6 C0 77 E7 91 00 A4 86 89 D8 50 15 93 48 4B 8C FF B1 2B F8 C3 66 77 9E 1D CA EE 69 82 04 C5 EB 2C B5 20 77 CB 84 A4 F4 67 60 6C 62 2F 5C 94 B9 B7 CE 4C 7E 16 FC BF 36 BE ED 29 4F A1 0F B0 8F 0A 30 11 68 F8 6D 85 8F DA 31 E4 43 82 13 AD 66 5C C1 2A 0E 1A 11 BD EA F9 20 CB 3D 2E 83 A3 77 2D C9 5D E5 51 BD 78 71"
+   ],
+   "discarded": 3,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 39,
+     "payload": "75 5C 3F E8 DD A0 85 32 D6 7C CC 50 80 D8 F7 E9 0A D1 5D A7 05 C7 FA 36 13 80 6F 52 66 B2 33 E9 68 F3 08 BD AF D2 E9 6B 5E C8 3E B6 1C 81 8C C3 CC 1F 06 26 D6 D7 B4 87 37 72 9B CD 70 C8 EC 6C 54 42 23 62 F0 73 4A B4 D3 EF 96 40 F0 B5 75 88 C0 81 DA 5F F6 01 8F B7 7D 9A A4 F5 F8 DB 2B B9 4E 9B C5 1D 2B A6 47 B0 07 05 6B 24 96 80 33 49 77 5F E7 B1 4E 6A CE 55"
+    },
+    {
+     "corrupt": true,
+     "type": 37,
+     "declared_crc": 33279,
+     "computed_crc": 36158
+    },
+    {
+     "corrupt": false,
+     "type": 49,
+     "payload": "4F F3 D3 34 2A F1 6C 4D 07 DA 02 04 3E 2D 6F 3E 42 F1 09 8D 7C E6 5F 19 BB 4A 2B 96 FF EB 82 1A 10 05 1F 07 28 C7 9F 9F 54 F9 1E A1 BC E0 F0 55 4A 3B"
+    },
+    {
+     "corrupt": true,
+     "type": 39,
+     "declared_crc": 34372,
+     "computed_crc": 35461
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "E8 07 D7 BC 2A 2C 01 40 62 F7 1C 33 4A A2 02 65 98 E1 35 F1 A5 BE 83 C7 3F BF F6 C2 56 E1 7A 49 06 EF 63 12 50 70 27 BF 47 E4 31 C5 0B 26 E7 AD A5 77 F4 3B BB 49 A9 71",
+    "1D 5C E7 4A E0 4C 88 D6 D2 7E 4F 0D 8A 97 AB 55 85 FB 37 A2 E9 F7 3A 4E 1D 6C F4 92 3D 83 67 BA DD 85 7A 79 31 C7 94 D4 53 1D 96 49 08 E2 AE 47 E2 00 92 5F B8 DE 14 D1 6F 8D 5C 46 5C 75 59 64 28 2C FD 8C 59 69 46 62 9D 67 05 21 D0 1C B1 AB 90 FC 2E 07 D1 F4 44 88 7F 5F BB 12 53 BE 02 B6 E4 24 3D B6 7D A4 C3 1F 95 37 FD E4 0D 44 0A 7C 2D 72 5D 55 34 9F 80 0F 09 31 63 85 09 ED 7A E3 34 B3 30 5B 17 8B 3F EE FC 8F 38 3E 3E CF 46 74 74 4B EC CB 54 09 C7 D7 12 CA 1A B9 AD CD 7B AB DF A4 CD 1B A6 4B B4 7F D8 05 BA 37 5F 23 A6 DD 66 0A 73 47 D7 CB E8 17 14 11 88 8B 12 33 80 3E 06 DE 79 14 93 39 9C B1 55 3D 1E 89 2B EE 4B E1 3F 43 96",
+    "D0 93 8C 7C 2C 93 E8 71 C5 67 BB EB 9B F4 F0 9E 0F 7C AA 71 60 C4 CA 06 B4 53 7A A5 A6 FB 8A 91 6E 97 1D 0B 51 22 B2 E1 1F C6"
+   ],
+   "discarded": 3,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 42,
+     "payload": "F7 1C 33 4A A2 02 65 98 E1 35 F1 A5 BE 83 C7 3F BF F6 C2 56 E1 7A 49 06 EF 63 12 50 70 27 BF 47 E4 31 C5 0B 26 E7 AD A5 77 F4 3B BB 49 A9 71 1D 5C E7 4A E0 4C 88 D6 D2 7E 4F 0D 8A 97 AB 55 85 FB 37 A2 E9 F7 3A 4E 1D 6C F4 92 3D 83 67 BA DD 85 7A 79 31 C7 94 D4 53 1D 96 49 08 E2 AE 47 E2 00 92 5F B8 DE 14 D1 6F 8D 5C 46 5C 75 59 64 28 2C FD 8C 59 69 46 62 9D 67 05 21 D0 1C B1 AB 90 FC 2E 07 D1 F4 44 88 7F 5F BB 12 53 BE 02 B6 E4 24 3D B6 7D A4 C3 1F 95 37 FD E4 0D 44 0A 7C 2D 72 5D 55 34 9F 80 0F 09 31 63 85 09 ED 7A E3 34 B3 30 5B 17 8B 3F EE FC 8F 38 3E 3E CF 46 74 74 4B EC CB 54 09 C7 D7 12 CA 1A B9 AD CD 7B AB DF A4 CD 1B A6 4B B4 7F D8 05 BA 37 5F 23 A6 DD 66 0A 73 47 D7 CB E8 17 14 11 88 8B 12 33 80 3E 06 DE 79 14 93 39 9C B1 55 3D 1E 89 2B EE 4B E1 3F 43 96 D0 93 8C 7C 2C 93 E8 71 C5 67 BB EB 9B F4 F0 9E 0F 7C AA 71 60 C4 CA 06 B4 53 7A A5 A6 FB 8A 91 6E 97 1D 0B 51 22 B2 E1 1F C6"
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "BC 31 02 00 36 82 B4 47 BC 2A 2C 01 4F 22 30 F3 89 41 D3 34 02 D2 3C FE CB 4C D5 8F 38 C2 E7 EA 93 B4 95 B4 C8 C4 A4 03 FF C2 E3 99 5E 9B 4A DF C1 76 2D A9 A5 7C A6 68 DA 05 0D 18 83 FE 99 9F DF DC C7 ED B7 14 B3 E7 05 22 75 32 D1 BF CD 4E 60 D7 F9 CD E1 AF 2F 57 B9 A2 BB 26 9F 59 38 96 AF D7 50 94 6A 60 D3 5D 1E 36 B4 15 D2 05 01 9D 02 9B CB 32 07 0F 64 59 FE 88 49 65 D2 3E 4A 50 36 0E 33 26 57 FB EF DC 1F 06 A5 49 79 B5 8D 56 10 88 32 20 B2 62 E6 C5 0A 1B 70 CA 16 E1 1B 7A 7F 72 16 51 58 A1 03 E9 9B D6 81 FD 22 7C C7 71 D3 9E CC F8 0B 7C 2C 58 57 B7 C2 5F 03 94 CA B9 3A AB C5 AB CE 21 3F D8 B3 7D C6 61 EF 91 B0 79 DF 11 8E 0C AE 4F 7B 42 2F 64 8A 41 E2 EF 7A 51 BC B4 6E CF C0 6A 98 F3 68 74 E7 43 85 E1 BC 7E CE 6C 40 3E 2E 8A C5 0E 4A 9F 07 C7 2C 5A 76 A4 60 37 22 B9 98 62 21 9F 2D 73 93 40 CC 90 B6 CE ED 43 8D 5A 0F BB B3 D3 0C EC 7F CD B4 32 5D 95 3A 8A 70 14 CF 14 52 DC 65 9B 4F C2 14 9F 5B 74 FE 82 DE B2 00 39 92 15 18 7D"
+   ],
+   "discarded": 0,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 49,
+     "payload": "B4 47"
+    },
+    {
+     "corrupt": false,
+     "type": 42,
+     "payload": "30 F3 89 41 D3 34 02 D2 3C FE CB 4C D5 8F 38 C2 E7 EA 93 B4 95 B4 C8 C4 A4 03 FF C2 E3 99 5E 9B 4A DF C1 76 2D A9 A5 7C A6 68 DA 05 0D 18 83 FE 99 9F DF DC C7 ED B7 14 B3 E7 05 22 75 32 D1 BF CD 4E 60 D7 F9 CD E1 AF 2F 57 B9 A2 BB 26 9F 59 38 96 AF D7 50 94 6A 60 D3 5D 1E 36 B4 15 D2 05 01 9D 02 9B CB 32 07 0F 64 59 FE 88 49 65 D2 3E 4A 50 36 0E 33 26 57 FB EF DC 1F 06 A5 49 79 B5 8D 56 10 88 32 20 B2 62 E6 C5 0A 1B 70 CA 16 E1 1B 7A 7F 72 16 51 58 A1 03 E9 9B D6 81 FD 22 7C C7 71 D3 9E CC F8 0B 7C 2C 58 57 B7 C2 5F 03 94 CA B9 3A AB C5 AB CE 21 3F D8 B3 7D C6 61 EF 91 B0 79 DF 11 8E 0C AE 4F 7B 42 2F 64 8A 41 E2 EF 7A 51 BC B4 6E CF C0 6A 98 F3 68 74 E7 43 85 E1 BC 7E CE 6C 40 3E 2E 8A C5 0E 4A 9F 07 C7 2C 5A 76 A4 60 37 22 B9 98 62 21 9F 2D 73 93 40 CC 90 B6 CE ED 43 8D 5A 0F BB B3 D3 0C EC 7F CD B4 32 5D 95 3A 8A 70 14 CF 14 52 DC 65 9B 4F C2 14 9F 5B 74 FE 82 DE B2 00 39 92 15 18 7D"
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "BC 2A 78 00 76 72 2D D5 C9 71 8F 2E B2 D9 E2 AE E7 1B 69 DB 41 FA 60 16 85 59 53 78 85 7F 1E 56 B7 B1 D2 2F 67 9F 46 45 F9 F7 79 7B 03 E3 44 B3 99 44 48 7B AA 3C D9 56 4F EC CF 69 3A 94 06 B8 F9 69 16 1E 8F 9B 64 38 9E E5 39 52 A6 E3 EF B9 94 56 24 17 05 EF F8 2A A9 87 37 FA DE FA 61 A4 04 B7 2E 92 80 7D 28 46 0E 0C CA 4A 97 BC 5F 56 34 9E A7 C2 5E B6 A3 75 BC 45 BD 81 7A 1D BC",
+    "31 00 00 FF FF"
+   ],
+   "discarded": 0,
+   "frames": [
+    {
+     "corrupt": true,
+     "type": 42,
+     "declared_crc": 29302,
+     "computed_crc": 32439
+    },
+    {
+     "corrupt": false,
+     "type": 49,
+     "payload": ""
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "BC 27 02 00 1E 16 29 48 BC 27 01 00 3F 09 E2 BC 31 00 00 FF FF BC 25 2C 01 91 6E E0 F5 61 6F BE 01 10 D9 49 91 24 1C D7 AD 20 E0 04 5A 54 C1 97 02 E2 B2 64 F0 2B A5 EB DB 4F CD 29 1E A9 98 D7 BC F6 46 99 AF 0E 60 71 E5 2B 4B BE D5 B8 7B E1 CA 85 3A 74 5C 67 39 71 81 30 60 80 FA 74 EA 73 39 29 D0 25 E1 44 3A 34 EB C8 57 62 F3 2F 46 BF 1D CF 79 18 BE 15 07 6D EB 99 3D 45 DA 2C 67 3A B5 56 BB AE 05 82 3E 7A BE B6 FA 16 B4 33 B6 A7 39 11 7C 82 B5 62 E4 0A E1 3A 0A F9 38 25 84 5E 4C 94 C2 49 80 89 E3 07 0C AF 4D F9 F7 10 12 26 5D C8 F3 51 E5 C9 75 26 B8 A8 6E 9F 43 16 6C 56 B8 EF A9 EF C6 B5 A0 03 AB F7 AA 74 0A 7F EB 17 4A 49 8B C4 8B 20 86 B6 47 11 30 66 DA 32 B9 90 79 48 24 9B AE B9 7D B3 CF AB 1E AC A5 F6 BC 7C 78 B2 4D 45 69 03 E8 CF E4 CA 9A 56 21 49 9A 9D 81 AE 25 61 28 5B 9B B4 EF B6 DB 22 F8 A3 59 8D",
+    "83 0B 54 89 79 0A 6F 18 CC E5 66 90 32 64 7B 1D 42 18 28 25 AE 45 02 60 8A 07 A5 0E 6C A4 A7 0D F8 CF AC 59 1D D4 17 2C AB FD CC 83 ED 06 0D A2 A0 1C D4 A8 50 2F 09"
+   ],
+   "discarded": 0,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 39,
+     "payload": "29 48"
+    },
+    {
+     "corrupt": false,
+     "type": 39,
+     "payload": "E2"
+    },
+    {
+     "corrupt": false,
+     "type": 49,
+     "payload": ""
+    },
+    {
+     "corrupt": true,
+     "type": 37,
+     "declared_crc": 28305,
+     "computed_crc": 4972
+    }
+   ]
+  },
+  {
+   "chunks": [
+    "BC 2A 07 00 E4 14 B0 4E A9 75 84 F4 10 BC 2A 78 00 DC 3D E8 8E B9 8C 43 81 04 F3 33 B9 4D 74 CD 2E 0E 44 3E 1E 68 5D 84 BB 4C 5A 52 0E B3 7C E2 FF 6D B0 C7 EB 6C A5 0D 37 07",
+    "21 CD B3 1E 74 C0 D1 C0 72 0F 80 0A 86 DE 7B 76 B5 68 A6 D9 8E 98 FF 6E 50 F4 88 45 99 90 2D A9 02 F8 7F 52 A3 E7 6C 1A 6B B8 17 E0 5D DE 47 98 0C 39 4D 04 44 9A 4D B4 31 56 ED CB 2E D4 AD CB AB 10 78 67 07 13 45 76 DC 35 0A 18 A2 21 38 3D F9 BC 31 00 00 FF FF"
+   ],
+   "discarded": 0,
+   "frames": [
+    {
+     "corrupt": false,
+     "type": 42,
+     "payload": "B0 4E A9 75 84 F4 10"
+    },
+    {
+     "corrupt": false,
+     "type": 42,
+     "payload": "E8 8E B9 8C 43 81 04 F3 33 B9 4D 74 CD 2E 0E 44 3E 1E 68 5D 84 BB 4C 5A 52 0E B3 7C E2 FF 6D B0 C7 EB 6C A5 0D 37 07 21 CD B3 1E 74 C0 D1 C0 72 0F 80 0A 86 DE 7B 76 B5 68 A6 D9 8E 98 FF 6E 50 F4 88 45 99 90 2D A9 02 F8 7F 52 A3 E7 6C 1A 6B B8 17 E0 5D DE 47 98 0C 39 4D 04 44 9A 4D B4 31 56 ED CB 2E D4 AD CB AB 10 78 67 07 13 45 76 DC 35 0A 18 A2 21 38 3D F9"
+    },
+    {
+     "corrupt": false,
+     "type": 49,
+     "payload": ""
+    }
+   ]
+  }
+ ]
+}

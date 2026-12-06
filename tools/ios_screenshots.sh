@@ -1,0 +1,169 @@
+#!/bin/bash
+# Screenshots of Roshi Ring in the iOS Simulator, with sample data only (never a real ring).
+# Runs on a Mac in the screenshots job of .github/workflows/ci.yml:
+#     tools/ios_screenshots.sh OUTPUT_FOLDER
+# With NIGHT_ENDS set (for example NIGHT_ENDS="06:10 06:30 06:50 07:10") it takes only the Last night
+# screen, in the light look, once per time: night-end-0610.png and so on, each from its own sample files
+# whose night ends at that time (tools/make_screenshot_data.py --night-end). No other shot is taken.
+set -euo pipefail
+OUT="${1:-screenshots}"
+mkdir -p "$OUT"
+BUNDLE=local.example.ringdiary   # the Simulator bundle id in ios/RingDiary/Config/Shared.xcconfig
+WORK_TMP=""
+if [ -n "${RUNNER_TEMP:-}" ]; then
+  WORK="$RUNNER_TEMP/ring-diary-shots"
+else
+  WORK_TMP="$(mktemp -d)"
+  WORK="$WORK_TMP/ring-diary-shots"
+  # "|| true": a folder that cannot be removed must not change how the script ends.
+  trap '[ -z "$WORK_TMP" ] || rm -rf "$WORK_TMP" || true' EXIT
+fi
+mkdir -p "$WORK"
+
+# The newest iOS runtime's largest iPhone, as far as its name tells. simctl names a device and gives no
+# screen size, so the size is read from the name: a Max before a Plus, an Air, a Pro and a plain iPhone,
+# and a mini or an SE last. Of two with the same word the newer generation is taken, so the pick never
+# depends on the order of the list. (The word counts before the generation, so an older Pro is taken
+# before a newer plain iPhone.)
+UDID=$(xcrun simctl list devices available -j | python3 -c '
+import json, re, sys
+SIZES = ["Pro", "Air", "Plus", "Max"]   # from smaller to larger; a name with none of them is a plain iPhone
+rows = []
+for rt, devs in json.load(sys.stdin)["devices"].items():
+    m = re.search(r"iOS-(\d+)-(\d+)", rt)
+    if not m:
+        continue
+    for d in devs:
+        if d["name"].startswith("iPhone"):
+            words = re.findall(r"[A-Za-z]+|\d+", d["name"])
+            size = max([SIZES.index(w) + 1 for w in words if w in SIZES] + [0])
+            small = "mini" in words or "SE" in words
+            gen = re.search(r"iPhone\s+(\d+)", d["name"])
+            rank = (int(m[1]), int(m[2]), not small, size, int(gen[1]) if gen else 0, d["name"])
+            rows.append((rank, d["udid"], d["name"], rt))
+if not rows:
+    sys.exit("no available iPhone simulator found")
+rows.sort()
+print(rows[-1][1]); print(rows[-1][2], rows[-1][3], file=sys.stderr)')
+echo "simulator: $UDID"
+
+xcodebuild -project ios/RingDiary/RingDiary.xcodeproj -scheme RingDiary -configuration Debug \
+  -destination "id=$UDID" -derivedDataPath "$WORK/dd" CODE_SIGNING_ALLOWED=NO -quiet build
+APP="$WORK/dd/Build/Products/Debug-iphonesimulator/RingDiary.app"
+# The embedded widget first, then the app that holds it, so no nested code is left unsigned.
+codesign --force --sign - "$APP/PlugIns/RingWidget.appex"
+codesign --force --sign - "$APP"
+
+xcrun simctl boot "$UDID" || true
+xcrun simctl bootstatus "$UDID" -b
+# 08:15: the app's sample mode pretends it is 08:15 too (DashboardDates.fixedNow), so the "now" line and
+# "In progress" agree with the clock in the status bar.
+xcrun simctl status_bar "$UDID" override --time "8:15" --batteryState charged --batteryLevel 100 \
+  --cellularMode active --cellularBars 4 --wifiMode active --wifiBars 3
+xcrun simctl install "$UDID" "$APP"
+# A freshly booted Simulator shows a system notification banner for a few seconds: let it go first.
+sleep 30
+
+shot() {   # shot NAME [SCREEN]: launch, wait for it to settle, take a picture
+  if [ -n "${DEMO:-}" ]; then
+    SIMCTL_CHILD_RING_DIARY_DEMO_FILE="$DEMO" SIMCTL_CHILD_RING_DIARY_DEMO_SCREEN="${2:-}" \
+      SIMCTL_CHILD_RING_DIARY_DEMO_DB="${DEMO_DB:-}" \
+      xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE" >/dev/null
+  else
+    xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE" >/dev/null
+  fi
+  sleep 6
+  xcrun simctl io "$UDID" screenshot "$OUT/$1.png"
+}
+
+finish() {   # stop the app, then smaller copies, easy to send on
+  xcrun simctl terminate "$UDID" "$BUNDLE" || true
+  mkdir -p "$OUT/small"
+  for f in "$OUT"/*.png; do
+    [ -e "$f" ] || continue
+    sips -Z 1200 "$f" --out "$OUT/small/$(basename "$f")" >/dev/null
+  done
+  ls -l "$OUT" "$OUT/small"
+}
+
+if [ -n "${NIGHT_ENDS:-}" ]; then
+  # The night charts' time axis at several wake-up times: the Last night screen only, light look.
+  PY="${PYTHON:-$(command -v python || command -v python3)}"
+  xcrun simctl ui "$UDID" appearance light
+  DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents"
+  mkdir -p "$DATA"
+  for end in $NIGHT_ENDS; do
+    name="${end/:/}"   # 06:10 -> 0610; make_screenshot_data.py refuses anything that is not HH:MM
+    "$PY" tools/make_screenshot_data.py --day "$(date +%F)" --night-end "$end" \
+      --out "$DATA/sample-night-$name.json" --db "$DATA/sample-night-$name.db"
+    DEMO="$DATA/sample-night-$name.json" DEMO_DB="$DATA/sample-night-$name.db" shot "night-end-$name" night
+  done
+  finish
+  exit 0
+fi
+
+# First start, no folder picked yet: the setup screen.
+xcrun simctl ui "$UDID" appearance light
+DEMO="" shot 01-setup
+
+# Sample data for today, inside the app's own container: the Mac's summary (today's, and one from
+# 3 days ago for the "your Mac stopped syncing" note) and a synthetic phone database.
+DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents"
+mkdir -p "$DATA"
+TODAY="$(date +%F)"
+# `python` on the CI runner, `python3` on a Mac without a plain `python`.
+PY="${PYTHON:-$(command -v python || command -v python3)}"
+OLD="$("$PY" -c 'import datetime; print(datetime.date.today() - datetime.timedelta(days=3))')"
+"$PY" tools/make_screenshot_data.py --day "$TODAY" --out "$DATA/sample-today.json" --db "$DATA/sample-ring.db"
+"$PY" tools/make_screenshot_data.py --day "$OLD" --out "$DATA/sample-old.json"
+DEMO="$DATA/sample-today.json"
+DEMO_DB="$DATA/sample-ring.db"
+
+for look in light dark; do
+  xcrun simctl ui "$UDID" appearance "$look"
+  DEMO="$DATA/sample-today.json" DEMO_DB="$DATA/sample-ring.db"
+  # Today tab
+  shot "02-today-$look"                     # the day header, the three score rings, the vitals strip and the morning note
+  shot "03-score-cards-$look" scores        # the Readiness, Sleep and Activity cards with their contributors
+  shot "04-last-night-$look" night          # hypnogram, stage totals, overnight heart rate
+  shot "05-vitals-$look" vitals             # vitals against the 14-day baseline
+  shot "06-activity-$look" activity         # yesterday (a whole day): steps per hour, calories estimate
+  # Today so far at 10:15 (the app's sample "now" for this screen too): "As of 07:42", and 07:42 to 10:15
+  # shaded as not synced yet, wide enough to see.
+  xcrun simctl status_bar "$UDID" override --time "10:15"
+  shot "06b-activity-today-$look" activity-today
+  xcrun simctl status_bar "$UDID" override --time "8:15"
+  shot "07-through-the-day-$look" day       # yesterday: stress, HRV, skin temperature
+  # Explainer cards, opened by the app itself 0.8 s after the hero appears; the sheet's ~0.4 s
+  # animation is long done within shot's 6 s.
+  shot "13-card-readiness-$look" card-readiness   # the Readiness card, as a tap on its ring opens it
+  shot "13b-card-hrv-$look" card-hrv              # the HRV card, as a tap on the vitals strip opens it
+  shot "10-today-bottom-$look" end
+  # Trends tab
+  shot "08-trends-$look" trends             # the Last week card (closed) and the top of the 7-day scores
+  shot "08a-trends-week-$look" trends-week  # the Last week card with "More about last week" open
+  shot "08a2-trends-week-more-$look" trends-week-more  # the same card scrolled to "More about last week", open
+  shot "08b-trends-stress-steps-$look" trends-day   # the lower card: stress and steps
+  shot "08c-trends-recovery-$look" trends-recovery  # Recovery's lower half: skin temperature, blood oxygen
+  # Ring tab
+  shot "09-battery-$look" battery           # the ring's status, battery level, drain and time left
+  shot "09b-battery-nights-$look" battery-nights   # the battery history: level, the Nights list, drain details
+  shot "11-settings-$look" settings         # the Ring section, filled with made-up values
+  shot "11b-ring-mac-$look" ring-mac        # the Your Mac and About sections of the Ring tab
+  shot "11c-ring-backups-$look" ring-backups  # Your backups (sample mode: a fixed folder name and last backup)
+  DEMO="$DATA/sample-old.json"
+  shot "12-your-mac-$look" mac              # the Mac's summary as a fallback, 3 days old
+  # The widget: every state, drawn in the app from made-up samples (WidgetSamples in RingDiaryCore), small
+  # (3 pages), medium (4 pages) and the three Lock Screen sizes side by side (4 pages), at the default text
+  # size and at Accessibility Extra Large.
+  DEMO="$DATA/sample-today.json"
+  for size in large accessibility-extra-large; do
+    xcrun simctl ui "$UDID" content_size "$size"
+    for page in widget widget-2 widget-3 widget-medium widget-medium-2 widget-medium-3 widget-medium-4 \
+        widget-lock widget-lock-2 widget-lock-3 widget-lock-4; do
+      shot "14-$page-$size-$look" "$page"
+    done
+  done
+  xcrun simctl ui "$UDID" content_size large
+done
+finish

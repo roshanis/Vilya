@@ -1,0 +1,16 @@
+// Ring Diary build settings. The Apple team and the bundle identifier are personal, so they live
+// in Local.xcconfig, which git ignores. Make it once with:
+//     .venv/bin/python tools/make_ios_local_config.py
+// Never choose a team or type a bundle id in Xcode's Signing & Capabilities tab: Xcode would
+// write them into the project file, which is shared (docs/IPHONE.md).
+//
+// Without Local.xcconfig the app still builds for the Simulator (and in CI), unsigned. A build
+// for a phone then has no bundle id and stops, instead of quietly installing a second, empty app.
+RING_BUNDLE_ID[sdk=iphonesimulator*] = local.example.ringdiary
+RING_BUNDLE_ID[sdk=iphoneos*] =
+// The widget's target sets RING_BUNDLE_SUFFIX = .widget; the app's stays empty, so its id never changes.
+RING_BUNDLE_SUFFIX =
+PRODUCT_BUNDLE_IDENTIFIER = $(RING_BUNDLE_ID)$(RING_BUNDLE_SUFFIX)
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

@@ -1,0 +1,425 @@
+// RingKit: the thin facade the app uses. One database, the real decoders, and the day's scores.
+// Source of truth: ingest.py (record and re-parse), store.py (what is read back), scores.py,
+// note_facts.py, build_dashboard.day_baseline and battery_stats.py (what is computed from it).
+//
+// RingHistory wires the modules together the way the Mac does:
+//   reply packets -> RingIngest (RingDecode's decoders) -> RingStore -> RingScores.
+// Its only rules of its own: every write runs under `withNoDeletes` (as the Mac's sync runs under
+// store.no_deletes), and a V2 frame whose CRC fails (docs/PROTOCOL.md §3) is stored raw but not decoded.
+// The day's numbers are computed from the database with RingScores' ports of store.day_metrics
+// and store.sleep_for_day, so the phone shows what the Mac's dashboard would show for the same rows.
+import RingDecode
+import RingIngest
+import RingProtocol
+import RingScores
+import RingStore
+import RingTime
+
+/// Everything the app shows for one wake day.
+public struct DayReport: Equatable, Sendable {
+    /// Sleep, activity and readiness, with their contributors and the hypnogram (`scores.daily`).
+    public var scores: DailyScores
+    /// The three one-line summaries (`scores.insights`).
+    public var insights: Insights
+    /// Mean, spread and day count of each vital over the 14 days before (`day_baseline`).
+    public var baseline: DayBaseline
+    /// The plain morning note's facts and values (`note_facts.compute`).
+    public var note: NoteBundle
+    /// The plain morning note (`note_facts.plain_text`).
+    public var noteText: String
+    /// The fixed sentence shown under the note (`note_facts.fixed_sentence`).
+    public var noteFixedSentence: String
+
+    public init(scores: DailyScores, insights: Insights, baseline: DayBaseline, note: NoteBundle,
+                noteText: String, noteFixedSentence: String) {
+        self.scores = scores
+        self.insights = insights
+        self.baseline = baseline
+        self.note = note
+        self.noteText = noteText
+        self.noteFixedSentence = noteFixedSentence
+    }
+}
+
+/// The phone's ring history: stores and decodes replies, and computes a day's scores from what is
+/// stored. Use it from one thread or actor at a time (like `RingDatabase`, it is not `Sendable`): the
+/// app keeps one per actor or serial queue, and the Bluetooth queue hands replies to that owner.
+public final class RingHistory {
+    public let database: RingDatabase
+    public let ingestor: RingIngestor
+
+    /// Wraps an open database. `decoder` defaults to the real decoders (RingDecode).
+    public init(database: RingDatabase, decoder: RingReplyDecoding = RingDecodeAdapter()) {
+        self.database = database
+        self.ingestor = RingIngestor(store: database, decoder: decoder)
+    }
+
+    /// Opens (and migrates) the database file at `path`.
+    public convenience init(path: String) throws {
+        self.init(database: try RingDatabase(path: path))
+    }
+
+    /// A read-only history over the database file at `path` while the `RingHistory` that opened it writes
+    /// (`RingDatabase.openConcurrentReader`): the file must be in WAL mode.
+    public static func openConcurrentReader(path: String) throws -> RingHistory {
+        RingHistory(database: try RingDatabase.openConcurrentReader(path: path))
+    }
+
+    /// A private in-memory history (tests and previews).
+    public static func inMemory() throws -> RingHistory {
+        RingHistory(database: try RingDatabase.inMemory())
+    }
+
+    // MARK: - Writing
+
+    /// The live path for one reply batch: stores the packets verbatim, then decodes and upserts them,
+    /// all inside `withNoDeletes`, so the sync can only add or update rows. A V2 frame whose CRC fails
+    /// is kept raw but not decoded (it counts under "skipped_frames"), so one corrupt notification can
+    /// never replace a stored night. `at` is when the reply arrived. Returns the batch number and the
+    /// rows written per kind. A sync engine uses `syncSession(at:_:)`, which also logs the run.
+    @discardableResult
+    public func record(_ label: RingLabel, packets: [[UInt8]], at: WallMinute) throws -> (batch: Int64, rows: [String: Int]) {
+        try record(label: label.text, packets: packets, at: at)
+    }
+
+    /// The same, for a label already in its stored text form ("steps:0", "hr:2026-06-14", "big:sleep").
+    @discardableResult
+    public func record(label: String, packets: [[UInt8]], at: WallMinute) throws -> (batch: Int64, rows: [String: Int]) {
+        try database.withNoDeletes {
+            try ingestor.record(label: label, packets: packets, at: at, keepFrame: Self.frameIsIntact)
+        }
+    }
+
+    /// Adds a battery reading (`store.add_battery`).
+    public func recordBattery(percent: Int, charging: Bool?, at: WallMinute, source: String) throws {
+        try database.addBattery(ts: at, percent: percent, charging: charging, source: source)
+    }
+
+    /// Imports a backup of the Mac's ring.db (`ring-YYYY-MM-DD.db`; `MacBackupName.newest(in:)` picks the
+    /// newest from a folder listing) into this history: `RingDatabase.importHistory(fromBackupAt:now:)`.
+    /// Pass a private copy of the file; it is opened read-only and never changed. Only rows the phone
+    /// does not have are added, under `withNoDeletes`, and a file imported before is not read again.
+    @discardableResult
+    public func importMacBackup(atPath path: String, now: WallMinute) throws -> HistoryImportReport {
+        try database.withNoDeletes {
+            try database.importHistory(fromBackupAt: path, now: now)
+        }
+    }
+
+    /// Imports a backup this phone (or an earlier install) saved in its backups folder
+    /// (`ring-phone-YYYY-MM-DD.db`) by the same path as `importMacBackup`: only rows the phone does not
+    /// have are added, under `withNoDeletes`; the ledger records it as `HistoryImport.phoneBackupKind`.
+    @discardableResult
+    public func importPhoneBackup(atPath path: String, now: WallMinute) throws -> HistoryImportReport {
+        try database.withNoDeletes {
+            try database.importHistory(fromBackupAt: path, now: now, kind: HistoryImport.phoneBackupKind)
+        }
+    }
+
+    /// A checked copy of the whole history in the new file `path`, made through SQLite's own backup
+    /// (`RingDatabase.writeBackup`). It only reads: no row changes.
+    public func writeBackup(toPath path: String) throws -> PhoneBackupCopy {
+        try database.writeBackup(toPath: path)
+    }
+
+    /// Rebuilds all derived rows from the stored replies (`ingest.reparse`). Like the live path, V2
+    /// frames whose CRC fails are not decoded, so a re-parse gives the same rows as the live sync did.
+    public func reparse() throws -> ReparseResult { try ingestor.reparse(keepFrame: Self.frameIsIntact) }
+
+    /// Whether a reassembled V2 frame has a matching length and CRC-16/MODBUS (docs/PROTOCOL.md §3).
+    static func frameIsIntact(_ frame: [UInt8]) -> Bool {
+        (try? BigDataFrame(validating: frame)) != nil
+    }
+
+    // MARK: - Reading
+
+    /// The night that ended on `day` (`store.sleep_for_day`), as RingScores reads it.
+    public func sleepRecord(for day: RingDay) throws -> SleepRecord? {
+        guard let session = try database.sleepForDay(day) else { return nil }
+        return Self.night(session)
+    }
+
+    /// `store.day_metrics(day)`, computed by RingScores from the stored rows.
+    public func metrics(for day: RingDay) throws -> RingScores.DayMetrics {
+        let reader = MetricsReader(database: database)
+        let m = reader.metrics(day)
+        if let error = reader.error { throw error }
+        return m
+    }
+
+    /// Scores, insights, baseline and the plain note for one wake day.
+    public func report(for day: RingDay) throws -> DayReport {
+        let reader = MetricsReader(database: database)
+        if let start = day.adding(days: -35) {
+            reader.preload(from: start, to: day)
+        }
+        let report = Self.buildReport(for: day, reader: reader)
+        if let error = reader.error { throw error }
+        return report
+    }
+
+    /// Scores, insights, baseline and the plain note for the last `count` calendar days through `today`
+    /// (oldest first), sharing one bulk-preloaded `MetricsReader` across all days instead of re-querying
+    /// the 35-day lookback window per day.
+    public func reports(through today: RingDay, count: Int) throws -> [DayReport] {
+        guard count > 0 else { return [] }
+        let reader = MetricsReader(database: database)
+        let oldest = today.adding(days: -(count - 1)) ?? today
+        if let start = oldest.adding(days: -35) {
+            reader.preload(from: start, to: today)
+        }
+        var out: [DayReport] = []
+        for back in stride(from: count - 1, through: 0, by: -1) {
+            guard let day = today.adding(days: -back) else { continue }
+            out.append(Self.buildReport(for: day, reader: reader))
+        }
+        if let error = reader.error { throw error }
+        return out
+    }
+
+    /// One day's report from `reader`'s metrics, preloaded or not (the tests compare both).
+    static func buildReport(for day: RingDay, reader: MetricsReader) -> DayReport {
+        let daily = Scores.daily(day: day, metricsFor: reader.metrics)
+        let note = RingScores.MorningNote.compute(today: day, metricsFor: reader.metrics)
+        let insights = Scores.insights(daily, sleepRecord: daily.metrics.sleep,
+                                       bodySignals: note.facts.bodySignals)
+        let baseline = DayBaseline.compute(day: day, metricsFor: reader.metrics)
+        return DayReport(scores: daily, insights: insights, baseline: baseline, note: note,
+                         noteText: RingScores.MorningNote.plainText(note),
+                         noteFixedSentence: RingScores.MorningNote.fixedSentence(note))
+    }
+
+    /// Battery readings in `store.battery_history` order (ts, then source), as RingScores reads them.
+    /// Rows whose time is not readable are left out.
+    public func batteryReadings(since: WallMinute? = nil) throws -> [RingScores.BatteryReading] {
+        try database.batteryHistory(since: since).compactMap { r in
+            r.second.map { RingScores.BatteryReading(second: $0, percent: r.percent, charging: r.charging) }
+        }
+    }
+
+    /// Battery used per hour over the last 48 hours and the time left (`battery_stats.projection`).
+    public func batteryProjection(now: WallMinute) throws -> BatteryProjection {
+        BatteryStats.projection(try batteryReadings(), now: now)
+    }
+
+    // MARK: - The dashboard (build_dashboard.build_data)
+
+    /// The dashboard's days up to `today`, oldest first: the `count` calendar days up to `today` that
+    /// have data, today always included (`build_data`'s "days", without the intraday series). One pass
+    /// over the database: every day's metrics are read once and shared by the scores and baselines.
+    public func dashboardDays(through today: RingDay, count: Int = DashboardDay.defaultDays) throws -> [DashboardDay] {
+        let reader = MetricsReader(database: database)
+        let oldest = today.adding(days: -(max(1, count) - 1)) ?? today
+        if let start = oldest.adding(days: -35) {
+            reader.preload(from: start, to: today)
+        }
+        let days = DashboardDay.days(through: today, count: count, metricsFor: reader.metrics)
+        if let error = reader.error { throw error }
+        return days
+    }
+
+    /// One day of the dashboard (`build_data`'s entry for that day).
+    public func dashboardDay(for day: RingDay) throws -> DashboardDay {
+        let reader = MetricsReader(database: database)
+        if let start = day.adding(days: -35) {
+            reader.preload(from: start, to: day)
+        }
+        let entry = DashboardDay.compute(day: day, metricsFor: reader.metrics)
+        if let error = reader.error { throw error }
+        return entry
+    }
+
+    /// Sleep debt and regularity for the night that ended on `day` (RingScores.SleepBalance): reads only
+    /// the sleep records of the 35 days up to `day` in one bulk query.
+    public func sleepBalance(for day: RingDay) throws -> RingScores.SleepBalance {
+        let start = day.adding(days: -35)
+        let preloaded = try start.map { try database.sleepSessions(from: $0, to: day) } ?? [:]
+        var failure: Error?
+        let balance = RingScores.SleepBalance.compute(day: day) { d in
+            if let start, d >= start, d <= day { return preloaded[d].map { RingHistory.night($0) } }
+            do {
+                return try database.sleepForDay(d).map { RingHistory.night($0) }
+            } catch {
+                failure = failure ?? error
+                return nil
+            }
+        }
+        if let failure { throw failure }
+        return balance
+    }
+
+    /// `build_dashboard._intraday`: the day's series from 18:00 the evening before to midnight after,
+    /// its steps per clock hour and its calories.
+    public func intraday(for day: RingDay) throws -> DayIntraday {
+        var failure: Error?
+        let out = DayIntraday.compute(day: day) { kind, start, end in
+            do {
+                return try database.series(kind: kind, start: start, end: end).map { Sample(time: $0.ts, value: $0.value) }
+            } catch {
+                failure = failure ?? error
+                return []
+            }
+        }
+        if let failure { throw failure }
+        return out
+    }
+
+    /// The dashboard's battery section at `now`: the levels of the `count` calendar days up to `today`
+    /// (from midnight `count` days before), the level label, the projection over every reading, the
+    /// drain between readings and the nights whose evening reading is in the window. The Mac's link
+    /// hours are left out: the phone has no link logger.
+    public func batteryOverview(through today: RingDay, count: Int = DashboardDay.defaultDays,
+                                now: WallMinute) throws -> BatteryOverview {
+        guard let since = today.adding(days: -count)?.midnight, let after = today.adding(days: 1)?.midnight else {
+            return BatteryOverview(levels: [], label: BatteryStats.levelLabel(nil), lastPercent: nil,
+                                   projection: .unavailable, drainRates: [])
+        }
+        let readings = try batteryReadings()
+        let nowSecond = WallSecond(minute: now), sinceSecond = WallSecond(minute: since)
+        let inWindow = readings.contains { $0.second >= sinceSecond && $0.second <= nowSecond }
+        let fallback: [Sample] = try inWindow ? [] : database.series(kind: "battery", start: since, end: after)
+            .map { Sample(time: $0.ts, value: $0.value) }
+        return BatteryOverview.compute(readings: readings, since: since, now: now, fallback: fallback)
+    }
+
+    /// Whether the database holds any reading or night at all.
+    public func hasReadings() throws -> Bool { try database.hasReadings() }
+
+    /// The stored rows for sending to Health over `window`: the "steps" series from 00:00 of the first day
+    /// (inclusive) to 00:00 of the day after the last (exclusive), oldest first, and for each day in the
+    /// window that has one, the longest night that ended on it (`sleepForDay`). When the last day is
+    /// 9999-12-31, the steps end at 23:59 of that day (exclusive). Reads only.
+    public func healthRows(window: ClosedRange<RingDay>) throws
+        -> (steps: [SeriesPoint], nights: [RingDay: RingStore.SleepSession]) {
+        let last = window.upperBound
+        let end = last.adding(days: 1)?.midnight
+            ?? last.midnight.adding(minutes: WallMinute.perDay - 1) ?? last.midnight
+        let steps = try database.series(kind: "steps", start: window.lowerBound.midnight, end: end)
+        var nights: [RingDay: RingStore.SleepSession] = [:]
+        for number in window.lowerBound.daysSince1970...last.daysSince1970 {
+            guard let day = RingDay(daysSince1970: number), let night = try database.sleepForDay(day) else { continue }
+            nights[day] = night
+        }
+        return (steps, nights)
+    }
+
+    // MARK: - Conversions
+
+    /// A stored night as RingScores reads it. Stored stages always carry a start; a missing one
+    /// follows the previous stage, as store.upsert_sleep fills it in.
+    static func night(_ session: RingStore.SleepSession) -> SleepRecord {
+        var cursor = session.start
+        var stages: [RingScores.SleepStage] = []
+        for s in session.stages {
+            let start = s.start ?? cursor
+            stages.append(RingScores.SleepStage(start: start, stage: s.stage, minutes: s.minutes))
+            cursor = start.adding(minutes: s.minutes) ?? start
+        }
+        return SleepRecord(start: session.start, end: session.end, stages: stages)
+    }
+}
+
+/// A history belongs to one thread or actor at a time (see `SQLiteConnection`).
+@available(*, unavailable)
+extension RingHistory: Sendable {}
+
+/// Reads `DayMetrics` for any day from the database, once per day. RingScores takes a non-throwing
+/// `(RingDay) -> DayMetrics`, so the first database error is kept here and thrown by the caller
+/// after the computation; days read after an error count as empty.
+final class MetricsReader {
+    let database: RingDatabase
+    private(set) var error: Error?
+    private var cache: [RingDay: RingScores.DayMetrics] = [:]
+    private var preloadedSleepRange: ClosedRange<RingDay>?
+    private var preloadedSleeps: [RingDay: SleepRecord] = [:]
+    private var preloadedSampleRange: (start: WallMinute, end: WallMinute)?
+    private var preloadedSamples: [String: [Sample]] = [:]
+
+    init(database: RingDatabase) {
+        self.database = database
+    }
+
+    /// The kinds of reading `RingScores.DayMetrics.compute` asks for, which `preload` reads
+    /// (`BulkReadTests` checks the list against `compute`). Any other kind falls back to `database`.
+    static let preloadedKinds = ["steps", "distance", "stress", "hr", "hrv", "temp", "spo2"]
+
+    /// Bulk-loads the sleep sessions and the readings `DayMetrics` uses for `startDay...endDay`: the
+    /// sessions in 2 queries and each kind in `preloadedKinds` in one, through the same (kind, ts) key
+    /// as a one-day read, so the cost follows the span and not the size of the history. That replaces
+    /// 2 queries a day for the nights and 7 for the readings. Any query outside the preloaded range falls
+    /// back to `database`.
+    func preload(from startDay: RingDay, to endDay: RingDay) {
+        guard startDay <= endDay else { return }
+        do {
+            let sessions = try database.sleepSessions(from: startDay, to: endDay)
+            var nights: [RingDay: SleepRecord] = [:]
+            var earliestSample = (startDay.adding(days: -1) ?? startDay).midnight
+            let endExclusive = (endDay.adding(days: 1) ?? endDay).midnight
+            for (day, session) in sessions {
+                let record = RingHistory.night(session)
+                nights[day] = record
+                if record.start < earliestSample { earliestSample = record.start }
+            }
+            var mapped: [String: [Sample]] = [:]
+            for kind in Self.preloadedKinds {
+                mapped[kind] = try database.series(kind: kind, start: earliestSample, end: endExclusive)
+                    .map { Sample(time: $0.ts, value: $0.value) }
+            }
+            preloadedSleepRange = startDay...endDay
+            preloadedSleeps = nights
+            preloadedSampleRange = (earliestSample, endExclusive)
+            preloadedSamples = mapped
+        } catch {
+            self.error = self.error ?? error
+        }
+    }
+
+    func metrics(_ day: RingDay) -> RingScores.DayMetrics {
+        if let m = cache[day] { return m }
+        let m: RingScores.DayMetrics
+        do {
+            let sleep: SleepRecord?
+            if let range = preloadedSleepRange, range.contains(day) {
+                sleep = preloadedSleeps[day]
+            } else {
+                sleep = try database.sleepForDay(day).map { RingHistory.night($0) }
+            }
+            m = RingScores.DayMetrics.compute(day: day, sleep: sleep, series: series)
+        } catch {
+            self.error = self.error ?? error
+            m = RingScores.DayMetrics(date: day)
+        }
+        cache[day] = m
+        return m
+    }
+
+    private func series(_ kind: String, _ start: WallMinute, _ end: WallMinute) -> [Sample] {
+        // A kind `preload` did not read has no list here, and is read from the database.
+        if let bounds = preloadedSampleRange, start >= bounds.start && end <= bounds.end,
+           let list = preloadedSamples[kind] {
+            let lo = Self.lowerBound(list, target: start)
+            let hi = Self.lowerBound(list, target: end)
+            return lo < hi ? Array(list[lo..<hi]) : []
+        }
+        do {
+            return try database.series(kind: kind, start: start, end: end).map { Sample(time: $0.ts, value: $0.value) }
+        } catch {
+            self.error = self.error ?? error
+            return []
+        }
+    }
+
+    private static func lowerBound(_ list: [Sample], target: WallMinute) -> Int {
+        var lo = 0
+        var hi = list.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if list[mid].time < target {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return lo
+    }
+}

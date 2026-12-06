@@ -1,0 +1,118 @@
+"""Turn labelled raw packets into stored samples. Shared by the live sync and
+`ring_sync.py --reparse`, so a parser fix can be replayed over all history.
+
+Labels (as stored in raw_packets):
+  steps:<days_ago>      0x43 replies (dates come from the packets themselves)
+  hr:<YYYY-MM-DD>       0x15 replies for that day
+  hrv:<YYYY-MM-DD>      0x39 replies for that day
+  stress:<YYYY-MM-DD>   0x37 replies for that day
+  big:<name>            big-data V2 frames/chunks; days_ago is relative to `at`,
+                        the moment the reply arrived (not the sync start)
+"""
+from datetime import datetime, timedelta
+
+import parsers as P
+import store
+
+DERIVED_KINDS = ("steps", "calories", "distance", "hr", "hrv", "stress", "spo2", "temp")
+
+
+def day_for(days_ago: int, at: datetime) -> datetime:
+    """Midnight of the day `days_ago` before `at` (use the request time, so a sync
+    that runs across midnight still dates each reply correctly)."""
+    return (at - timedelta(days=days_ago)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _date(label: str) -> datetime:
+    return datetime.fromisoformat(label.split(":", 1)[1])
+
+
+def ingest(db, label: str, packets, at: datetime) -> dict:
+    """Parse one labelled batch and upsert it. Returns {kind: rows}."""
+    kind = label.split(":", 1)[0]
+    pk = [bytes(p) for p in packets]
+    if kind == "steps":
+        return {"steps": store.upsert_steps(db, P.parse_steps(pk))}
+    if kind == "hr":
+        return {"hr": store.upsert_series(db, "hr", P.parse_hr_log(pk, _date(label)))}
+    if kind == "hrv":
+        return {"hrv": store.upsert_series(db, "hrv", P.parse_hrv(pk, _date(label)))}
+    if kind == "stress":
+        return {"stress": store.upsert_series(db, "stress", P.parse_stress(pk, _date(label)))}
+    if kind == "big":
+        out = {}
+        for f in P.reassemble_bigdata(pk):  # route by the frame's own type byte
+            if f[1] == 0x2A:
+                out["spo2"] = out.get("spo2", 0) + store.upsert_series(db, "spo2", P.parse_spo2(f, at))
+            elif f[1] == 0x25:
+                out["temp"] = out.get("temp", 0) + store.upsert_series(db, "temp", P.parse_temperature(f, at))
+            elif f[1] == 0x27:
+                out["sleep_sessions"] = out.get("sleep_sessions", 0) + store.upsert_sleep(db, P.parse_sleep(f, at))
+        return out
+    return {}
+
+
+def _keep_what_rebuild_removed(db, old_samples, old_nights) -> None:
+    """After a re-parse: each real reading and each night from before it that is no longer stored as it
+    was goes to past_samples / past_sleep as 'rebuild'."""
+    for kind, ts, value in old_samples:
+        db.execute("INSERT OR IGNORE INTO past_samples SELECT ?, ?, ?, 'rebuild' WHERE NOT EXISTS "
+                   "(SELECT 1 FROM samples WHERE kind = ? AND ts = ? AND value IS ?)",
+                   (kind, ts, value, kind, ts, value))
+    for night in old_nights:
+        if store.stored_night(db, night[0]) != night:
+            store.keep_past_night(db, night, "rebuild")
+
+
+def reparse(db) -> dict:
+    """Rebuild all derived data (samples except battery, sleep) from raw_packets.
+    Batches are replayed oldest first, so newer syncs win, exactly as live. As on the
+    phone (RingIngestor.reparse), it reads the raw replies only while it holds the
+    write lock, and deletes and replays them in the same transaction: a stop or an
+    error part way leaves the stored rows as they were, and no batch can be stored in
+    between and lost. Every real reading and every night it removes or changes is
+    kept in past_samples and past_sleep as 'rebuild', so a re-parse never erases one."""
+    totals, errors = {}, []
+    store._IN_REPARSE.add(id(db))
+    try:
+        with db:
+            if not db.in_transaction:
+                db.execute("BEGIN IMMEDIATE")
+            # Rows carry a batch number (since 2026-11-15); older rows fall back to contiguous
+            # runs of the same (synced_at, label). Grouping by (synced_at, label) alone would merge
+            # two same-minute batches, and one "no data" 0xFF reply would then wipe a good one.
+            raw_batches: list[tuple[object, str, str, list[bytes]]] = []
+            # hex is read as bytes and decoded per batch below, so a damaged value (not UTF-8) is one
+            # bad batch, listed under errors, as on the phone, and not a stop before the replay.
+            for synced_at, label, hexstr, batch in db.execute(
+                    "SELECT synced_at, label, CAST(hex AS BLOB), batch FROM raw_packets ORDER BY id"):
+                key = (batch if batch is not None else ("legacy", synced_at, label), synced_at, label)
+                if not raw_batches or raw_batches[-1][:3] != key:
+                    raw_batches.append((*key, []))
+                raw_batches[-1][3].append(hexstr)
+            kinds = ','.join('?' * len(DERIVED_KINDS))
+            old_samples = db.execute(f"SELECT kind, ts, value FROM samples WHERE kind IN ({kinds}) "
+                                     "AND COALESCE(value, 0) <> 0", DERIVED_KINDS).fetchall()
+            old_nights = [store.stored_night(db, start) for (start,) in
+                          db.execute("SELECT start FROM sleep_sessions ORDER BY start").fetchall()]
+            db.execute(f"DELETE FROM samples WHERE kind IN ({kinds})", DERIVED_KINDS)
+            db.execute("DELETE FROM sleep_stages")
+            db.execute("DELETE FROM sleep_sessions")
+            for _batch, synced_at, label, hex_list in raw_batches:
+                try:
+                    pk = [bytes.fromhex(h.decode()) for h in hex_list]
+                    for k, v in ingest(db, label, pk, datetime.fromisoformat(synced_at)).items():
+                        totals[k] = totals.get(k, 0) + v
+                except Exception as e:  # noqa: BLE001 - one bad batch must not stop the replay
+                    # ...unless SQLite rolled the whole rebuild back (disk full, I/O error): then
+                    # stop, so no later batch is written outside it and the old rows stay. A write
+                    # that failed part way left nothing behind (store._reparse_call).
+                    if not db.in_transaction:
+                        raise
+                    errors.append(f"{label}@{synced_at}: {type(e).__name__}: {e}")
+            _keep_what_rebuild_removed(db, old_samples, old_nights)
+    finally:
+        store._IN_REPARSE.discard(id(db))
+    if errors:
+        totals["errors"] = errors
+    return totals

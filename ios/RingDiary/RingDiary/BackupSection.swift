@@ -1,0 +1,113 @@
+import RingDiaryCore
+import SwiftUI
+
+/// Ring tab > Your backups: off, one button that first explains what happens (with the copy's size), then
+/// opens the folder picker; on, the folder, the last backup, a problem line when there is one, Back up now,
+/// Choose another folder and Stop backups. Every text is in `PhoneBackupWording`. No status colour: a
+/// problem is plain text with a small symbol. The folder picker itself is the Ring tab's one
+/// `.fileImporter` (`RingScreen`), opened through `choosing`.
+struct BackupSection: View {
+    @EnvironmentObject var ring: RingSyncModel
+    @ObservedObject var backups: PhoneBackupModel
+    /// Opens the Ring tab's folder picker for this section.
+    @Binding var choosing: Bool
+    @State private var explaining = false
+    @State private var confirmingStop = false
+    @State private var databaseBytes: Int64 = 0
+
+    private var busy: Bool { ring.isSyncing || ring.isImporting || ring.isFinding || backups.isSaving }
+
+    var body: some View {
+        Section {
+            if let name = backups.folderName {
+                ValueRow(PhoneBackupWording.folderLabel, value: name)
+                    .id("backups")
+                ValueRow(PhoneBackupWording.lastBackupLabel,
+                         value: PhoneBackupWording.lastBackup(backups.lastBackupAt, now: Date()))
+                problemRow
+                uploadRow
+                savingRow
+                Button {
+                    ring.backUpNow()
+                } label: {
+                    Label(PhoneBackupWording.backUpNow, systemImage: "square.and.arrow.up")
+                }
+                .disabled(busy || !ring.phoneHasData)
+                chooseButton(PhoneBackupWording.chooseAnother, symbol: "folder")
+                Button {
+                    confirmingStop = true
+                } label: {
+                    Label(PhoneBackupWording.stop, systemImage: "xmark.circle")
+                }
+                .disabled(backups.isSaving)
+                .alert(PhoneBackupWording.stopTitle, isPresented: $confirmingStop) {
+                    Button(PhoneBackupWording.stopConfirm, role: .destructive) { backups.stop() }
+                    Button(PhoneBackupWording.stopCancel, role: .cancel) {}
+                } message: {
+                    Text(PhoneBackupWording.stopMessage)
+                }
+            } else {
+                chooseButton(PhoneBackupWording.chooseFolder, symbol: "folder.badge.plus")
+                    .id("backups")
+                savingRow
+                problemRow
+            }
+        } header: {
+            Text(PhoneBackupWording.sectionHeader).foregroundStyle(Ink.secondary)
+        } footer: {
+            Text(backups.hasFolder ? PhoneBackupWording.footerOn : PhoneBackupWording.footerOff)
+                .foregroundStyle(Ink.secondary)
+        }
+        .listRowBackground(Surface.card)
+        .onAppear { backups.checkUpload() }
+    }
+
+    /// "Choose a folder for backups" or "Choose another folder": the alert first, then the picker.
+    private func chooseButton(_ title: String, symbol: String) -> some View {
+        Button {
+            Task {
+                databaseBytes = await ring.databaseBytes()
+                explaining = true
+            }
+        } label: {
+            Label(title, systemImage: symbol)
+        }
+        .disabled(backups.isSaving)
+        .alert(PhoneBackupWording.alertTitle, isPresented: $explaining) {
+            Button(PhoneBackupWording.alertChoose) { choosing = true }
+            Button(PhoneBackupWording.alertCancel, role: .cancel) {}
+        } message: {
+            Text(PhoneBackupWording.alertMessage(databaseBytes: databaseBytes))
+        }
+    }
+
+    @ViewBuilder private var problemRow: some View {
+        if let problem = backups.problem {
+            Label {
+                Text(problem).font(.footnote).foregroundStyle(Ink.secondary)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(Ink.secondary)
+            }
+        }
+    }
+
+    /// The last copy has not reached iCloud yet (an upload error is set); same style as a problem line.
+    @ViewBuilder private var uploadRow: some View {
+        if let notice = backups.uploadNotice {
+            Label {
+                Text(notice).font(.footnote).foregroundStyle(Ink.secondary)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(Ink.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var savingRow: some View {
+        if backups.isSaving {
+            HStack(spacing: Space.s) {
+                ProgressView()
+                Text(PhoneBackupWording.saving).foregroundStyle(Ink.secondary)
+            }
+        }
+    }
+}

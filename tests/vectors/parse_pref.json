@@ -1,0 +1,99 @@
+[
+ {
+  "name": "pref_hr",
+  "args": {
+   "packet": {
+    "hex": "16 01 01 1e 05 00 00 00 00 00 00 00 00 00 00 3b"
+   }
+  },
+  "expect": {
+   "result": {
+    "kind": "heart_rate",
+    "enabled": true,
+    "interval_min": 30
+   }
+  }
+ },
+ {
+  "name": "pref_hr_off",
+  "args": {
+   "packet": {
+    "hex": "16 01 02 0a 05 00 00 00 00 00 00 00 00 00 00 28"
+   }
+  },
+  "expect": {
+   "result": {
+    "kind": "heart_rate",
+    "enabled": false,
+    "interval_min": 10
+   }
+  }
+ },
+ {
+  "name": "pref_spo2",
+  "args": {
+   "packet": {
+    "hex": "2c 01 01 1e 00 00 00 00 00 00 00 00 00 00 00 4c"
+   }
+  },
+  "expect": {
+   "result": {
+    "kind": "spo2",
+    "enabled": true
+   }
+  }
+ },
+ {
+  "name": "pref_stress_off",
+  "args": {
+   "packet": {
+    "hex": "36 01 00 00 00 00 00 00 00 00 00 00 00 00 00 37"
+   }
+  },
+  "expect": {
+   "result": {
+    "kind": "stress",
+    "enabled": false
+   }
+  }
+ },
+ {
+  "name": "pref_hrv",
+  "args": {
+   "packet": {
+    "hex": "38 01 01 00 00 00 00 00 00 00 00 00 00 00 00 3a"
+   }
+  },
+  "expect": {
+   "result": {
+    "kind": "hrv",
+    "enabled": true
+   }
+  }
+ },
+ {
+  "name": "pref_temp",
+  "args": {
+   "packet": {
+    "hex": "3a 03 01 01 00 00 00 00 00 00 00 00 00 00 00 3f"
+   }
+  },
+  "expect": {
+   "result": {
+    "kind": "temperature",
+    "enabled": true
+   }
+  }
+ },
+ {
+  "name": "pref_not_a_pref",
+  "args": {
+   "packet": {
+    "hex": "43 ff 00 00 00 00 00 00 00 00 00 00 00 00 00 42"
+   }
+  },
+  "expect": {
+   "raises": "ValueError"
+  }
+ }
+]
