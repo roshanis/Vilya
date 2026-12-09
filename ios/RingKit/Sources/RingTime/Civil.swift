@@ -86,6 +86,10 @@ public enum RingCalendar {
 enum ISOText {
     /// The value of `count` ASCII digits starting at `start`, or nil if any byte is not a digit.
     static func digits(_ bytes: [UInt8], _ start: Int, _ count: Int) -> Int? {
+        bytes.withUnsafeBufferPointer { digits($0, start, count) }
+    }
+
+    static func digits(_ bytes: UnsafeBufferPointer<UInt8>, _ start: Int, _ count: Int) -> Int? {
         guard start >= 0, count > 0, start + count <= bytes.count else { return nil }
         var value = 0
         for i in start..<(start + count) {
@@ -98,6 +102,19 @@ enum ISOText {
 
     static func byte(_ bytes: [UInt8], _ index: Int, is expected: UInt8) -> Bool {
         index < bytes.count && bytes[index] == expected
+    }
+
+    static func byte(_ bytes: UnsafeBufferPointer<UInt8>, _ index: Int, is expected: UInt8) -> Bool {
+        index < bytes.count && bytes[index] == expected
+    }
+
+    /// Runs `body` over the UTF-8 bytes of `text` without heap allocation for contiguous strings.
+    static func withUTF8Bytes<R>(_ text: String, _ body: (UnsafeBufferPointer<UInt8>) -> R) -> R {
+        if let result = text.utf8.withContiguousStorageIfAvailable(body) {
+            return result
+        }
+        var copy = text
+        return copy.withUTF8(body)
     }
 
     /// Zero-padded decimal text of a non-negative value.

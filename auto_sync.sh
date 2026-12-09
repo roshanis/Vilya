@@ -38,12 +38,13 @@ if [[ $PIN -eq 3 ]]; then echo "no ring pinned on this Mac, so not syncing. To p
 if [[ $PIN -eq 4 ]]; then print -r -- "not syncing: $PIN_MSG"; exit 0; fi
 
 TODAY="$(date +%F)T05:00"
-DONE=$(sqlite3 ring.db "SELECT COUNT(*) FROM sync_runs WHERE synced_at >= '$TODAY' AND COALESCE(status,'ok')='ok'" 2>/dev/null || echo 0)
+DONE=$(sqlite3 ring.db "PRAGMA busy_timeout=5000; SELECT COUNT(*) FROM sync_runs WHERE synced_at >= '$TODAY' AND COALESCE(status,'ok')='ok'" 2>/dev/null | tail -n 1 || echo 0)
+DONE=${DONE:-0}
 if [[ "$DONE" -gt 0 && "$1" != "--force" ]]; then echo "already synced today; skipping"; exit 0; fi
 if PYTHONUNBUFFERED=1 .venv/bin/python ring_sync.py 2>&1 | grep -vE 'Did not expect this packet|^Details:'; [[ ${pipestatus[1]} -eq 0 ]]; then
   .venv/bin/python build_dashboard.py; DASH=$?
   ./backup_db.sh; BK=$?  # local + iCloud Drive copy, never pruned; 2 = ring.db failed its integrity check
-  BAT=$(sqlite3 ring.db "SELECT percent FROM battery_log ORDER BY ts DESC LIMIT 1")
+  BAT=$(sqlite3 ring.db "PRAGMA busy_timeout=5000; SELECT percent FROM battery_log WHERE percent IS NOT NULL ORDER BY ts DESC LIMIT 1" 2>/dev/null | tail -n 1)
   rm -f logs/.fails-*(N)
   echo "ok: battery ${BAT}%"
   if [[ $DASH -eq 0 && $BK -eq 0 ]]; then

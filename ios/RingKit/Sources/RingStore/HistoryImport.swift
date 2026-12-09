@@ -340,6 +340,8 @@ extension RingDatabase {
                 ? src.query("SELECT synced_at, label, hex, batch FROM raw_packets ORDER BY id")
                 : src.query("SELECT synced_at, label, hex, NULL FROM raw_packets ORDER BY id")
         }
+        var nextBatch = Int64(try connection.scalar("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets")?.int ?? 1)
+        var rawInsertRows: [[SQLValue]] = []
         for batch in RawBatch.groups(sourceRaw) {
             out["raw_packets"]!.source += batch.hexes.count
             if let n = have[batch], n > 0 {
@@ -347,13 +349,15 @@ extension RingDatabase {
                 out["raw_packets"]!.present += batch.hexes.count
                 continue
             }
-            let number = try connection.scalar("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets") ?? .integer(1)
+            let number = SQLValue.integer(nextBatch)
+            nextBatch += 1
             for hex in batch.hexes {
-                try connection.execute("INSERT INTO raw_packets (synced_at, label, hex, batch) VALUES (?,?,?,?)",
-                                       [batch.syncedAt, batch.label, hex, number])
+                rawInsertRows.append([batch.syncedAt, batch.label, hex, number])
             }
             out["raw_packets"]!.added += batch.hexes.count
         }
+        try connection.executeBatch("INSERT INTO raw_packets (synced_at, label, hex, batch) VALUES (?,?,?,?)",
+                                    rows: rawInsertRows)
 
         // sync_runs (synced_at); status is 'ok' for backups from before the column (store.py's default)
         let runs = try read {

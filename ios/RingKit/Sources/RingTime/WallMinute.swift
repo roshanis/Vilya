@@ -40,15 +40,17 @@ public struct WallMinute: Hashable, Comparable, Sendable, CustomStringConvertibl
     /// Parses exactly "YYYY-MM-DDTHH:MM". Seconds, fractions, zones and spaces give nil;
     /// use `WallSecond(iso:)` for text that may carry seconds.
     public init?(iso text: String) {
-        let b = Array(text.utf8)
-        guard b.count == 16 else { return nil }
-        self.init(parsing: b)
+        guard let parsed = ISOText.withUTF8Bytes(text, { b -> WallMinute? in
+            guard b.count == 16 else { return nil }
+            return WallMinute(parsing: b)
+        }) else { return nil }
+        self = parsed
     }
 
     /// Shared by WallMinute and WallSecond: reads "YYYY-MM-DDTHH:MM" from the first 16 bytes.
-    init?(parsing b: [UInt8]) {
+    init?(parsing b: UnsafeBufferPointer<UInt8>) {
         guard b.count >= 16, ISOText.byte(b, 10, is: 0x54), ISOText.byte(b, 13, is: 0x3A),
-              let day = RingDay(iso: String(decoding: b[0..<10], as: UTF8.self)),
+              let day = RingDay(parsingPrefix: b),
               let h = ISOText.digits(b, 11, 2), let m = ISOText.digits(b, 14, 2) else { return nil }
         self.init(day: day, hour: h, minute: m)
     }
@@ -147,14 +149,16 @@ public struct WallSecond: Hashable, Comparable, Sendable, CustomStringConvertibl
 
     /// Parses "YYYY-MM-DDTHH:MM:SS", or "YYYY-MM-DDTHH:MM" as second 0. Anything else gives nil.
     public init?(iso text: String) {
-        let b = Array(text.utf8)
-        guard b.count == 16 || b.count == 19, let minute = WallMinute(parsing: b) else { return nil }
-        var second = 0
-        if b.count == 19 {
-            guard ISOText.byte(b, 16, is: 0x3A), let s = ISOText.digits(b, 17, 2) else { return nil }
-            second = s
-        }
-        self.init(minute: minute, second: second)
+        guard let parsed = ISOText.withUTF8Bytes(text, { b -> WallSecond? in
+            guard b.count == 16 || b.count == 19, let minute = WallMinute(parsing: b) else { return nil }
+            var second = 0
+            if b.count == 19 {
+                guard ISOText.byte(b, 16, is: 0x3A), let s = ISOText.digits(b, 17, 2) else { return nil }
+                second = s
+            }
+            return WallSecond(minute: minute, second: second)
+        }) else { return nil }
+        self = parsed
     }
 
     /// The wall-clock second a real instant shows at a fixed UTC offset (fractions dropped).
