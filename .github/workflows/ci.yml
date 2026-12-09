@@ -40,10 +40,9 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest -q
 
-  # macOS runs only on push to main and on manual start. The repository is
-  # private for now, and GitHub bills macOS minutes at ten times the Linux rate.
+  # macOS runs on every pull request too: the repository is public, so its
+  # minutes are free, and a fault that shows only on macOS is caught before merge.
   macos:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
