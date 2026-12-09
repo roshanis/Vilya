@@ -54,13 +54,15 @@ final class BackupSnapshotTests: XCTestCase {
         return db
     }
 
-    /// Every table's rows, in rowid order, by table name.
+    /// Every table's rows, in rowid (or primary-key for WITHOUT ROWID) order, by table name.
     private func dump(_ connection: SQLiteConnection) throws -> [String: [[SQLValue]]] {
         var out: [String: [[SQLValue]]] = [:]
-        let tables = try connection.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-            .compactMap { $0.first?.string }
-        for table in tables {
-            out[table] = try connection.query(SQL(trusted: "SELECT * FROM \(table) ORDER BY rowid"))
+        let tables = try connection.query("SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name")
+        for row in tables {
+            guard let table = row[0].string else { continue }
+            let withoutRowid = (row[1].string ?? "").uppercased().contains("WITHOUT ROWID")
+            let order = withoutRowid ? "1, 2" : "rowid"
+            out[table] = try connection.query(SQL(trusted: "SELECT * FROM \(table) ORDER BY \(order)"))
         }
         return out
     }

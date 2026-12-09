@@ -443,7 +443,7 @@ def battery_page(case: dict, path) -> dict:
     write_battery_database(db, case)
     stored = db.execute("SELECT ts, percent, charging, source FROM battery_log ORDER BY rowid").fetchall()
     runs = db.execute("SELECT synced_at, status, battery FROM sync_runs ORDER BY rowid").fetchall()
-    samples = db.execute("SELECT ts, value FROM samples WHERE kind='battery' ORDER BY rowid").fetchall()
+    samples = db.execute("SELECT ts, value FROM samples WHERE kind='battery' ORDER BY ts").fetchall()
     section = battery_section(db, now, case["days"], case["name"])
     db.close()
     assert ([(ts, p, source) for ts, p, _c, source in stored]

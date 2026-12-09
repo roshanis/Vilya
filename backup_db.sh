@@ -43,7 +43,7 @@ rm -f backups/daily/.ring-*.db.*.tmp(N.mm+10)   # temp files of runs that stoppe
 rm -f backups/daily/.ring-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].db.tmp(N.mm+10)   # the name earlier versions used
 TMP="backups/daily/.ring-$DAY.db.$$.tmp"
 rm -f "$TMP"
-sqlite3 -cmd ".timeout 5000" ring.db ".backup '$TMP'" || { echo "backup: local copy FAILED"; rm -f "$TMP"; exit 1; }
+sqlite3 -cmd ".timeout 5000" ring.db "VACUUM INTO '$TMP'" || { echo "backup: local copy FAILED"; rm -f "$TMP"; exit 1; }
 CC=$(sqlite3 -cmd ".timeout 5000" "$TMP" "PRAGMA integrity_check" 2>&1 | head -1)
 [[ "$CC" == "ok" ]] || { echo "backup: copy failed its integrity check ($CC); kept previous"; rm -f "$TMP"; exit 1; }
 mv -f "$TMP" "backups/daily/ring-$DAY.db"

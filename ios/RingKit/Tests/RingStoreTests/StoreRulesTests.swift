@@ -214,4 +214,46 @@ final class StoreRulesTests: XCTestCase {
         let rows = try store.series(kind: "hr", start: t0, end: WallMinute(iso: "2026-01-10T09:00")!)
         XCTAssertEqual(rows, [SeriesPoint(ts: t0, value: 60)])
     }
+
+    func testLegacySamplesMigratesToWithoutRowid() throws {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ringstore-legacy-samples-\(UUID().uuidString).db").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        do {
+            let raw = try SQLiteConnection(path: path)
+            try raw.executeScript("""
+                CREATE TABLE samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+                INSERT INTO samples VALUES ('hr', '2026-01-10T01:00', 54.0);
+                INSERT INTO samples VALUES ('hr', NULL, 99.0);
+                """)
+        }
+        let store = try RingDatabase(path: path)
+        let ddl = try XCTUnwrap(try store.connection.scalar(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='samples'")?.string)
+        XCTAssertTrue(ddl.uppercased().contains("WITHOUT ROWID"))
+        let got = try store.series(kind: "hr", start: WallMinute(iso: "2026-01-10T00:00")!,
+                                   end: WallMinute(iso: "2026-01-10T03:00")!)
+        XCTAssertEqual(got, [SeriesPoint(ts: WallMinute(iso: "2026-01-10T01:00")!, value: 54.0)])
+        XCTAssertTrue(try store.integrityOK())
+    }
+
+    func testAddRawStoresBlobsAndDeduplicatesAcrossSyncs() throws {
+        let store = try RingDatabase.inMemory()
+        let am = WallMinute(iso: "2026-01-10T08:00")!
+        let pm = WallMinute(iso: "2026-01-10T20:00")!
+        let next = WallMinute(iso: "2026-01-11T08:00")!
+        let pktA: [[UInt8]] = [[0x43, 0xFF]]
+        let pktB: [[UInt8]] = [[0x43, 0x01]]
+        let b1 = try store.addRaw(syncedAt: am, label: "steps:0", packets: pktA)
+        XCTAssertEqual(try store.connection.scalar("SELECT typeof(hex) FROM raw_packets WHERE batch=?", [.integer(b1)])?.string, "blob")
+        XCTAssertEqual(try store.addRaw(syncedAt: pm, label: "steps:0", packets: pktA), b1)
+        let b2 = try store.addRaw(syncedAt: pm.adding(minutes: 5)!, label: "steps:0", packets: pktB)
+        XCTAssertEqual(b2, b1 + 1)
+        let b3 = try store.addRaw(syncedAt: pm.adding(minutes: 10)!, label: "steps:0", packets: pktA)
+        XCTAssertEqual(b3, b2 + 1)
+        let big: [[UInt8]] = [[0xBC, 0x2A, 0x02, 0x00, 0x00, 0x00, 0x00, 0x60]]
+        let bb1 = try store.addRaw(syncedAt: am, label: "big:spo2", packets: big)
+        XCTAssertEqual(try store.addRaw(syncedAt: pm, label: "big:spo2", packets: big), bb1)
+        XCTAssertNotEqual(try store.addRaw(syncedAt: next, label: "big:spo2", packets: big), bb1)
+    }
 }

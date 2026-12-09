@@ -153,7 +153,7 @@ def test_reference_refuses_bad_files(tmp_path):
     mismatch = _ring_file(src / "mismatch.db")
     data = bytearray(mismatch.read_bytes())
     at = data.index(b"2026-01-01T03:30")
-    data[at + 15] = ord("9")
+    data[at] = ord("9")
     mismatch.write_bytes(bytes(data))
     assert _refused(tool, tmp_path, mismatch, "damaged").detail != "ok"
     with pytest.raises(tool.ImportRefused) as missing:

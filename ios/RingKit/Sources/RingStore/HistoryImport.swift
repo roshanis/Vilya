@@ -441,6 +441,16 @@ struct RawBatch: Hashable {
     var label: SQLValue
     var hexes: [SQLValue]
 
+    /// Canonical form of a raw_packets.hex value so legacy spaced-hex text and binary BLOB rows
+    /// compare equal and valid imported packets store compactly as BLOBs.
+    static func canonical(_ value: SQLValue) -> SQLValue {
+        switch value {
+        case .blob: return value
+        case .text(let s): return PacketHex.decode(s).map(SQLValue.blob) ?? value
+        default: return value
+        }
+    }
+
     /// `rows` are (synced_at, label, hex, batch) in id order.
     static func groups(_ rows: [[SQLValue]]) -> [RawBatch] {
         struct Key: Equatable {
@@ -457,7 +467,7 @@ struct RawBatch: Hashable {
                 out.append(RawBatch(syncedAt: r[0], label: r[1], hexes: []))
                 last = key
             }
-            out[out.count - 1].hexes.append(r[2])
+            out[out.count - 1].hexes.append(canonical(r[2]))
         }
         return out
     }
