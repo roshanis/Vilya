@@ -1,0 +1,92 @@
+"""The repository is public: no tracked file may hold private details.
+
+Scans every file git tracks for things that must never be published (see CONTRIBUTING.md,
+"Never commit these"). Patterns are general on purpose: no real value is written here.
+"""
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+
+FORBIDDEN_NAMES = [
+    re.compile(p) for p in (
+        r"(^|/)ring\.db$", r"\.db$", r"\.db-(wal|shm|journal)$", r"\.sqlite3?$",
+        r"(^|/)(backups|exports|logs|archive)/", r"(^|/)tests/vectors-private/",
+        r"(^|/)\.ring_id$", r"(^|/)Local\.xcconfig$", r"\.mobileprovision$", r"\.p12$", r"\.cer$",
+        r"\.local\.json$", r"(^|/)today\.json$", r"(^|/)widget\.json$", r"(^|/)dashboard\.html$",
+        r"(^|/)settings-backup-[^/]*\.json$", r"(^|/)\.env$",
+    )
+]
+
+HOME_PATH = re.compile(r"/Users/(?!<|\$|Shared\b|\{)[A-Za-z0-9._-]+")
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+EMAIL_OK = re.compile(r"(?i)(noreply|no-reply)@|@users\.noreply\.github\.com$|@example\.(com|org|net)$")
+MAC = re.compile(r"\b[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}\b")
+RING_NAME = re.compile(r"\bR09_[0-9A-Fa-f]{4}\b")
+PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+API_KEY = re.compile(r"\b(sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_\w{20,}"
+                     r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[abp]-[A-Za-z0-9-]{10,})")
+# A real Apple team id set in a committed build setting (tests use made-up ones).
+TEAM_SETTING = re.compile(r"^\s*DEVELOPMENT_TEAM\s*=\s*[A-Z0-9]{10}\s*$", re.M)
+
+
+def tracked_files():
+    if not (REPO / ".git").exists() or not shutil.which("git"):
+        pytest.skip("not a git checkout")
+    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"], capture_output=True)
+    if out.returncode != 0:
+        pytest.skip("git could not list the files")
+    return [name for name in out.stdout.decode("utf-8").split("\0") if name]
+
+
+def text_of(name):
+    data = (REPO / name).read_bytes()
+    if b"\0" in data[:8192]:
+        return None   # binary
+    return data.decode("utf-8", errors="replace")
+
+
+def test_no_private_files_are_tracked():
+    bad = [name for name in tracked_files() if any(p.search(name) for p in FORBIDDEN_NAMES)]
+    assert bad == []
+
+
+def test_no_private_details_in_tracked_text():
+    problems = []
+    for name in tracked_files():
+        path = REPO / name
+        if not path.is_file():
+            continue
+        text = text_of(name)
+        if text is None:
+            continue
+        for what, pattern in [("home-folder path", HOME_PATH), ("device address", MAC), ("ring name", RING_NAME),
+                              ("private key", PRIVATE_KEY), ("API key or token", API_KEY)]:
+            found = pattern.search(text)
+            if found:
+                problems.append(f"{name}: {what}: {found.group(0)[:40]}")
+        for found in EMAIL.finditer(text):
+            if not EMAIL_OK.search(found.group(0)):
+                problems.append(f"{name}: email address: {found.group(0)}")
+        if not name.startswith("tests/") and TEAM_SETTING.search(text):
+            problems.append(f"{name}: an Apple team id in a build setting")
+    assert problems == []
+
+
+@pytest.mark.parametrize("sample, pattern", [
+    ("/Users" + "/someone/Documents", HOME_PATH), (":".join(["AA"] * 6), MAC), ("R09_" + "1A2B", RING_NAME),
+    ("-----BEGIN " + "PRIVATE KEY-----", PRIVATE_KEY), ("ghp_" + "a" * 30, API_KEY),
+])
+def test_the_patterns_catch_what_they_are_for(sample, pattern):
+    assert pattern.search(sample)
+
+
+def test_allowed_addresses_and_placeholders_pass():
+    assert not HOME_PATH.search("/Users/<name>/Library and /Users/$USER")
+    assert EMAIL_OK.search("Claude <noreply@anthropic.com>".split("<")[1].rstrip(">"))
+    assert EMAIL_OK.search("1+someone@users.noreply.github.com")
+    assert not EMAIL_OK.search("someone" + "@" + "gmail.com")
