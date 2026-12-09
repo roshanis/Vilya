@@ -85,12 +85,12 @@ def _intraday(db, d: date) -> dict:
             "kcal": scores.kcal(sum(kc)) if kc else None}
 
 
-def _note_body_signals(db, d: date) -> bool:
+def _note_body_signals(db, d: date, metrics_for=None) -> bool:
     """The morning note's body rule for wake day d (note_facts), which caps Readiness's first
     sentence (docs/SCORES.md D9). A broken note module must not stop the build: then no cap."""
     try:
         import note_facts  # imported here, as in build_data's note section
-        return note_facts.compute(db, d)["facts"]["body_signals"] is True
+        return note_facts.compute(db, d, metrics_for=metrics_for)["facts"]["body_signals"] is True
     except Exception:
         return False
 
@@ -124,11 +124,11 @@ def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: date
         has = any(v not in (None, 0) for k, v in r["metrics"].items() if k != "date") or r["hypnogram"]
         if not (has or i == 0):
             continue
-        sl = store.sleep_for_day(db, d)
+        sl = metrics_for(d)["sleep"]
         totals = {}
         for _, stg, m in (sl or {}).get("stages", []):
             totals[stg] = totals.get(stg, 0) + m
-        ins = scores.insights({**r, "sleep_raw": sl}, body_signals=_note_body_signals(db, d))
+        ins = scores.insights({**r, "sleep_raw": sl}, body_signals=_note_body_signals(db, d, metrics_for))
         rg = r["readiness"].get("ranges") or {}
         out.append({"date": r["date"], "metrics": r["metrics"], "sleep": r["sleep"],
                     "readiness": r["readiness"], "activity": r["activity"], "insights": ins,
@@ -142,7 +142,8 @@ def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: date
                      "AND synced_at <= ? ORDER BY synced_at DESC LIMIT 1",
                      (now.isoformat(timespec="minutes"),)).fetchone()
     since = datetime.combine(today - timedelta(days=days), time())
-    hist = [h for h in store.battery_history(db, since) if h[0] <= now]
+    all_hist = [h for h in store.battery_history(db) if h[0] <= now]
+    hist = [h for h in all_hist if h[0] >= since]
     if hist:  # battery_log (with charging flag); one point per minute: its last reading in (ts, source) order
         by_ts = {}
         for t, pct, _chg, _src in hist:
@@ -154,7 +155,7 @@ def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: date
             db, "battery", since, datetime.combine(today + timedelta(days=1), time())) if t <= now]
     if link_csv:
         store.import_link_csv(db)
-    readings = [(t, p, c) for t, p, c, _src in store.battery_history(db) if t <= now]
+    readings = [(t, p, c) for t, p, c, _src in all_hist]
     proj = battery_stats.projection(readings, now)
     link = battery_stats.link_hours_per_day([x for x in store.link_samples(db, since) if x[0] <= now])
     known_hist = [h[1] for h in hist if h[1] is not None]
@@ -174,7 +175,7 @@ def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: date
             # imported here so a broken note module cannot stop the build, nor take a stored note off the page
             import note_facts
             reasons = note_facts.REASON_TEXT
-            b = note_facts.compute(db, today)
+            b = note_facts.compute(db, today, metrics_for=metrics_for)
             fresh_plain, fresh_fixed = note_facts.plain_text(b), note_facts.fixed_sentence(b)
         except Exception:
             if note is None:
