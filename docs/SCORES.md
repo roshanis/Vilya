@@ -153,6 +153,17 @@ The iPhone app's "Daily tags" card on Today keeps, for each day, which of a fixe
 
 The sentences are fixed text chosen from these numbers. They compare a person's own nights, and days differ for many reasons, so they do not show what a tag does. They are not advice.
 
+## Early-warning nudge
+
+iPhone app only, not part of any score. Source of truth: `body_drift.py`; the phone's copy is `ios/RingKit/Sources/RingScores/BodyDrift.swift`, and both are checked against `ios/RingKit/Tests/RingScoresTests/Golden/body_drift.json`.
+
+- **Signals:** for each wake day, the night's resting heart rate, HRV and skin temperature (the same values as the Vitals card).
+- **Your usual:** for each signal, the median of its values over the 28 wake days that end 7 days before the day, so the nights of a run never count in their own usual. It needs at least 14 of those 28 nights.
+- **Off:** resting heart rate at least 3 bpm above usual; HRV at least 15 % below usual; skin temperature at least 0.3 °C above usual. A night needs at least 2 signals with a value and a usual to be judged, and counts as off when at least 2 signals are off.
+- **When it shows:** on a day whose night and the nights just before it are off at least 3 nights in a row (at most 14 are counted). A missing night ends the run. With the 7-day gap, the first possible nudge comes after about 24 nights of readings.
+- **What it says:** "Your body seems to be working harder than usual for the last N nights. Consider extra rest today." From 5 nights in a row it adds: "If this continues, a chat with your doctor may help." "What changed" lists the signals off on that night.
+- **Wording rules:** fixed sentences only. It names no condition, never calls a value abnormal, gives no treatment advice and changes no score (FDA general wellness guidance, January 2026). Everything is worked out on the phone; nothing is sent anywhere.
+
 ## The one-line explanations
 
 `scores.insights` writes one sentence per score for the dashboard:

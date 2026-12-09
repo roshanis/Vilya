@@ -58,7 +58,7 @@ final class SummaryModel: ObservableObject {
     /// Debug Simulator builds read the sample file named by RING_DIARY_DEMO_FILE instead of a
     /// folder, and never save anything. Phone builds don't contain this code.
     private(set) var isDemo = false
-    /// "end" scrolls the Today tab to the bottom, "note" to the Sleep card; "scores", "night", "vitals", "activity" and "day" scroll it
+    /// "end" scrolls the Today tab to the bottom, "note" to the Sleep card; "drift" to the early-warning card (when the sample data has one); "scores", "night", "vitals", "activity" and "day" scroll it
     /// to that card ("activity" and "day" on yesterday, a whole day); "activity-today" scrolls to today's
     /// Activity card at 10:15 ("As of 07:42", the hours since then shaded as not synced yet); "trends", "trends-day", "trends-recovery", "trends-week" and "trends-week-more" open the Trends tab ("trends-week" with "More about last week" open, "trends-week-more" also scrolled to it), "battery", "settings", "ring-mac" and "ring-backups" the Ring tab
     /// ("battery-nights" scrolls it to the battery history and its Nights list);
