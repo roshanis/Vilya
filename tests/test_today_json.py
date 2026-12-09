@@ -216,7 +216,7 @@ def test_full_backup_copies_the_database_then_today_json(tmp_path):
     r = _backup(proj, env)
     assert r.returncode == 0, r.stdout + r.stderr
     names = sorted(p.name for p in dest.iterdir())
-    assert names == [f"ring-{date.today().isoformat()}.db", "today.json"]
+    assert names == [f"ring-{date.today().isoformat()}.db.gz", "today.json"]
 
 
 @needs_zsh
@@ -269,7 +269,7 @@ def test_no_today_backs_up_the_database_only(tmp_path):
     (proj / "today.json").write_text('{"schema": 1}\n')
     r = _backup(proj, env, "--no-today")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert sorted(p.name for p in dest.iterdir()) == [f"ring-{date.today().isoformat()}.db"]
+    assert sorted(p.name for p in dest.iterdir()) == [f"ring-{date.today().isoformat()}.db.gz"]
 
 
 @needs_zsh
@@ -292,7 +292,9 @@ def test_each_database_copy_uses_its_own_temp_file_and_waits_for_a_busy_database
     """As for today.json: this run's own temp names and the copy itself stopped on an iCloud timeout; and
     every sqlite3 call waits up to 5 s for a sync that is writing."""
     text = (HERE / "backup_db.sh").read_text()
-    assert 'TMP="backups/daily/.ring-$DAY.db.$$.tmp"' in text and 'ITMP="$DEST/.ring-$DAY.db.$$.tmp"' in text
+    assert 'TMP="backups/daily/.ring-$DAY.db.$$.tmp"' in text
+    assert 'GZTMP="backups/daily/.ring-$DAY.db.gz.$$.tmp"' in text
+    assert 'ITMP="$DEST/.$TARGET_NAME.$$.tmp"' in text
     lines = text.splitlines()
     assert "pkill -TERM -P $CP" in next(ln for ln in lines if 'RES="icloud-timeout"' in ln)
     calls = [ln for ln in lines if "sqlite3 " in ln and not ln.lstrip().startswith("#")]
@@ -318,7 +320,7 @@ def test_a_busy_database_is_waited_for_not_called_damaged(tmp_path):
         busy.close()
     assert r.returncode == 0, r.stdout + r.stderr
     assert "integrity: ok" in r.stdout
-    assert sorted(p.name for p in dest.iterdir()) == [f"ring-{date.today().isoformat()}.db"]
+    assert sorted(p.name for p in dest.iterdir()) == [f"ring-{date.today().isoformat()}.db.gz"]
 
 
 @needs_zsh
@@ -326,9 +328,10 @@ def test_old_temp_files_of_database_copies_are_cleared(tmp_path):
     proj, dest, env = _backup_project(tmp_path)
     store.connect(str(proj / "ring.db")).close()
     local = proj / "backups" / "daily"
-    old = [".ring-2026-01-01.db.111.tmp", ".ring-2026-01-01.db.tmp"]   # this script's, from runs that stopped
-    others = [".ring-phone-2026-01-01.db.tmp", ".ring-2026-01-01.db.icloud"]   # never this script's
-    fresh = ".ring-2026-01-02.db.222.tmp"   # a copy that may still be running
+    old = [".ring-2026-01-01.db.111.tmp", ".ring-2026-01-01.db.gz.111.tmp", ".ring-2026-01-01.db.tmp"]   # this script's, from runs that stopped
+    others = [".ring-phone-2026-01-01.db.tmp", ".ring-phone-2026-01-01.db.gz.tmp",
+              ".ring-2026-01-01.db.icloud", ".ring-2026-01-01.db.gz.icloud"]   # never this script's
+    fresh = ".ring-2026-01-02.db.gz.222.tmp"   # a copy that may still be running
     for folder in (local, dest):
         folder.mkdir(parents=True)
         for name in old + others + [fresh]:
@@ -337,7 +340,7 @@ def test_old_temp_files_of_database_copies_are_cleared(tmp_path):
                 os.utime(folder / name, (0, 0))   # long ago
     r = _backup(proj, env, "--no-today")
     assert r.returncode == 0, r.stdout + r.stderr
-    today = f"ring-{date.today().isoformat()}.db"
+    today = f"ring-{date.today().isoformat()}.db.gz"
     for folder in (local, dest):
         assert sorted(p.name for p in folder.iterdir()) == sorted(others + [fresh, today])
 

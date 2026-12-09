@@ -33,14 +33,20 @@ final class PhoneBackupNameTests: XCTestCase {
 
     func testTheNamesItWrites() {
         let name = PhoneBackupName(day: day("2026-01-05"))
-        XCTAssertEqual(name.listedName, "ring-phone-2026-01-05.db")
-        XCTAssertEqual(name.fileName, "ring-phone-2026-01-05.db")
-        XCTAssertEqual(name.tempName, ".ring-phone-2026-01-05.db.tmp")
-        XCTAssertEqual(name.placeholderName, ".ring-phone-2026-01-05.db.icloud")
+        XCTAssertTrue(name.isCompressed)
+        XCTAssertEqual(name.listedName, "ring-phone-2026-01-05.db.gz")
+        XCTAssertEqual(name.fileName, "ring-phone-2026-01-05.db.gz")
+        XCTAssertEqual(name.tempName, ".ring-phone-2026-01-05.db.gz.tmp")
+        XCTAssertEqual(name.placeholderName, ".ring-phone-2026-01-05.db.gz.icloud")
         XCTAssertEqual(PhoneBackupName(name.fileName), name)
         XCTAssertNil(PhoneBackupName(name.tempName))
         XCTAssertEqual(PhoneBackupName(name.placeholderName)?.day, name.day)
-        XCTAssertEqual(name.tempNames, [".ring-phone-2026-01-05.db.tmp"] + (1...9).map { ".ring-phone-2026-01-05.\($0).db.tmp" })
+        XCTAssertEqual(name.tempNames, [".ring-phone-2026-01-05.db.gz.tmp"] + (1...9).map { ".ring-phone-2026-01-05.\($0).db.gz.tmp" })
+        let legacy = PhoneBackupName(day: day("2026-01-05"), compressed: false)
+        XCTAssertFalse(legacy.isCompressed)
+        XCTAssertEqual(legacy.fileName, "ring-phone-2026-01-05.db")
+        XCTAssertEqual(legacy.tempName, ".ring-phone-2026-01-05.db.tmp")
+        XCTAssertEqual(legacy.placeholderName, ".ring-phone-2026-01-05.db.icloud")
         XCTAssertEqual(PhoneBackupFolder.markerTempNames,
                        [".roshi-ring-backups.json.tmp"] + (1...9).map { ".roshi-ring-backups.\($0).json.tmp" })
     }
@@ -48,7 +54,7 @@ final class PhoneBackupNameTests: XCTestCase {
     /// The temporary names are a numbered sequence with one fixed pattern each (a later tidy-up can tell
     /// them), and none of them is ever a phone backup, the marker, its stand-in or one of the Mac's names.
     func testTemporaryNamesAreNeverABackupTheMarkerOrTheMacs() throws {
-        let copyPattern = try NSRegularExpression(pattern: "^\\.ring-phone-[0-9]{4}-[0-9]{2}-[0-9]{2}(\\.[1-9])?\\.db\\.tmp$")
+        let copyPattern = try NSRegularExpression(pattern: "^\\.ring-phone-[0-9]{4}-[0-9]{2}-[0-9]{2}(\\.[1-9])?\\.db(\\.gz)?\\.tmp$")
         let markerPattern = try NSRegularExpression(pattern: "^\\.roshi-ring-backups(\\.[1-9])?\\.json\\.tmp$")
         var temps: [String] = []
         for iso in ["2026-11-19", "2026-01-01", "2099-12-31"] { temps += PhoneBackupName(day: day(iso)).tempNames }

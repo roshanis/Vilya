@@ -8,17 +8,20 @@ import Foundation
 /// This step saves a backup only when the person chooses a folder or taps Back up now: there is no
 /// automatic backup and nothing is ever removed from the folder.
 public struct PhoneBackupState: Codable, Equatable, Sendable {
-    /// One copy this install wrote: the marker's folder number, the day in its name ("YYYY-MM-DD") and its
-    /// size right after the write. The same three fields as RingKit's `WrittenCopy`.
+    /// One copy this install wrote: the marker's folder number, the day in its name ("YYYY-MM-DD"), its
+    /// size right after the write, and optionally the SHA-256 of the verified SQLite snapshot. The same
+    /// fields as RingKit's `WrittenCopy`.
     public struct Copy: Codable, Hashable, Sendable {
         public var folder: String
         public var day: String
         public var bytes: Int64
+        public var contentSHA256: String?
 
-        public init(folder: String, day: String, bytes: Int64) {
+        public init(folder: String, day: String, bytes: Int64, contentSHA256: String? = nil) {
             self.folder = folder
             self.day = day
             self.bytes = bytes
+            self.contentSHA256 = contentSHA256
         }
     }
 

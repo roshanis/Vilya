@@ -7,6 +7,7 @@ import PackageDescription
 /// SQLite comes from Apple's SQLite3 module on Apple platforms and from the CSQLite system library
 /// (libsqlite3-dev) on Linux. Sources pick one with `#if canImport(SQLite3)`.
 let sqliteOnLinux: Target.Dependency = .target(name: "CSQLite", condition: .when(platforms: [.linux]))
+let zlibOnLinux: Target.Dependency = .target(name: "CZlib", condition: .when(platforms: [.linux]))
 
 let package = Package(
     name: "RingKit",
@@ -18,12 +19,14 @@ let package = Package(
     ],
     targets: [
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]),
+        .systemLibrary(name: "CZlib", pkgConfig: "zlib", providers: [.apt(["zlib1g-dev"])]),
 
         .target(name: "RingTime"),
         .target(name: "RingProtocol", dependencies: ["RingTime"]),
         .target(name: "RingGuard", dependencies: ["RingProtocol", "RingTime"]),
         .target(name: "RingDecode", dependencies: ["RingTime"]),
-        .target(name: "RingStore", dependencies: ["RingTime", sqliteOnLinux]),
+        .target(name: "RingStore", dependencies: ["RingTime", sqliteOnLinux, zlibOnLinux],
+                linkerSettings: [.linkedLibrary("z", .when(platforms: [.iOS, .macOS]))]),
         // RingIngest calls RingDecode's decoders through RingDecodeAdapter (its RingReplyDecoding).
         .target(name: "RingIngest", dependencies: ["RingDecode", "RingStore", "RingTime"]),
         .target(name: "RingScores", dependencies: ["RingStore", "RingTime"]),

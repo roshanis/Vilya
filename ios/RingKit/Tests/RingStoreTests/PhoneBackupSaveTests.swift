@@ -98,7 +98,7 @@ final class PhoneBackupSaveTests: XCTestCase {
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         folder = DirectoryFolder(folderURL)
         let db = try BackupSnapshotTests.makePhoneDatabase(at: root.appendingPathComponent("ring.db").path)
-        snapshot = try db.writeBackup(toPath: root.appendingPathComponent("ring-phone-2026-11-19.db").path)
+        snapshot = try db.writeBackup(toPath: root.appendingPathComponent("ring-phone-2026-11-19.db.gz").path)
     }
 
     override func tearDownWithError() throws {
@@ -120,9 +120,11 @@ final class PhoneBackupSaveTests: XCTestCase {
         return out
     }
 
-    private func save(written: [WrittenCopy] = [], day: RingDay? = nil, newFolder: String = "folder-new")
+    private func save(written: [WrittenCopy] = [], day: RingDay? = nil, newFolder: String = "folder-new",
+                      skipIfUnchanged: Bool = true)
         -> Result<PhoneBackupSaved, PhoneBackupProblem> {
-        PhoneBackupSave.save(snapshot, day: day ?? today, into: folder, owner: me, written: written, newFolder: newFolder)
+        PhoneBackupSave.save(snapshot, day: day ?? today, into: folder, owner: me, written: written,
+                             newFolder: newFolder, skipIfUnchanged: skipIfUnchanged)
     }
 
     private func adoptAsMine(folderNumber: String = "folder-1") throws {
@@ -134,18 +136,20 @@ final class PhoneBackupSaveTests: XCTestCase {
 
     func testEmptyFolderGetsTheMarkerThenTheCopy() throws {
         let saved = try save().get()
-        XCTAssertEqual(saved, PhoneBackupSaved(written: WrittenCopy(folder: "folder-new", day: "2026-11-19", bytes: snapshot.bytes),
-                                               wroteMarker: true, replacedOwnCopy: false))
+        XCTAssertEqual(saved, PhoneBackupSaved(
+            written: WrittenCopy(folder: "folder-new", day: "2026-11-19", bytes: snapshot.bytes,
+                                 contentSHA256: snapshot.contentSHA256),
+            wroteMarker: true, replacedOwnCopy: false, skippedUnchanged: false))
         XCTAssertEqual(folder.changes, [
             "create .roshi-ring-backups.json.tmp",
             "rename .roshi-ring-backups.json.tmp roshi-ring-backups.json",
-            "copy .ring-phone-2026-11-19.db.tmp",
-            "rename .ring-phone-2026-11-19.db.tmp ring-phone-2026-11-19.db",
+            "copy .ring-phone-2026-11-19.db.gz.tmp",
+            "rename .ring-phone-2026-11-19.db.gz.tmp ring-phone-2026-11-19.db.gz",
         ])
-        XCTAssertEqual(try names(), ["roshi-ring-backups.json", "ring-phone-2026-11-19.db"])
+        XCTAssertEqual(try names(), ["roshi-ring-backups.json", "ring-phone-2026-11-19.db.gz"])
         XCTAssertEqual(try bytes("roshi-ring-backups.json"), PhoneBackupFolder.markerData(owner: me, folder: "folder-new"))
-        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
-        XCTAssertEqual(try RingSHA256.hex(fileAtPath: folderURL.appendingPathComponent("ring-phone-2026-11-19.db").path),
+        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db.gz"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        XCTAssertEqual(try RingSHA256.hex(fileAtPath: folderURL.appendingPathComponent("ring-phone-2026-11-19.db.gz").path),
                        snapshot.sha256)
     }
 
@@ -155,8 +159,8 @@ final class PhoneBackupSaveTests: XCTestCase {
         XCTAssertEqual(saved.written.folder, "folder-1")
         XCTAssertFalse(saved.wroteMarker)
         XCTAssertEqual(try bytes("roshi-ring-backups.json"), PhoneBackupFolder.markerData(owner: me, folder: "folder-1"))
-        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp",
-                                        "rename .ring-phone-2026-11-19.db.tmp ring-phone-2026-11-19.db"])
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.gz.tmp",
+                                        "rename .ring-phone-2026-11-19.db.gz.tmp ring-phone-2026-11-19.db.gz"])
     }
 
     /// The backup's real name is only ever made by renaming a whole, size-checked temporary copy.
@@ -173,22 +177,22 @@ final class PhoneBackupSaveTests: XCTestCase {
             case "rename":
                 XCTAssertTrue(parts[1].hasSuffix(".tmp"), change)
             case "replace":
-                XCTAssertEqual(parts[1], "ring-phone-2026-11-19.db", change)
-                XCTAssertEqual(parts[2], ".ring-phone-2026-11-19.db.tmp", change)
+                XCTAssertEqual(parts[1], "ring-phone-2026-11-19.db.gz", change)
+                XCTAssertEqual(parts[2], ".ring-phone-2026-11-19.db.gz.tmp", change)
             default:
                 XCTFail(change)
             }
         }
-        XCTAssertEqual(try names(), ["roshi-ring-backups.json", "ring-phone-2026-11-19.db"])
+        XCTAssertEqual(try names(), ["roshi-ring-backups.json", "ring-phone-2026-11-19.db.gz"])
     }
 
     func testACutOffCopyLeavesOnlyTheTemporaryName() throws {
         try adoptAsMine()
         folder.cutOffCopyAfter = 100
         XCTAssertEqual(save(), .failure(.notSaved))
-        XCTAssertFalse(try names().contains("ring-phone-2026-11-19.db"))
-        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.tmp").count, 100)
-        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp (cut off)"])
+        XCTAssertFalse(try names().contains("ring-phone-2026-11-19.db.gz"))
+        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.gz.tmp").count, 100)
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.gz.tmp (cut off)"])
     }
 
     /// A leftover copy under today's temporary name (here a cut-off one) never blocks a later try the same
@@ -197,23 +201,24 @@ final class PhoneBackupSaveTests: XCTestCase {
         try adoptAsMine()
         folder.cutOffCopyAfter = 100
         XCTAssertEqual(save(), .failure(.notSaved))
-        let leftover = try bytes(".ring-phone-2026-11-19.db.tmp")
+        let leftover = try bytes(".ring-phone-2026-11-19.db.gz.tmp")
         folder.cutOffCopyAfter = nil
         let saved = try save().get()
-        XCTAssertEqual(saved.written, WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: snapshot.bytes))
-        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp (cut off)",
-                                        "copy .ring-phone-2026-11-19.1.db.tmp",
-                                        "rename .ring-phone-2026-11-19.1.db.tmp ring-phone-2026-11-19.db"])
-        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.tmp"), leftover)
-        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
-        XCTAssertEqual(try names(), [PhoneBackupFolder.markerName, ".ring-phone-2026-11-19.db.tmp",
-                                     "ring-phone-2026-11-19.db"])
+        XCTAssertEqual(saved.written, WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: snapshot.bytes,
+                                                  contentSHA256: snapshot.contentSHA256))
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.gz.tmp (cut off)",
+                                        "copy .ring-phone-2026-11-19.1.db.gz.tmp",
+                                        "rename .ring-phone-2026-11-19.1.db.gz.tmp ring-phone-2026-11-19.db.gz"])
+        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.gz.tmp"), leftover)
+        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db.gz"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        XCTAssertEqual(try names(), [PhoneBackupFolder.markerName, ".ring-phone-2026-11-19.db.gz.tmp",
+                                     "ring-phone-2026-11-19.db.gz"])
         // The next day writes under its own first temporary name; the leftover still stays as it was.
         let next = try save(day: RingDay(iso: "2026-11-20")!).get()
         XCTAssertEqual(next.written.day, "2026-11-20")
-        XCTAssertEqual(Array(folder.changes.suffix(2)), ["copy .ring-phone-2026-11-20.db.tmp",
-                                                         "rename .ring-phone-2026-11-20.db.tmp ring-phone-2026-11-20.db"])
-        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.tmp"), leftover)
+        XCTAssertEqual(Array(folder.changes.suffix(2)), ["copy .ring-phone-2026-11-20.db.gz.tmp",
+                                                         "rename .ring-phone-2026-11-20.db.gz.tmp ring-phone-2026-11-20.db.gz"])
+        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.gz.tmp"), leftover)
     }
 
     func testACopyWhoseSizeDiffersIsNeverPutInPlace() throws {
@@ -221,12 +226,12 @@ final class PhoneBackupSaveTests: XCTestCase {
         let short = PhoneBackupCopy(path: snapshot.path, bytes: snapshot.bytes + 1, sha256: snapshot.sha256)
         XCTAssertEqual(PhoneBackupSave.save(short, day: today, into: folder, owner: me, written: [], newFolder: "x"),
                        .failure(.notSaved))
-        XCTAssertFalse(try names().contains("ring-phone-2026-11-19.db"))
+        XCTAssertFalse(try names().contains("ring-phone-2026-11-19.db.gz"))
         // The copy left under the temporary name does not block the next try that day.
-        let leftover = try bytes(".ring-phone-2026-11-19.db.tmp")
+        let leftover = try bytes(".ring-phone-2026-11-19.db.gz.tmp")
         XCTAssertEqual(try save().get().written.day, "2026-11-19")
-        XCTAssertEqual(folder.changes.last, "rename .ring-phone-2026-11-19.1.db.tmp ring-phone-2026-11-19.db")
-        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.tmp"), leftover)
+        XCTAssertEqual(folder.changes.last, "rename .ring-phone-2026-11-19.1.db.gz.tmp ring-phone-2026-11-19.db.gz")
+        XCTAssertEqual(try bytes(".ring-phone-2026-11-19.db.gz.tmp"), leftover)
     }
 
     /// A leftover marker under its temporary name (the marker's create worked, then the rename did not, or
@@ -240,24 +245,24 @@ final class PhoneBackupSaveTests: XCTestCase {
         XCTAssertEqual(folder.changes, [
             "create .roshi-ring-backups.1.json.tmp",
             "rename .roshi-ring-backups.1.json.tmp roshi-ring-backups.json",
-            "copy .ring-phone-2026-11-19.db.tmp",
-            "rename .ring-phone-2026-11-19.db.tmp ring-phone-2026-11-19.db",
+            "copy .ring-phone-2026-11-19.db.gz.tmp",
+            "rename .ring-phone-2026-11-19.db.gz.tmp ring-phone-2026-11-19.db.gz",
         ])
         XCTAssertEqual(try bytes(".roshi-ring-backups.json.tmp"), Data("a marker that was cut off".utf8))
         XCTAssertEqual(try bytes(PhoneBackupFolder.markerName), PhoneBackupFolder.markerData(owner: me, folder: "folder-new"))
-        XCTAssertEqual(try names(), [".roshi-ring-backups.json.tmp", PhoneBackupFolder.markerName, "ring-phone-2026-11-19.db"])
+        XCTAssertEqual(try names(), [".roshi-ring-backups.json.tmp", PhoneBackupFolder.markerName, "ring-phone-2026-11-19.db.gz"])
     }
 
     /// A temporary name listed only as an iCloud stand-in is taken too: the next name is used.
     func testATemporaryNameStillInICloudIsTaken() throws {
         try put("..roshi-ring-backups.json.tmp.icloud", "stand-in")
-        try put("..ring-phone-2026-11-19.db.tmp.icloud", "stand-in")
+        try put("..ring-phone-2026-11-19.db.gz.tmp.icloud", "stand-in")
         _ = try save().get()
         XCTAssertEqual(folder.changes, [
             "create .roshi-ring-backups.1.json.tmp",
             "rename .roshi-ring-backups.1.json.tmp roshi-ring-backups.json",
-            "copy .ring-phone-2026-11-19.1.db.tmp",
-            "rename .ring-phone-2026-11-19.1.db.tmp ring-phone-2026-11-19.db",
+            "copy .ring-phone-2026-11-19.1.db.gz.tmp",
+            "rename .ring-phone-2026-11-19.1.db.gz.tmp ring-phone-2026-11-19.db.gz",
         ])
     }
 
@@ -285,26 +290,26 @@ final class PhoneBackupSaveTests: XCTestCase {
         // A folder that has its marker needs no marker name, so it still gets its copy.
         try adoptAsMine()
         XCTAssertEqual(try save().get().written.folder, "folder-1")
-        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp",
-                                        "rename .ring-phone-2026-11-19.db.tmp ring-phone-2026-11-19.db"])
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.gz.tmp",
+                                        "rename .ring-phone-2026-11-19.db.gz.tmp ring-phone-2026-11-19.db.gz"])
     }
 
     // MARK: - Today's file
 
     func testOwnCopyOfTodayIsReplaced() throws {
         try adoptAsMine()
-        try put("ring-phone-2026-11-19.db", "an earlier copy of today")
+        try put("ring-phone-2026-11-19.db.gz", "an earlier copy of today")
         let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 24)
         let saved = try save(written: [mine]).get()
         XCTAssertTrue(saved.replacedOwnCopy)
-        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
-        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.tmp",
-                                        "replace ring-phone-2026-11-19.db .ring-phone-2026-11-19.db.tmp"])
+        XCTAssertEqual(try bytes("ring-phone-2026-11-19.db.gz"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.gz.tmp",
+                                        "replace ring-phone-2026-11-19.db.gz .ring-phone-2026-11-19.db.gz.tmp"])
     }
 
     func testAnotherInstallsFileForTodayIsLeftAlone() throws {
         try adoptAsMine()
-        try put("ring-phone-2026-11-19.db", "another install's copy")
+        try put("ring-phone-2026-11-19.db.gz", "another install's copy")
         let before = try contents()
         // Not in `written`, written under another folder number, or with another size: never this install's.
         for written in [[], [WrittenCopy(folder: "folder-2", day: "2026-11-19", bytes: 22)],
@@ -317,7 +322,7 @@ final class PhoneBackupSaveTests: XCTestCase {
 
     func testAStandInForTodayIsLeftAlone() throws {
         try adoptAsMine()
-        try put(".ring-phone-2026-11-19.db.icloud", "stand-in")
+        try put(".ring-phone-2026-11-19.db.gz.icloud", "stand-in")
         let before = try contents()
         XCTAssertEqual(save(written: [WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: snapshot.bytes)]),
                        .failure(.todayTaken))
@@ -386,15 +391,15 @@ final class PhoneBackupSaveTests: XCTestCase {
         let marker = try bytes(PhoneBackupFolder.markerName)
         var written: [WrittenCopy] = []
         for iso in ["2026-11-17", "2026-11-18", "2026-11-19", "2026-11-19"] {
-            let saved = try save(written: written, day: RingDay(iso: iso)!).get()
+            let saved = try save(written: written, day: RingDay(iso: iso)!, skipIfUnchanged: false).get()
             written.append(saved.written)
         }
         for (name, text) in others { XCTAssertEqual(try bytes(name), Data(text.utf8), name) }
         XCTAssertEqual(try bytes(PhoneBackupFolder.markerName), marker)
-        XCTAssertEqual(try names(), Set(others.keys).union([PhoneBackupFolder.markerName, "ring-phone-2026-11-17.db",
-                                                             "ring-phone-2026-11-18.db", "ring-phone-2026-11-19.db"]))
+        XCTAssertEqual(try names(), Set(others.keys).union([PhoneBackupFolder.markerName, "ring-phone-2026-11-17.db.gz",
+                                                             "ring-phone-2026-11-18.db.gz", "ring-phone-2026-11-19.db.gz"]))
         XCTAssertEqual(folder.changes.filter { $0.hasPrefix("replace") },
-                       ["replace ring-phone-2026-11-19.db .ring-phone-2026-11-19.db.tmp"])
+                       ["replace ring-phone-2026-11-19.db.gz .ring-phone-2026-11-19.db.gz.tmp"])
     }
 
     // MARK: - The check before a snapshot
