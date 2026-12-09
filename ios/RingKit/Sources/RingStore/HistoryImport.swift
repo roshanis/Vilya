@@ -213,9 +213,33 @@ extension RingDatabase {
             return HistoryImportReport(sourceName: name, sha256: digest, alreadyImported: true, tables: [:],
                                        missingTables: [])
         }
+        var extractedDir: URL?
+        defer {
+            if let extractedDir { try? FileManager.default.removeItem(at: extractedDir) }
+        }
+        let openPath: String
+        if BackupGzip.isGzipFile(atPath: path) {
+            let work = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ring-import-gz-" + UUID().uuidString, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+                extractedDir = work
+                let dbPath = work.appendingPathComponent("backup.db").path
+                try BackupGzip.decompress(from: path, to: dbPath)
+                openPath = dbPath
+            } catch BackupGzipError.corrupt(let why) {
+                throw HistoryImportError.damaged(why)
+            } catch {
+                throw HistoryImportError.cannotRead(String(describing: error))
+            }
+        } else if path.lowercased().hasSuffix(".gz") {
+            throw HistoryImportError.notSQLite
+        } else {
+            openPath = path
+        }
         let src: SQLiteConnection
         do {
-            src = try SQLiteConnection.openReadOnly(path: path)
+            src = try SQLiteConnection.openReadOnly(path: openPath)
         } catch let error as SQLiteError {
             throw HistoryImportError.cannotRead(error.description)
         }

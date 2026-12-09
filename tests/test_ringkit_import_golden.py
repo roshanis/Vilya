@@ -197,10 +197,11 @@ def test_backup_names_follow_backup_db_sh():
     script = (ROOT / "backup_db.sh").read_text()
     assert 'DAY=$(date +%F)' in script
     assert 'DEST="$ICLOUD/Colmi Ring Backups"' in script
-    assert '"$DEST/ring-$DAY.db"' in script
-    assert 'ITMP="$DEST/.ring-$DAY.db.$$.tmp"' in script   # this run's own temp file, then a rename
-    assert 'mv -f "$ITMP" "$DEST/ring-$DAY.db"' in script
+    assert 'TARGET="backups/daily/ring-$DAY.db.gz"' in script
+    assert 'ITMP="$DEST/.$TARGET_NAME.$$.tmp"' in script   # this run's own temp file, then a rename
+    assert 'mv -f "$ITMP" "$DEST/$TARGET_NAME"' in script
     swift = (SOURCES / "RingStore" / "MacBackupName.swift").read_text()
+    assert '"ring-\\(day.iso).db.gz"' in swift
     assert '"ring-\\(day.iso).db"' in swift
     assert 'folderName = "Colmi Ring Backups"' in swift
 
@@ -226,7 +227,8 @@ def test_swift_import_keeps_the_raw_rules():
 def test_no_network_or_identifiers_in_the_import_code():
     for path in [IMPORT_SWIFT, SOURCES / "RingStore" / "MacBackupName.swift", SOURCES / "RingStore" / "SHA256.swift",
                  SOURCES / "RingStore" / "PhoneBackupName.swift", SOURCES / "RingStore" / "PhoneBackup.swift",
-                 SOURCES / "RingStore" / "PhoneBackupFolder.swift", SOURCES / "RingStore" / "PhoneBackupSave.swift"]:
+                 SOURCES / "RingStore" / "PhoneBackupFolder.swift", SOURCES / "RingStore" / "PhoneBackupSave.swift",
+                 SOURCES / "RingStore" / "BackupGzip.swift"]:
         text = path.read_text()
         assert "URLSession" not in text
         assert re.search(r"(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}", text) is None
@@ -249,8 +251,11 @@ def test_a_phone_backup_is_brought_back_under_no_deletes():
 
 def test_phone_backup_names_never_match_the_macs():
     phone = (SOURCES / "RingStore" / "PhoneBackupName.swift").read_text()
+    assert '"ring-phone-\\(day.iso).db.gz"' in phone
     assert '"ring-phone-\\(day.iso).db"' in phone
-    assert '".ring-phone-\\(day.iso).db.tmp"' in phone
+    assert '".ring-phone-\\(day.iso)\\(ext).tmp"' in phone
+    assert "core.utf8.count == 27" in phone
     assert "core.utf8.count == 24" in phone
     mac = (SOURCES / "RingStore" / "MacBackupName.swift").read_text()
+    assert "core.utf8.count == 21" in mac
     assert "core.utf8.count == 18" in mac
