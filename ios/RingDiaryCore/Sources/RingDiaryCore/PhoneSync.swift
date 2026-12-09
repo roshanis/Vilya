@@ -248,7 +248,9 @@ public enum OpenSync: Equatable, Sendable {
 
 /// When the phone syncs the ring by itself.
 ///
-/// - An automatic sync starts at most once every 6 hours (`minimumGap`).
+/// - An automatic sync starts at most once every 6 hours (`minimumGap`), except one evening read from
+///   22:30 when the 6 hours would carry the next one past 23:30 (`eveningMinute`): the ring hands
+///   over stress for the current day only, so the evening's stress would otherwise be lost.
 /// - Mornings come first: no automatic sync starts between midnight and the wake time (07:30, or the
 ///   wake time the person chose on the Ring tab); one
 ///   that would fall in those hours waits for the wake time, so last night is read once it is over.
@@ -303,6 +305,15 @@ public struct AutoSyncPolicy: Sendable {
     /// late in the evening would push the next morning's full pull back for an early wake time, and a
     /// sleep reply must not arrive across midnight (its days are counted back from the day it arrives).
     public var nightRereadEndMinute: Int
+    /// Minutes after midnight: the evening read (#116). The ring hands over stress for the current day
+    /// only, so whatever it records after the day's last sync is lost at midnight. When the 6-hour gap
+    /// would carry the next automatic sync past `eveningEndMinute` (23:30, into the night hold), one automatic
+    /// sync may start from 22:30 instead, at most once an evening. It never ends less than `minimumGap`
+    /// before the next wake time (`eveningEnd`), so the morning's full pull is never pushed back.
+    public var eveningMinute: Int
+    public var eveningEndMinute: Int
+    /// The evening read comes only when the last good sync is at least this much older than its start.
+    public var eveningAfter: TimeInterval = 2 * 3600
     public var calendar: Calendar
 
     public init(minimumGap: TimeInterval = 6 * 3600, wakeMinute: Int = 7 * 60 + 30,
@@ -310,6 +321,7 @@ public struct AutoSyncPolicy: Sendable {
                 retryAfterHold: TimeInterval = 6 * 3600, openRetry: TimeInterval = 5 * 60,
                 openFreshness: TimeInterval = 30 * 60, nightRereadGap: TimeInterval = 45 * 60,
                 maxNightRereads: Int = 3, nightRereadEndMinute: Int = 22 * 60,
+                eveningMinute: Int = 22 * 60 + 30, eveningEndMinute: Int = 23 * 60 + 30,
                 calendar: Calendar = .current) {
         self.minimumGap = minimumGap
         self.wakeMinute = wakeMinute
@@ -321,6 +333,8 @@ public struct AutoSyncPolicy: Sendable {
         self.nightRereadGap = nightRereadGap
         self.maxNightRereads = maxNightRereads
         self.nightRereadEndMinute = nightRereadEndMinute
+        self.eveningMinute = eveningMinute
+        self.eveningEndMinute = eveningEndMinute
         self.calendar = calendar
     }
 
@@ -372,14 +386,37 @@ public struct AutoSyncPolicy: Sendable {
     /// The earliest time an automatic sync may start, at or after `now`. Equal to `now` when one may
     /// start at once.
     public func nextAutoSync(_ log: PhoneSyncLog, now: Date) -> Date {
+        // The evening read: when the gap would run past this evening's window, the window's start counts
+        // instead (once an evening: after it, the last good sync is inside the window), as long as the
+        // sync can still start inside the window and the last good sync is `eveningAfter` (2 hours) older
+        // than the window's start.
+        let start = time(eveningMinute, on: now)
+        let end = eveningEnd(on: now)
+        if let good = log.lastGoodSync, start < end, good <= start.addingTimeInterval(-eveningAfter),
+           good.addingTimeInterval(minimumGap) > end {
+            let evening = nextAutoSync(log, now: now, gapEnd: start)
+            if evening < end { return evening }
+        }
+        return nextAutoSync(log, now: now, gapEnd: log.lastGoodSync.map { $0.addingTimeInterval(minimumGap) })
+    }
+
+    private func nextAutoSync(_ log: PhoneSyncLog, now: Date, gapEnd: Date?) -> Date {
         var next = now
-        if let good = log.lastGoodSync { next = max(next, good.addingTimeInterval(minimumGap)) }
+        if let gapEnd { next = max(next, gapEnd) }
         if log.lastAttemptFailed, let tried = log.lastAttempt {
             next = max(next, tried.addingTimeInterval(retryAfterFailure))
         }
         if let held = log.heldBySystemAt { next = max(next, held.addingTimeInterval(retryAfterHold)) }
         if inNightHold(next) { next = wake(on: next) }
         return next
+    }
+
+    /// The end of the evening read's window on `date`'s day: `eveningEndMinute` (23:30), or earlier so that
+    /// it ends at least `minimumGap` before the next day's wake time (23:00 for a 05:00 wake time). It ends
+    /// before midnight so no reply is dated by the next day.
+    public func eveningEnd(on date: Date) -> Date {
+        let latest = wakeMinute + 24 * 60 - Int(minimumGap / 60)
+        return time(min(eveningEndMinute, latest), on: date)
     }
 
     /// Whether an automatic sync may start now.

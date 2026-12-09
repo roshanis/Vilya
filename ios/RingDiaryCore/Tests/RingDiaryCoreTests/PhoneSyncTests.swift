@@ -34,6 +34,50 @@ final class AutoSyncRuleTests: XCTestCase {
         XCTAssertTrue(policy.isDue(log, now: t("2026-11-16T18:30")))
     }
 
+    // #116: the ring hands over stress for the current day only, so one evening read may come early.
+    func testOneEveningReadWhenTheGapWouldRunPastTheEvening() {
+        // Last sync at 19:30: six hours later is 01:30, past the window (22:30 to 23:30), so 22:30.
+        let log = PhoneSyncLog(lastGoodSync: t("2026-11-16T19:30"), lastFullSync: t("2026-11-16T07:30"))
+        XCTAssertEqual(policy.nextAutoSync(log, now: t("2026-11-16T20:00")), t("2026-11-16T22:30"))
+        XCTAssertFalse(policy.isDue(log, now: t("2026-11-16T22:29")))
+        XCTAssertTrue(policy.isDue(log, now: t("2026-11-16T22:30")))
+        XCTAssertTrue(policy.isDue(log, now: t("2026-11-16T23:29")))
+        // Once it ran, the next one waits for the morning as before.
+        let after = PhoneSyncLog(lastGoodSync: t("2026-11-16T22:40"), lastFullSync: t("2026-11-16T07:30"))
+        XCTAssertEqual(policy.nextAutoSync(after, now: t("2026-11-16T22:45")), t("2026-11-17T07:30"))
+    }
+
+    func testNoEveningReadWhenTheGapEndsInsideTheEvening() {
+        // Last sync at 17:00: six hours later is 23:00, inside the window, so the gap stands.
+        let log = PhoneSyncLog(lastGoodSync: t("2026-11-16T17:00"), lastFullSync: t("2026-11-16T07:30"))
+        XCTAssertEqual(policy.nextAutoSync(log, now: t("2026-11-16T18:00")), t("2026-11-16T23:00"))
+        // Last sync at 22:35, inside the window: nothing more that evening.
+        let late = PhoneSyncLog(lastGoodSync: t("2026-11-16T22:35"), lastFullSync: t("2026-11-16T07:30"))
+        XCTAssertEqual(policy.nextAutoSync(late, now: t("2026-11-16T23:00")), t("2026-11-17T07:30"))
+    }
+
+    func testNoEveningReadAfterTheWindowOrInTheNight() {
+        let log = PhoneSyncLog(lastGoodSync: t("2026-11-16T19:00"), lastFullSync: t("2026-11-16T07:30"))
+        XCTAssertEqual(policy.nextAutoSync(log, now: t("2026-11-16T23:35")), t("2026-11-17T07:30"))
+        XCTAssertEqual(policy.nextAutoSync(log, now: t("2026-11-17T02:00")), t("2026-11-17T07:30"))
+    }
+
+    func testAnEarlyWakeTimeEndsTheEveningSooner() {
+        // Wake at 05:00: the evening read must end 6 hours before, at 23:00.
+        let early = AutoSyncPolicy.forWake(5 * 60, calendar: cal())
+        XCTAssertEqual(early.eveningEnd(on: t("2026-11-16T12:00")), t("2026-11-16T23:00"))
+        let log = PhoneSyncLog(lastGoodSync: t("2026-11-16T18:00"), lastFullSync: t("2026-11-16T05:00"))
+        XCTAssertEqual(early.nextAutoSync(log, now: t("2026-11-16T19:00")), t("2026-11-16T22:30"))
+        XCTAssertEqual(early.nextAutoSync(log, now: t("2026-11-16T23:10")), t("2026-11-17T05:00"))
+        // A failed try still waits its 30 minutes.
+        var failed = log
+        failed.lastAttempt = t("2026-11-16T22:31")
+        failed.lastAttemptFailed = true
+        XCTAssertEqual(early.nextAutoSync(failed, now: t("2026-11-16T22:35")), t("2026-11-17T05:00"))
+        failed.lastAttempt = t("2026-11-16T22:29")
+        XCTAssertEqual(early.nextAutoSync(failed, now: t("2026-11-16T22:35")), t("2026-11-16T22:59"))
+    }
+
     func testNoAutomaticSyncInTheNightItWaitsForTheMorning() {
         // Last sync at 22:00: six hours later is 04:00, in the night, so the next one waits for 07:30.
         let evening = PhoneSyncLog(lastGoodSync: t("2026-11-15T22:00"))
@@ -195,11 +239,14 @@ final class PendingConnectTests: XCTestCase {
         }
         XCTAssertEqual(syncs.first, t("2026-11-16T07:30"))
         for (earlier, later) in zip(syncs, syncs.dropFirst()) {
-            XCTAssertGreaterThanOrEqual(later.timeIntervalSince(earlier), 6 * 3600)
+            // The one evening read (22:30) may come 3 hours after the last sync; every other sync waits 6.
+            let parts = cal().dateComponents([.hour, .minute], from: later)
+            let evening = parts.hour == 22 && parts.minute == 30
+            XCTAssertGreaterThanOrEqual(later.timeIntervalSince(earlier), (evening ? 3 : 6) * 3600)
         }
         for sync in syncs { XCTAssertFalse(policy.inNightHold(sync), "\(sync)") }
-        // 07:30, 13:30, 19:30 each day (01:30 is in the night hold).
-        XCTAssertEqual(syncs.count, 9)
+        // 07:30, 13:30, 19:30 and the evening read at 22:30 each day (01:30 is in the night hold).
+        XCTAssertEqual(syncs.count, 12)
     }
 
     func testAConnectionTheAppCannotUseIsLetGo() {
@@ -854,9 +901,10 @@ final class NightRereadTests: XCTestCase {
         // is opened every 10 minutes all day.
         let day = aDayOfOpens(from: "2026-11-16T07:50", every: 10, holding: .missing) { _ in .missing }
         // One whole sync on opening the app, at the first open at least 45 minutes after the pull. The
-        // two tries that are left go with the automatic syncs, 6 hours apart, which run in any case.
+        // two tries that are left go with the automatic syncs, 6 hours apart, which run in any case. The
+        // evening read at 22:30 (#116) asks for no night (none is asked from 22:00 on).
         XCTAssertEqual(day.asked, [t("2026-11-16T08:30"), t("2026-11-16T14:30"), t("2026-11-16T20:30")])
-        XCTAssertEqual(day.wholeSyncs, day.asked)
+        XCTAssertEqual(day.wholeSyncs, day.asked + [t("2026-11-16T22:30")])
         XCTAssertEqual(day.log.nightRereads, 3)
     }
 
@@ -877,7 +925,8 @@ final class NightRereadTests: XCTestCase {
         let day = aDayOfOpens(from: "2026-11-16T07:50", every: 20, holding: night) { _ in night }
         // One more read of the night, 50 minutes after the pull, and no other all day.
         XCTAssertEqual(day.asked, [t("2026-11-16T08:30")])
-        XCTAssertEqual(day.wholeSyncs, [t("2026-11-16T08:30"), t("2026-11-16T14:30"), t("2026-11-16T20:30")])
+        XCTAssertEqual(day.wholeSyncs, [t("2026-11-16T08:30"), t("2026-11-16T14:30"), t("2026-11-16T20:30"),
+                                        t("2026-11-16T22:30")])
         XCTAssertEqual(day.log.nightRereads, 1)
     }
 
@@ -913,7 +962,8 @@ final class NightRereadTests: XCTestCase {
         let night = NightOnPhone.ended(t("2026-11-16T07:10"))
         let ordinary = aDayOfAutomaticSyncs(holding: night, ringNight: night)
         XCTAssertEqual(ordinary.asked, [t("2026-11-16T13:40")])
-        XCTAssertEqual(ordinary.wholeSyncs, [t("2026-11-16T13:40"), t("2026-11-16T19:40")])
+        // The evening read (#116) adds 22:30; it asks for no night.
+        XCTAssertEqual(ordinary.wholeSyncs, [t("2026-11-16T13:40"), t("2026-11-16T19:40"), t("2026-11-16T22:30")])
         XCTAssertEqual(ordinary.log.nightRereads, 1)
         // A lie-in (the night cut at 07:35, in fact it ran to 09:30): the 13:40 sync brings the whole
         // night and the 19:40 one finds it unchanged. The same two syncs as on any day: only what they

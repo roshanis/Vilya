@@ -8,6 +8,9 @@ Labels (as stored in raw_packets):
   stress:<YYYY-MM-DD>   0x37 replies for that day
   big:<name>            big-data V2 frames/chunks; days_ago is relative to `at`,
                         the moment the reply arrived (not the sync start)
+
+A reading or night dated more than FUTURE_LIMIT after `at` is not stored: the ring's
+clock was wrong when it was taken. The raw reply is still kept in raw_packets.
 """
 from datetime import datetime, timedelta
 
@@ -15,6 +18,15 @@ import parsers as P
 import store
 
 DERIVED_KINDS = ("steps", "calories", "distance", "hr", "hrv", "stress", "spo2", "temp")
+
+# A reading dated later than this after the reply arrived came from a wrong ring clock.
+FUTURE_LIMIT = timedelta(days=1)
+
+
+def not_future(rows, at: datetime, when=lambda row: row[0]) -> list:
+    """`rows` without the ones dated more than FUTURE_LIMIT after `at`."""
+    limit = at + FUTURE_LIMIT
+    return [r for r in rows if when(r) <= limit]
 
 
 def day_for(days_ago: int, at: datetime) -> datetime:
@@ -32,22 +44,25 @@ def ingest(db, label: str, packets, at: datetime) -> dict:
     kind = label.split(":", 1)[0]
     pk = [bytes(p) for p in packets]
     if kind == "steps":
-        return {"steps": store.upsert_steps(db, P.parse_steps(pk))}
+        return {"steps": store.upsert_steps(db, not_future(P.parse_steps(pk), at))}
     if kind == "hr":
-        return {"hr": store.upsert_series(db, "hr", P.parse_hr_log(pk, _date(label)))}
+        return {"hr": store.upsert_series(db, "hr", not_future(P.parse_hr_log(pk, _date(label)), at))}
     if kind == "hrv":
-        return {"hrv": store.upsert_series(db, "hrv", P.parse_hrv(pk, _date(label)))}
+        return {"hrv": store.upsert_series(db, "hrv", not_future(P.parse_hrv(pk, _date(label)), at))}
     if kind == "stress":
-        return {"stress": store.upsert_series(db, "stress", P.parse_stress(pk, _date(label)))}
+        return {"stress": store.upsert_series(db, "stress", not_future(P.parse_stress(pk, _date(label)), at))}
     if kind == "big":
         out = {}
         for f in P.reassemble_bigdata(pk):  # route by the frame's own type byte
             if f[1] == 0x2A:
-                out["spo2"] = out.get("spo2", 0) + store.upsert_series(db, "spo2", P.parse_spo2(f, at))
+                rows = not_future(P.parse_spo2(f, at), at)
+                out["spo2"] = out.get("spo2", 0) + store.upsert_series(db, "spo2", rows)
             elif f[1] == 0x25:
-                out["temp"] = out.get("temp", 0) + store.upsert_series(db, "temp", P.parse_temperature(f, at))
+                rows = not_future(P.parse_temperature(f, at), at)
+                out["temp"] = out.get("temp", 0) + store.upsert_series(db, "temp", rows)
             elif f[1] == 0x27:
-                out["sleep_sessions"] = out.get("sleep_sessions", 0) + store.upsert_sleep(db, P.parse_sleep(f, at))
+                nights = not_future(P.parse_sleep(f, at), at, when=lambda night: night["start"])
+                out["sleep_sessions"] = out.get("sleep_sessions", 0) + store.upsert_sleep(db, nights)
         return out
     return {}
 
