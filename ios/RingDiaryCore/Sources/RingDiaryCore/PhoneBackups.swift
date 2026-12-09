@@ -168,7 +168,7 @@ public enum PhoneBackupWording {
 
     public static let chooseFolder = "Choose a folder for backups"
     public static let footerOff =
-        "Roshi Ring can keep a copy of this phone's ring history in a folder you choose. Make a new folder in iCloud Drive for it, so the copies are safe if this phone is lost. Nothing is copied until you choose a folder."
+        "Roshi Ring can keep a copy of this phone's ring history in a folder you choose. Make a new folder in iCloud Drive for it, so the copies are safe if this phone is lost. Each copy is locked first, so only your Apple devices can open it. Nothing is copied until you choose a folder."
 
     // MARK: the alert before the folder picker
 
@@ -184,7 +184,7 @@ public enum PhoneBackupWording {
 
     /// The alert's message, with the size of the phone's database now.
     public static func alertMessage(databaseBytes: Int64) -> String {
-        "Roshi Ring will save a copy of this phone's ring history in the folder you choose: once when you choose it, and again each time you tap Back up now. Each copy is about \(megabytes(databaseBytes)) MB. In iCloud Drive, iCloud uploads the copies to your Apple account, and may use mobile data for it. Make a new folder that only you use: anyone you share the folder with can see the copies."
+        "Roshi Ring will save a copy of this phone's ring history in the folder you choose: once when you choose it, and again each time you tap Back up now. Each copy is about \(megabytes(databaseBytes)) MB. Each copy is locked on this phone before it is saved, with a key kept in your iCloud Keychain, which Apple can't read. A new iPhone signed in to the same Apple account can open the copies. If iCloud Keychain is off, the key stays on this phone only, and the copies can't be opened without it. In iCloud Drive, iCloud uploads the copies to your Apple account, and may use mobile data for it. Make a new folder that only you use: anyone you share the folder with can see the copies."
     }
 
     // MARK: on
@@ -201,7 +201,7 @@ public enum PhoneBackupWording {
     public static let stopConfirm = "Stop backups"
     public static let stopCancel = "Cancel"
     public static let footerOn =
-        "Roshi Ring saves a copy of this phone's ring history in this folder each time you tap Back up now, one file per day. Another backup on the same day takes the place of that day's copy, and only if this phone made it. Roshi Ring never deletes anything in this folder. Your Mac sees this folder if it uses the same Apple account."
+        "Roshi Ring saves a copy of this phone's ring history in this folder each time you tap Back up now, one file per day. Another backup on the same day takes the place of that day's copy, and only if this phone made it. Roshi Ring never deletes anything in this folder. The copies are locked: only Roshi Ring, with the key in your iCloud Keychain, can open them."
 
     /// "Not yet"; "Today 07:45"; "Yesterday 07:45"; otherwise "17 Nov 07:45" (the day in the order of
     /// `locale`, always a 24-hour time). Days are those of `calendar`.
@@ -244,6 +244,8 @@ public enum PhoneBackupWording {
         case busy
         /// The phone has no ring data yet, so there is nothing to back up.
         case noData
+        /// The key that locks the copies could not be read or made (#128); nothing was saved.
+        case noKey
 
         /// The form of this line for a folder the person has just picked rather than the folder in use: it
         /// names no button that may not be on screen and never blames the folder in use.
@@ -278,6 +280,8 @@ public enum PhoneBackupWording {
             return "A ring sync is running. Try again when it's done."
         case .noData:
             return "There's nothing to back up yet. Back up now works after this phone's first ring sync."
+        case .noKey:
+            return "Roshi Ring couldn't read the key that locks your backups, so nothing was saved. Unlock this iPhone and tap Back up now again."
         }
     }
 
@@ -289,5 +293,5 @@ public enum PhoneBackupWording {
 
     /// The Ring tab's About sentence about the internet, now that backups may go to iCloud Drive.
     public static let aboutInternet =
-        "It never sends anything over the internet itself. If you keep backups in iCloud Drive, iCloud uploads them to your Apple account."
+        "It never sends anything over the internet itself. If you keep backups in iCloud Drive, iCloud uploads them, locked, to your Apple account."
 }

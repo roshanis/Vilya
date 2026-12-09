@@ -8,6 +8,7 @@
 // store.no_deletes), and a V2 frame whose CRC fails (docs/PROTOCOL.md §3) is stored raw but not decoded.
 // The day's numbers are computed from the database with RingScores' ports of store.day_metrics
 // and store.sleep_for_day, so the phone shows what the Mac's dashboard would show for the same rows.
+import Foundation
 import RingDecode
 import RingIngest
 import RingProtocol
@@ -114,6 +115,29 @@ public final class RingHistory {
         try database.withNoDeletes {
             try database.importHistory(fromBackupAt: path, now: now, kind: HistoryImport.phoneBackupKind)
         }
+    }
+
+    /// Imports a phone backup that may be locked (#128): a locked copy is opened with whichever of `keys`
+    /// locked it, into a temporary file that is removed afterwards, then imported as `importPhoneBackup`
+    /// does; a plain copy from before locking is imported as it is. Throws `BackupLockError.wrongKey`
+    /// when none of `keys` locked it (nothing is imported), `.damaged` when it does not open.
+    @discardableResult
+    public func importPhoneBackup(atPath path: String, keys: [Data], sealer: BackupSealer,
+                                  now: WallMinute) throws -> HistoryImportReport {
+        let file = try Data(contentsOf: URL(fileURLWithPath: path))
+        guard BackupLock.isLocked(file) else { return try importPhoneBackup(atPath: path, now: now) }
+        guard let key = BackupLock.key(for: file, among: keys) else {
+            _ = try BackupLockHeader.read(file)   // a newer version says so first
+            throw BackupLockError.wrongKey
+        }
+        let plain = try BackupLock.unlock(file, key: key, sealer: sealer)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phone-restore-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let opened = dir.appendingPathComponent(URL(fileURLWithPath: path).lastPathComponent)
+        guard FileManager.default.createFile(atPath: opened.path, contents: plain) else { throw BackupLockError.damaged }
+        return try importPhoneBackup(atPath: opened.path, now: now)
     }
 
     /// A checked copy of the whole history in the new file `path`, made through SQLite's own backup

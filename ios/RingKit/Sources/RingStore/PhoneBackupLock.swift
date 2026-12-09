@@ -141,3 +141,26 @@ public struct AESGCMBackupSealer: BackupSealer {
     }
 }
 #endif
+
+extension BackupLock {
+    /// The checked copy `copy` locked with `key`, written as the new file `copy.path + ".locked"` beside
+    /// it (the same temporary folder, which the app removes afterwards). The plain copy is left where it
+    /// is for the caller to remove; only the locked one is ever put into the backups folder.
+    public static func lockCopy(_ copy: PhoneBackupCopy, key: Data, sealer: BackupSealer) throws -> PhoneBackupCopy {
+        let plain = try Data(contentsOf: URL(fileURLWithPath: copy.path))
+        guard Int64(plain.count) == copy.bytes else { throw BackupLockError.damaged }
+        let locked = try lock(plain, key: key, sealer: sealer)
+        let path = copy.path + ".locked"
+        guard FileManager.default.createFile(atPath: path, contents: locked) else { throw BackupLockError.damaged }
+        // contentSHA256 stays the database snapshot's, so an unchanged database is still seen as unchanged
+        // (PhoneBackupSave) although every locked file differs (a new random nonce each time).
+        return PhoneBackupCopy(path: path, bytes: Int64(locked.count), sha256: RingSHA256.hex(locked),
+                               contentSHA256: copy.contentSHA256)
+    }
+
+    /// The key among `keys` that opens `file` (the one whose key id is in its header), or nil.
+    public static func key(for file: Data, among keys: [Data]) -> Data? {
+        guard let header = try? BackupLockHeader.read(file) else { return nil }
+        return keys.first { $0.count == 32 && keyID($0) == header.keyID }
+    }
+}
