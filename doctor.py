@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: MIT
+"""Setup check (#129): is the Mac side readable, and when did it last hear from the ring?
+
+    .venv/bin/python doctor.py            # checks ring.db next to this file
+    .venv/bin/python doctor.py --db PATH
+
+It prints one line per check, OK / CHECK / PROBLEM, and exits 1 when any line is a PROBLEM.
+It only reads: ring.db is opened read-only, it never talks to the ring, never writes a file
+and never changes a setting. Its output holds no readings, no ring name or address, no
+error text and no personal paths, so it can be pasted into a bug report as it is.
+"""
+import argparse
+import sqlite3
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+OK, CHECK, PROBLEM = "OK", "CHECK", "PROBLEM"
+# The tables every ring.db must have (store.SCHEMA); a missing one means a damaged or foreign file.
+NEEDED_TABLES = ("samples", "sleep_sessions", "sleep_stages", "raw_packets", "sync_runs", "battery_log")
+SYNC_LATE = timedelta(hours=24)
+SYNC_STALE = timedelta(days=3)
+BACKUP_LATE = timedelta(days=2)
+LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
+AUTOSYNC_LABEL = "local.colmi-ring.autosync"
+
+
+def ago(then: datetime, now: datetime) -> str:
+    """'12 minutes ago', '5 hours ago', '3 days ago': rough on purpose."""
+    s = max(0, int((now - then).total_seconds()))
+    if s < 3600:
+        n, unit = s // 60, "minute"
+    elif s < 2 * 86400:
+        n, unit = s // 3600, "hour"
+    else:
+        n, unit = s // 86400, "day"
+    return f"{n} {unit}{'' if n == 1 else 's'} ago"
+
+
+def _when(text):
+    try:
+        return datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def check_database(path: Path):
+    """(lines, open connection or None)."""
+    if not path.exists():
+        return [(PROBLEM, "Database", "ring.db not found next to the scripts")], None
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        result = db.execute("PRAGMA integrity_check").fetchone()[0]
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    except sqlite3.Error:
+        return [(PROBLEM, "Database", "ring.db could not be opened or read")], None
+    if result != "ok":
+        return [(PROBLEM, "Database", "ring.db failed its integrity check; restore from a backup")], db
+    missing = [t for t in NEEDED_TABLES if t not in tables]
+    if missing:
+        return [(PROBLEM, "Database", f"ring.db lacks {len(missing)} of its tables")], db
+    return [(OK, "Database", "opens, integrity check ok")], db
+
+
+def check_sync(db, now: datetime):
+    """Last good sync (= the last time the Mac reached the ring and stored its history), and whether a
+    try after it failed. Counts and times only: never the error text, which can name the ring."""
+    runs = db.execute("SELECT synced_at, COALESCE(status, 'ok') FROM sync_runs").fetchall()
+    good = [t for t, s in ((_when(a), b) for a, b in runs) if t and s == "ok"]
+    if not good:
+        return [(PROBLEM, "Last sync", "the Mac has never synced with the ring")]
+    last = max(good)
+    failed_after = sum(1 for a, s in runs if s != "ok" and (_when(a) or last) > last)
+    status = OK if now - last <= SYNC_LATE else CHECK if now - last <= SYNC_STALE else PROBLEM
+    line = f"last good sync {ago(last, now)}"
+    if failed_after:
+        line += f"; {failed_after} {'try' if failed_after == 1 else 'tries'} failed since"
+        status = PROBLEM if status == PROBLEM else CHECK
+    return [(status, "Last sync", line)]
+
+
+def check_ring_link(db, now: datetime):
+    """The link logger's last row (optional on the Mac): whether macOS last saw the ring connected."""
+    try:
+        row = db.execute("SELECT ts, linked FROM link_log ORDER BY ts DESC LIMIT 1").fetchone()
+    except sqlite3.Error:
+        row = None
+    if row is None or _when(row[0]) is None:
+        return [(OK, "Ring link", "link logger not set up (optional)")]
+    state = {1: "connected", 0: "not connected"}.get(row[1], "unknown")
+    return [(OK, "Ring link", f"{state} at the last check, {ago(_when(row[0]), now)}")]
+
+
+def check_backups(folder: Path, status_log: Path, now: datetime):
+    lines = []
+    days = sorted(p.name for p in folder.glob("ring-*.db")) if folder.is_dir() else []
+    newest = _when(days[-1][5:-3]) if days else None
+    if newest is None:
+        lines.append((PROBLEM, "Backups", "no daily backup found"))
+    else:
+        late = now - newest > BACKUP_LATE
+        lines.append((CHECK if late else OK, "Backups", f"{len(days)} daily copies, newest from {ago(newest, now)}"
+                      if late else f"{len(days)} daily copies, newest from {newest:%Y-%m-%d}"))
+    last = None
+    if status_log.is_file():
+        for text in status_log.read_text(errors="replace").splitlines():
+            if "icloud-" in text:
+                last = text
+    if last is None:
+        lines.append((CHECK, "iCloud copy", "no iCloud copy recorded"))
+    else:
+        result = next(w for w in last.split() if w.startswith("icloud-"))
+        when = _when(" ".join(last.split()[:2]))
+        said = {"icloud-ok": "copied", "icloud-timeout": "timed out", "icloud-failed": "failed"}.get(result, "unknown")
+        tail = f", {ago(when, now)}" if when else ""
+        lines.append((OK if result == "icloud-ok" else CHECK, "iCloud copy", f"last copy {said}{tail}"))
+    return lines
+
+
+def check_phone_summary(path: Path, now: datetime):
+    """today.json, the summary the iPhone app can read from iCloud: only its age."""
+    if not path.is_file():
+        return [(CHECK, "Phone summary", "today.json not made yet")]
+    when = datetime.fromtimestamp(path.stat().st_mtime)
+    return [(OK if now - when <= SYNC_LATE else CHECK, "Phone summary", f"today.json updated {ago(when, now)}")]
+
+
+def check_autosync(agents: Path):
+    on = (agents / f"{AUTOSYNC_LABEL}.plist").is_file()
+    return [(OK if on else CHECK, "Auto sync", "installed" if on else "not installed (./autosync_install.sh)")]
+
+
+def run(db_path: Path, home: Path = HERE, agents: Path = LAUNCH_AGENTS, now: datetime | None = None):
+    """Every check's (status, name, detail), in order."""
+    now = now or datetime.now()
+    lines, db = check_database(db_path)
+    if db is not None and lines[0][0] == OK:
+        try:
+            lines += check_sync(db, now) + check_ring_link(db, now)
+        except sqlite3.Error:
+            lines.append((PROBLEM, "Last sync", "sync history could not be read"))
+    if db is not None:
+        db.close()
+    lines += check_backups(home / "backups" / "daily", home / "logs" / "backup-status.txt", now)
+    lines += check_phone_summary(home / "today.json", now)
+    lines += check_autosync(agents)
+    return lines
+
+
+def report(lines) -> str:
+    out = [f"{status:<8} {name}: {detail}" for status, name, detail in lines]
+    problems = sum(1 for s, _, _ in lines if s == PROBLEM)
+    checks = sum(1 for s, _, _ in lines if s == CHECK)
+    out.append("All good." if not problems and not checks else
+               f"{problems} problem{'s' * (problems != 1)}, {checks} to check.")
+    return "\n".join(out)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Check the Mac setup without showing any health data.")
+    ap.add_argument("--db", default=str(HERE / "ring.db"))
+    a = ap.parse_args(argv)
+    lines = run(Path(a.db))
+    print("Roshi Ring setup check (no readings, names or ids)")
+    print(report(lines))
+    return 1 if any(s == PROBLEM for s, _, _ in lines) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -256,6 +256,18 @@ final class RingSyncModel: ObservableObject {
         if let paired = link.pinnedRingIsPairedToThisPhone { pairedToThisPhone = paired }
     }
 
+    /// Ring tab > Setup check (#129): the check's lines, from what the app already holds and the
+    /// database's integrity check. Reads no readings, sends nothing to the ring, starts no sync.
+    func setupCheck(now: Date) async -> [SetupCheck.Line] {
+        if !isDemo { openStoreIfNeeded() }
+        var databaseOK: Bool?
+        if !isSyncing, let store { databaseOK = await store.integrityOK() }
+        let facts = SetupCheck.Facts(ringChosen: hasRing, problem: syncProblem, log: log, databaseOK: databaseOK,
+                                     databaseOpened: store != nil, backupFolderChosen: backups.hasFolder,
+                                     lastBackupAt: backups.lastBackupAt)
+        return SetupCheck.lines(facts, now: now)
+    }
+
     /// Opens the phone's ring database, also again later when an earlier try failed.
     private func openStoreIfNeeded() {
         guard store == nil else { return }

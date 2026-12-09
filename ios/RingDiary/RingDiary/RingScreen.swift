@@ -82,6 +82,8 @@ struct RingScreen: View {
 
                     BackupSection(backups: ring.backups, choosing: $pickingBackups)
 
+                    SetupCheckSection()
+
                     Section {
                         if let line = AppExpiry.message(AppExpiry.status(expiration: model.appExpiryDate)) {
                             Label {

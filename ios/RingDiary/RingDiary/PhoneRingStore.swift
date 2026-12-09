@@ -337,6 +337,17 @@ actor PhoneRingStore {
         }
     }
 
+    /// The setup check's look at the database (#129, `SetupCheck`): whether PRAGMA integrity_check says
+    /// ok. Nil while a sync runs, or when the check itself could not run; it reads no rows.
+    func integrityOK() -> Bool? {
+        guard !syncing else { return nil }
+        do {
+            return try history.database.integrityOK()
+        } catch {
+            return nil
+        }
+    }
+
     /// The size of the phone's database file now (0 when unknown), for the alert before a folder is chosen.
     func databaseBytes() -> Int64 {
         guard let path = history.database.connection.filePath,
