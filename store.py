@@ -5,7 +5,7 @@ from pathlib import Path
 from datetime import date, datetime, time, timedelta
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
 CREATE TABLE IF NOT EXISTS sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER, PRIMARY KEY (session, ts));
 CREATE TABLE IF NOT EXISTS raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT);
@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS past_sleep (
 );
 """
 
+INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_sleep_wake_day ON sleep_sessions(wake_day);
+CREATE INDEX IF NOT EXISTS idx_raw_batch ON raw_packets(batch);
+CREATE INDEX IF NOT EXISTS idx_raw_label_id ON raw_packets(label, id);
+"""
+
 # Battery readings recovered from early text logs live in a LOCAL, git-ignored file
 # (archive/battery-history.json: [[iso_ts, percent, charging|null], ...]).
 LOG_BATTERY_FILE = Path(__file__).parent / "archive" / "battery-history.json"
@@ -50,6 +56,14 @@ def connect(path) -> sqlite3.Connection:
     old = db.execute("SELECT sql FROM sqlite_master WHERE name='sleep_stages'").fetchone()
     if old and "PRIMARY KEY (session, ts)" not in old[0]:  # pre-2026-11-14 schema
         db.execute("ALTER TABLE sleep_stages RENAME TO sleep_stages_v1")
+    old_samples = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='samples'").fetchone()
+    if old_samples and "WITHOUT ROWID" not in old_samples[0].upper():
+        with db:
+            db.execute("CREATE TABLE samples_v2 (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts)) WITHOUT ROWID")
+            db.execute("INSERT OR REPLACE INTO samples_v2 (kind, ts, value) "
+                       "SELECT kind, ts, value FROM samples WHERE kind IS NOT NULL AND ts IS NOT NULL")
+            db.execute("DROP TABLE samples")
+            db.execute("ALTER TABLE samples_v2 RENAME TO samples")
     db.executescript(SCHEMA)
     cols = [r[1] for r in db.execute("PRAGMA table_info(sync_runs)")]
     if "status" not in cols:  # pre-2026-11-15: only successful runs were recorded
@@ -58,6 +72,7 @@ def connect(path) -> sqlite3.Connection:
         db.execute("ALTER TABLE link_log ADD COLUMN hid_devices INTEGER")  # pre-positive-control table
     if "batch" not in [r[1] for r in db.execute("PRAGMA table_info(raw_packets)")]:
         db.execute("ALTER TABLE raw_packets ADD COLUMN batch INTEGER")  # NULL for pre-2026-11-15 rows
+    db.executescript(INDEXES)
     return db
 
 
@@ -264,15 +279,51 @@ def upsert_sleep(db, sessions) -> int:
         return _upsert_sleep_rows(db, sessions)
 
 
+def _raw_packet_bytes(val_type: str, raw_val) -> bytes | None:
+    if val_type == "blob" and isinstance(raw_val, (bytes, bytearray, memoryview)):
+        return bytes(raw_val)
+    if val_type == "text" and isinstance(raw_val, (bytes, bytearray, memoryview)):
+        try:
+            return bytes.fromhex(bytes(raw_val).decode("ascii"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+    return None
+
+
 def add_raw(db, synced_at: datetime, label: str, packets) -> int:
-    """Store one reply batch verbatim; each call gets its own batch number so
-    --reparse replays batches exactly as they were received."""
+    """Store one reply batch verbatim as binary BLOBs; each stored call gets its own
+    batch number so --reparse replays batches exactly as they were received.
+    If the most recent numbered batch for `label` (at an earlier sync minute) already
+    holds the exact same packet bytes (and shares the same calendar day when `label`
+    starts with "big:", since V2 frames use relative days_ago), return that batch
+    number without duplicating rows."""
+    raw_bytes = [bytes(p) for p in packets]
+    synced_iso = _iso(synced_at)
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     with db:
+        if raw_bytes:
+            latest = db.execute(
+                "SELECT batch FROM raw_packets WHERE label=? ORDER BY id DESC LIMIT 1",
+                (label,),
+            ).fetchone()
+            if latest and latest[0] is not None:
+                last_batch = latest[0]
+                prev_rows = db.execute(
+                    "SELECT synced_at, typeof(hex), CAST(hex AS BLOB) FROM raw_packets WHERE batch=? ORDER BY id",
+                    (last_batch,),
+                ).fetchall()
+                prev_synced = prev_rows[0][0] if prev_rows else None
+                same_day_ok = (not label.startswith("big:")) or (
+                    isinstance(prev_synced, str) and prev_synced[:10] == synced_iso[:10]
+                )
+                if prev_synced != synced_iso and same_day_ok and len(prev_rows) == len(raw_bytes):
+                    prev_bytes = [_raw_packet_bytes(r[1], r[2]) for r in prev_rows]
+                    if prev_bytes == raw_bytes:
+                        return last_batch
         batch = db.execute("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets").fetchone()[0]
         db.executemany("INSERT INTO raw_packets (synced_at,label,hex,batch) VALUES (?,?,?,?)",
-                       [(_iso(synced_at), label, bytes(p).hex(" "), batch) for p in packets])
+                       [(synced_iso, label, sqlite3.Binary(p), batch) for p in raw_bytes])
     return batch
 
 

@@ -373,6 +373,7 @@ public final class SQLiteConnection {
             guard mode == "delete" else {
                 throw SQLiteError(code: SQLITE_ERROR, message: "the copy's journal mode stayed \(mode ?? "unknown")")
             }
+            try destination.execute("VACUUM")
         }
     }
 

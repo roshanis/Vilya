@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS health_samples (
   value INTEGER NOT NULL,                          -- steps, or 0 bed, 2 awake, 3 core, 4 deep, 5 rem (ledger codes)
   version INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_health_kind_day ON health_samples(kind, day);
 """
 
     /// The open connection.
