@@ -46,7 +46,7 @@ LOG_BATTERY_FILE = Path(__file__).parent / "archive" / "battery-history.json"
 
 
 def connect(path) -> sqlite3.Connection:
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=30.0)
     old = db.execute("SELECT sql FROM sqlite_master WHERE name='sleep_stages'").fetchone()
     if old and "PRIMARY KEY (session, ts)" not in old[0]:  # pre-2026-11-14 schema
         db.execute("ALTER TABLE sleep_stages RENAME TO sleep_stages_v1")
@@ -134,10 +134,16 @@ _UPSERT_SAMPLE_SQL = ("INSERT INTO samples VALUES (?,?,?) ON CONFLICT (kind, ts)
 
 
 def _series_rows(db, kind: str, rows) -> int:
-    for t, v in rows:
-        ts = _iso(t)
-        db.execute(_KEEP_REPLACED_SQL, (kind, ts, v, v))
-        db.execute(_UPSERT_SAMPLE_SQL, (kind, ts, v))
+    if not rows:
+        return 0
+    norm = [(_iso(t), v) for t, v in rows]
+    if len({ts for ts, _ in norm}) == len(norm):
+        db.executemany(_KEEP_REPLACED_SQL, [(kind, ts, v, v) for ts, v in norm])
+        db.executemany(_UPSERT_SAMPLE_SQL, [(kind, ts, v) for ts, v in norm])
+    else:
+        for ts, v in norm:
+            db.execute(_KEEP_REPLACED_SQL, (kind, ts, v, v))
+            db.execute(_UPSERT_SAMPLE_SQL, (kind, ts, v))
     return len(rows)
 
 
@@ -182,6 +188,14 @@ NIGHT_DROP_LIMIT_MINUTES = 30
 
 
 def _night_minutes(start: str, end: str, db) -> int:
+    if len(start) == 16 and len(end) == 16:
+        try:
+            dt_s = datetime.fromisoformat(start)
+            dt_e = datetime.fromisoformat(end)
+            if dt_s.tzinfo is None and dt_e.tzinfo is None:
+                return int((dt_e - dt_s).total_seconds() // 60)
+        except ValueError:
+            pass
     return db.execute("SELECT CAST(ROUND((julianday(?) - julianday(?)) * 1440) AS INTEGER)", (end, start)).fetchone()[0]
 
 
@@ -204,24 +218,31 @@ def keep_past_night(db, night, why: str) -> None:
 def _upsert_sleep_rows(db, sessions) -> int:
     for s in sessions:
         sid = _iso(s["start"])
+        end_iso = _iso(s["end"])
         stale = [r[0] for r in db.execute(
             "SELECT start FROM sleep_sessions WHERE start = ? OR (start < ? AND end > ?)",
-            (sid, _iso(s["end"]), sid))]
+            (sid, end_iso, sid))]
         replaced = [stored_night(db, old) for old in stale]
-        new_len = _night_minutes(sid, _iso(s["end"]), db)
+        incoming = _new_night(sid, s)
+        if len(stale) == 1 and replaced == [incoming]:
+            continue
+        new_len = _night_minutes(sid, end_iso, db)
         if any(_night_minutes(n[0], n[1], db) - new_len > NIGHT_DROP_LIMIT_MINUTES for n in replaced):
-            keep_past_night(db, _new_night(sid, s), "refused")
+            keep_past_night(db, incoming, "refused")
             continue
         for old in stale:
             db.execute("DELETE FROM sleep_stages WHERE session=?", (old,))
             db.execute("DELETE FROM sleep_sessions WHERE start=?", (old,))
         db.execute("INSERT OR REPLACE INTO sleep_sessions VALUES (?,?,?)",
-                   (sid, _iso(s["end"]), s["end"].date().isoformat()))
+                   (sid, end_iso, s["end"].date().isoformat()))
+        stage_rows = []
         t = s["start"]
         for ts, stage, mins in s["stages"]:
             ts = ts or t
-            db.execute("INSERT OR REPLACE INTO sleep_stages VALUES (?,?,?,?)", (sid, _iso(ts), stage, mins))
+            stage_rows.append((sid, _iso(ts), stage, mins))
             t = ts + timedelta(minutes=mins)
+        if stage_rows:
+            db.executemany("INSERT OR REPLACE INTO sleep_stages VALUES (?,?,?,?)", stage_rows)
         # Each night it replaced is kept in past_sleep, unless the new copy is the same night again.
         now = stored_night(db, sid)
         for night in replaced:
@@ -259,6 +280,15 @@ def series(db, kind: str, start: datetime, end: datetime):
     rows = db.execute("SELECT ts, value FROM samples WHERE kind=? AND ts>=? AND ts<? ORDER BY ts",
                       (kind, _iso(start), _iso(end))).fetchall()
     return [(datetime.fromisoformat(t), v) for t, v in rows]
+
+
+def sleep_window_for_day(db, d: date):
+    """(start, end) of the longest sleep session that ended on day d, without reading stages."""
+    row = db.execute("SELECT start, end FROM sleep_sessions WHERE wake_day=? "
+                     "ORDER BY julianday(end)-julianday(start) DESC LIMIT 1", (d.isoformat(),)).fetchone()
+    if not row:
+        return None
+    return datetime.fromisoformat(row[0]), datetime.fromisoformat(row[1])
 
 
 def sleep_for_day(db, d: date):

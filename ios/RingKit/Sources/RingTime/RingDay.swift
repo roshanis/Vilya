@@ -26,8 +26,16 @@ public struct RingDay: Hashable, Comparable, Sendable, CustomStringConvertible {
 
     /// Parses exactly "YYYY-MM-DD" (ASCII digits, four-digit year). Anything else gives nil.
     public init?(iso text: String) {
-        let b = Array(text.utf8)
-        guard b.count == 10, ISOText.byte(b, 4, is: 0x2D), ISOText.byte(b, 7, is: 0x2D),
+        guard let parsed = ISOText.withUTF8Bytes(text, { b -> RingDay? in
+            guard b.count == 10 else { return nil }
+            return RingDay(parsingPrefix: b)
+        }) else { return nil }
+        self = parsed
+    }
+
+    /// Reads "YYYY-MM-DD" from the first 10 bytes of `b` without allocating.
+    init?(parsingPrefix b: UnsafeBufferPointer<UInt8>) {
+        guard b.count >= 10, ISOText.byte(b, 4, is: 0x2D), ISOText.byte(b, 7, is: 0x2D),
               let y = ISOText.digits(b, 0, 4), let m = ISOText.digits(b, 5, 2), let d = ISOText.digits(b, 8, 2)
         else { return nil }
         self.init(year: y, month: m, day: d)

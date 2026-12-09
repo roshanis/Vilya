@@ -11,6 +11,7 @@ Run from Terminal.app (Bluetooth): .venv/bin/python ring_sync.py
 import argparse
 import asyncio
 import calendar
+import contextlib
 import struct
 from datetime import datetime, timezone
 from pathlib import Path
@@ -84,19 +85,31 @@ BIG = {  # label: (type, request payload after type)
 
 async def uart(client, tap, cmd, sub, settle=1.5, max_wait=6.0):
     """Send a UART request, collect replies with first byte == cmd until quiet."""
-    start = len(tap.packets)
+    cursor = len(tap.packets)
+    got: list[bytes] = []
     await client.send_packet(make_packet(cmd, bytearray(sub)))
-    t_end = asyncio.get_event_loop().time() + max_wait
-    last_n = 0
-    quiet_since = asyncio.get_event_loop().time()
-    while asyncio.get_event_loop().time() < t_end:
-        got = [p for _, p in tap.packets[start:] if p[0] in (cmd, cmd | 0x80)]
-        if len(got) != last_n:
-            last_n, quiet_since = len(got), asyncio.get_event_loop().time()
-        elif got and asyncio.get_event_loop().time() - quiet_since > settle:
+    loop = asyncio.get_running_loop()
+    t_end = loop.time() + max_wait
+    quiet_since = loop.time()
+    wanted = (cmd, cmd | 0x80)
+    while loop.time() < t_end:
+        if len(tap.packets) > cursor:
+            added = False
+            for _, p in tap.packets[cursor:]:
+                if p and p[0] in wanted:
+                    got.append(p)
+                    added = True
+            cursor = len(tap.packets)
+            if added:
+                quiet_since = loop.time()
+        if got and loop.time() - quiet_since > settle:
             break
         await asyncio.sleep(0.1)
-    return [p for _, p in tap.packets[start:] if p[0] in (cmd, cmd | 0x80)]
+    if len(tap.packets) > cursor:
+        for _, p in tap.packets[cursor:]:
+            if p and p[0] in wanted:
+                got.append(p)
+    return got
 
 
 def _safe(counts, errors, label, fn):
@@ -180,14 +193,29 @@ async def sync(db, started: datetime) -> dict:
         bc = client.bleak_client
         await bc.start_notify(V2_NOTIFY, lambda _c, d: chunks.append(bytes(d)))
         props = bc.services.get_characteristic(V2_WRITE).properties
+        loop = asyncio.get_running_loop()
         for name, req in BIG.items():
             chunks.clear()
             await bc.write_gatt_char(V2_WRITE, req, response="write" in props)
+            last_count = 0
+            quiet_since = loop.time()
             for _ in range(60):  # up to 6 s
                 await asyncio.sleep(0.1)
-                if P.reassemble_bigdata(chunks):
-                    await asyncio.sleep(0.5)
-                    break
+                if len(chunks) != last_count:
+                    last_count = len(chunks)
+                    quiet_since = loop.time()
+                frames = P.reassemble_bigdata(chunks)
+                if frames:
+                    if name == "temp":
+                        # R09 sends one V2 frame per day (days_ago 2, 1, 0): wait for today's frame or quiet gap.
+                        if any(len(f) > P.FRAME_HEADER_LEN and f[P.FRAME_HEADER_LEN] == 0 for f in frames):
+                            await asyncio.sleep(0.3)
+                            break
+                        if loop.time() - quiet_since >= 1.5:
+                            break
+                    else:
+                        await asyncio.sleep(0.5)
+                        break
             _keep(db, counts, errors, f"big:{name}", P.reassemble_bigdata(chunks) or list(chunks))
         bat_end = await _battery(client, db, "sync-end")
     store.record_run(db, started, "ok", bat_end.battery_level, {**counts, "errors": errors})
@@ -202,22 +230,22 @@ def main():
     ap.add_argument("--reparse", action="store_true", help="rebuild derived data from raw_packets (no Bluetooth)")
     ap.add_argument("--backfill-battery", action="store_true", help="add the 7 pre-battery_log readings (no Bluetooth)")
     a = ap.parse_args()
-    db = store.connect(a.db)
-    if a.backfill_battery:
-        print(f"backfilled {store.backfill_battery_from_logs(db)} battery readings from logs")
-    if a.reparse:
-        print(f"reparsed: {ingest.reparse(db)}")
-    if a.reparse or a.backfill_battery:
-        return
-    started = datetime.now()
-    try:
-        with store.no_deletes(db):  # the sync can only add or update, never delete
-            counts = asyncio.run(sync(db, started))
-    except Exception as e:  # record failures too, then exit non-zero for auto_sync.sh
-        store.record_run(db, started, "failed", None, {"error": f"{type(e).__name__}: {e}"})
-        print(f"[{ts()}] SYNC FAILED: {type(e).__name__}: {e}")
-        raise SystemExit(1)
-    print(f"[{ts()}] stored: {counts}")
+    with contextlib.closing(store.connect(a.db)) as db:
+        if a.backfill_battery:
+            print(f"backfilled {store.backfill_battery_from_logs(db)} battery readings from logs")
+        if a.reparse:
+            print(f"reparsed: {ingest.reparse(db)}")
+        if a.reparse or a.backfill_battery:
+            return
+        started = datetime.now()
+        try:
+            with store.no_deletes(db):  # the sync can only add or update, never delete
+                counts = asyncio.run(sync(db, started))
+        except Exception as e:  # record failures too, then exit non-zero for auto_sync.sh
+            store.record_run(db, started, "failed", None, {"error": f"{type(e).__name__}: {e}"})
+            print(f"[{ts()}] SYNC FAILED: {type(e).__name__}: {e}")
+            raise SystemExit(1)
+        print(f"[{ts()}] stored: {counts}")
 
 
 if __name__ == "__main__":
