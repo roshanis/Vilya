@@ -180,7 +180,14 @@ def _backup_project(tmp_path):
     shutil.copy(HERE / "backup_db.sh", proj / "backup_db.sh")
     cloud = tmp_path / "cloud"
     cloud.mkdir()
-    env = {**os.environ, "RING_ICLOUD_DIR": str(cloud), "HOME": str(tmp_path)}
+    # A stand-in osascript first on PATH: on a Mac the real one would show the person a real "ring.db
+    # failed its integrity check" alert whenever a test reaches that branch (seen 2026-12-08).
+    stubs = tmp_path / "stub-bin"
+    stubs.mkdir()
+    (stubs / "osascript").write_text('#!/bin/sh\necho "$*" >> "$(dirname "$0")/notified.txt"\n')
+    (stubs / "osascript").chmod(0o755)
+    env = {**os.environ, "RING_ICLOUD_DIR": str(cloud), "HOME": str(tmp_path),
+           "PATH": str(stubs) + os.pathsep + os.environ.get("PATH", "")}
     return proj, cloud / "Colmi Ring Backups", env
 
 
@@ -319,6 +326,7 @@ def test_a_busy_database_is_waited_for_not_called_damaged(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "integrity: ok" in r.stdout
     assert sorted(p.name for p in dest.iterdir()) == [f"ring-{date.today().isoformat()}.db"]
+    assert not (tmp_path / "stub-bin" / "notified.txt").exists()
 
 
 @needs_zsh
