@@ -5,7 +5,7 @@ from pathlib import Path
 from datetime import date, datetime, time, timedelta
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
 CREATE TABLE IF NOT EXISTS sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER, PRIMARY KEY (session, ts));
 CREATE TABLE IF NOT EXISTS raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT);
@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS past_sleep (
 );
 """
 
+INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_sleep_wake_day ON sleep_sessions(wake_day);
+CREATE INDEX IF NOT EXISTS idx_raw_batch ON raw_packets(batch);
+"""
+
 # Battery readings recovered from early text logs live in a LOCAL, git-ignored file
 # (archive/battery-history.json: [[iso_ts, percent, charging|null], ...]).
 LOG_BATTERY_FILE = Path(__file__).parent / "archive" / "battery-history.json"
@@ -50,6 +55,7 @@ def connect(path) -> sqlite3.Connection:
     old = db.execute("SELECT sql FROM sqlite_master WHERE name='sleep_stages'").fetchone()
     if old and "PRIMARY KEY (session, ts)" not in old[0]:  # pre-2026-11-14 schema
         db.execute("ALTER TABLE sleep_stages RENAME TO sleep_stages_v1")
+    _samples_without_rowid(db)
     db.executescript(SCHEMA)
     cols = [r[1] for r in db.execute("PRAGMA table_info(sync_runs)")]
     if "status" not in cols:  # pre-2026-11-15: only successful runs were recorded
@@ -58,7 +64,38 @@ def connect(path) -> sqlite3.Connection:
         db.execute("ALTER TABLE link_log ADD COLUMN hid_devices INTEGER")  # pre-positive-control table
     if "batch" not in [r[1] for r in db.execute("PRAGMA table_info(raw_packets)")]:
         db.execute("ALTER TABLE raw_packets ADD COLUMN batch INTEGER")  # NULL for pre-2026-11-15 rows
+    db.executescript(INDEXES)
     return db
+
+
+def _samples_without_rowid(db) -> None:
+    """Rebuild a samples table from before 2026-12 as WITHOUT ROWID (about a third smaller).
+
+    One transaction: copy, check that every keyed row arrived, then swap. If anything fails the
+    old table stays exactly as it was. Rows with a NULL kind or ts (only possible in the old
+    table, and never read) are the only ones left out. A samples_v2 left by an older copy of
+    this step that stopped part way is empty scaffolding and is replaced."""
+    old = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='samples'").fetchone()
+    if not old or "WITHOUT ROWID" in old[0].upper():
+        return
+    if db.in_transaction:
+        db.commit()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute("DROP TABLE IF EXISTS samples_v2")
+        db.execute("CREATE TABLE samples_v2 (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts)) WITHOUT ROWID")
+        db.execute("INSERT INTO samples_v2 (kind, ts, value) "
+                   "SELECT kind, ts, value FROM samples WHERE kind IS NOT NULL AND ts IS NOT NULL")
+        want = db.execute("SELECT COUNT(*) FROM samples WHERE kind IS NOT NULL AND ts IS NOT NULL").fetchone()[0]
+        got = db.execute("SELECT COUNT(*) FROM samples_v2").fetchone()[0]
+        if want != got:
+            raise sqlite3.DatabaseError(f"samples rebuild copied {got} of {want} rows; left as it was")
+        db.execute("DROP TABLE samples")
+        db.execute("ALTER TABLE samples_v2 RENAME TO samples")
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
 
 
 def add_battery(db, ts: datetime, percent: int, charging, source: str) -> None:
@@ -265,14 +302,17 @@ def upsert_sleep(db, sessions) -> int:
 
 
 def add_raw(db, synced_at: datetime, label: str, packets) -> int:
-    """Store one reply batch verbatim; each call gets its own batch number so
-    --reparse replays batches exactly as they were received."""
+    """Store one reply batch verbatim, every time, as binary BLOBs (half the size of the
+    spaced hex text older rows hold; readers take both). Each call gets its own batch
+    number so --reparse replays batches exactly as they were received. A reply identical
+    to the one before is stored too: when the ring said it, and how often, is part of the record."""
+    raw_bytes = [bytes(p) for p in packets]
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     with db:
         batch = db.execute("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets").fetchone()[0]
         db.executemany("INSERT INTO raw_packets (synced_at,label,hex,batch) VALUES (?,?,?,?)",
-                       [(_iso(synced_at), label, bytes(p).hex(" "), batch) for p in packets])
+                       [(_iso(synced_at), label, sqlite3.Binary(p), batch) for p in raw_bytes])
     return batch
 
 

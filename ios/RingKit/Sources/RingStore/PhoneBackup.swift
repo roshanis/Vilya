@@ -1,6 +1,6 @@
 // RingStore: a consistent copy of the phone's database, made through SQLite itself (the snapshot of a
 // phone backup). Source of truth for the method: backup_db.sh, which copies ring.db with SQLite's
-// online backup (`.backup`), checks the copy, and only then keeps it.
+// online backup / VACUUM INTO, checks the copy, gzips and verifies it, and only then keeps it.
 //
 // Rules:
 // - The copy is made with `SQLiteConnection.backup(intoNewFileAt:)` on this database's own connection,
@@ -8,22 +8,27 @@
 // - Refused while this connection is writing: inside `withNoDeletes` (a sync session or an import is
 //   running on it) or inside an open transaction. So the copy is always one consistent moment.
 // - The destination must not exist yet.
-// - The copy is an ordinary database file (journal mode DELETE), also when this database is in WAL mode.
+// - The copy is an ordinary compacted database file (journal mode DELETE, VACUUMed), also when this
+//   database is in WAL mode. When `path` ends with ".gz", the verified SQLite copy is compressed into
+//   a deterministic RFC 1952 gzip file at `path` and verified by streaming inflate + SHA-256 check.
 // - The copy must pass the same check a restore runs (`HistoryImport.checkSource`: PRAGMA
 //   integrity_check, then the ring tables and columns), so a copy that is kept can be brought back.
 // - On any failure after the destination file exists, that file is removed (this code made it).
 import Foundation
 
-/// A checked copy of the database: where it is, its size and its SHA-256 (lower-case hex).
+/// A checked copy of the database: where it is, its size in bytes, its file SHA-256 (lower-case hex),
+/// and the SHA-256 of the verified uncompressed SQLite snapshot (equals `sha256` when uncompressed).
 public struct PhoneBackupCopy: Hashable, Sendable {
     public let path: String
     public let bytes: Int64
     public let sha256: String
+    public let contentSHA256: String
 
-    public init(path: String, bytes: Int64, sha256: String) {
+    public init(path: String, bytes: Int64, sha256: String, contentSHA256: String? = nil) {
         self.path = path
         self.bytes = bytes
         self.sha256 = sha256
+        self.contentSHA256 = contentSHA256 ?? sha256
     }
 }
 
@@ -45,6 +50,8 @@ public enum PhoneBackupError: Error, Hashable, Sendable {
 
 extension RingDatabase {
     /// Writes a checked copy of this database to the new file `path` (see the rules above).
+    /// When `path` ends with ".gz", writes a verified gzip-compressed copy; otherwise writes an
+    /// uncompressed SQLite file.
     public func writeBackup(toPath path: String) throws -> PhoneBackupCopy {
         guard !deletesBlocked else { throw PhoneBackupError.storeBusy }
         guard !connection.inTransaction else { throw PhoneBackupError.insideTransaction }
@@ -52,27 +59,49 @@ extension RingDatabase {
         guard !fm.fileExists(atPath: path) else { throw PhoneBackupError.destinationExists }
         if let mine = connection.filePath, Self.samePath(mine, path) { throw PhoneBackupError.destinationExists }
 
+        let compress = path.lowercased().hasSuffix(".gz")
+        let sqlitePath = compress ? path + ".sqlite.tmp" : path
+        if compress {
+            guard !fm.fileExists(atPath: sqlitePath) else { throw PhoneBackupError.destinationExists }
+        }
+        defer {
+            if compress { Self.removeMadeFile(sqlitePath) }
+        }
+
         do {
-            try connection.backup(intoNewFileAt: path)
+            try connection.backup(intoNewFileAt: sqlitePath)
         } catch {
             // The file did not exist before this call, so whatever is there now was made by it.
-            Self.removeMadeFile(path)
+            Self.removeMadeFile(sqlitePath)
             throw PhoneBackupError.copyFailed(String(describing: error))
         }
         do {
             do {
-                let copy = try SQLiteConnection.openReadOnly(path: path)
+                let copy = try SQLiteConnection.openReadOnly(path: sqlitePath)
                 _ = try HistoryImport.checkSource(copy)
             }
-            let size = (try fm.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value ?? -1
-            guard size > 0 else { throw PhoneBackupError.copyFailed("the copy is empty") }
-            return PhoneBackupCopy(path: path, bytes: size, sha256: try RingSHA256.hex(fileAtPath: path))
+            let rawSize = (try fm.attributesOfItem(atPath: sqlitePath)[.size] as? NSNumber)?.int64Value ?? -1
+            guard rawSize > 0 else { throw PhoneBackupError.copyFailed("the copy is empty") }
+            let contentSHA = try RingSHA256.hex(fileAtPath: sqlitePath)
+            if !compress {
+                return PhoneBackupCopy(path: path, bytes: rawSize, sha256: contentSHA, contentSHA256: contentSHA)
+            }
+            try BackupGzip.compress(from: sqlitePath, to: path)
+            let verifiedSHA = try BackupGzip.verify(gzipAtPath: path)
+            guard verifiedSHA == contentSHA else {
+                throw PhoneBackupError.copyDamaged("gzip verification mismatch")
+            }
+            let gzSize = (try fm.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value ?? -1
+            guard gzSize > 0 else { throw PhoneBackupError.copyFailed("the compressed copy is empty") }
+            let gzSHA = try RingSHA256.hex(fileAtPath: path)
+            return PhoneBackupCopy(path: path, bytes: gzSize, sha256: gzSHA, contentSHA256: contentSHA)
         } catch {
             Self.removeMadeFile(path)
             switch error {
             case let e as PhoneBackupError: throw e
             case HistoryImportError.damaged(let why): throw PhoneBackupError.copyDamaged(why)
             case HistoryImportError.notRingDatabase(let missing): throw PhoneBackupError.copyNotRingDatabase(missing)
+            case BackupGzipError.corrupt(let why): throw PhoneBackupError.copyDamaged(why)
             default: throw PhoneBackupError.copyFailed(String(describing: error))
             }
         }

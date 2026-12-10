@@ -99,6 +99,8 @@ OPS = [
     {"op": "raw", "synced_at": "2026-11-10T08:00", "label": "steps:0", "packets": ["43 ff"]},
     {"op": "raw", "synced_at": "2026-11-10T08:01", "label": "hr:2026-11-10", "packets": []},
     {"op": "raw", "synced_at": "2026-11-10T08:01", "label": "big:spo2", "packets": ["bc 2a 00 00 00 00", ""]},
+    # An identical big:spo2 reply later the same day is stored again as its own batch.
+    {"op": "raw", "synced_at": "2026-11-10T20:00", "label": "big:spo2", "packets": ["bc 2a 00 00 00 00", ""]},
     {"op": "run", "ts": "2026-11-10T08:02", "status": "ok", "battery": 81, "notes": {"steps": 4}},
     {"op": "run", "ts": "2026-11-10T08:02", "status": "failed", "battery": None, "notes": {"error": "x"}},
     {"op": "run", "ts": "2026-11-11T08:02", "status": "failed", "battery": None, "notes": {"error": "y"}},
@@ -173,7 +175,10 @@ def build() -> dict:
         if op["op"] == "run":
             op["notes_json"] = json.dumps(op["notes"], default=str)
     results = [apply(db, op) for op in OPS]
-    tables = {name: [list(r) for r in db.execute(q)] for name, q in TABLE_QUERIES.items()}
+    tables = {
+        name: [[v.hex(" ") if isinstance(v, (bytes, bytearray)) else v for v in r] for r in db.execute(q)]
+        for name, q in TABLE_QUERIES.items()
+    }
     series = [[k, a, b, [[iso(t), v] for t, v in store.series(db, k, T(a), T(b))]] for k, a, b in SERIES_QUERIES]
     metrics = []
     for d in DAYS:

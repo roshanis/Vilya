@@ -65,7 +65,9 @@ final class PhoneBackupModel: ObservableObject {
     }
 
     private var written: [WrittenCopy] {
-        state.written.map { WrittenCopy(folder: $0.folder, day: $0.day, bytes: $0.bytes) }
+        state.written.map {
+            WrittenCopy(folder: $0.folder, day: $0.day, bytes: $0.bytes, contentSHA256: $0.contentSHA256)
+        }
     }
 
     private func keep(_ next: PhoneBackupState) {
@@ -170,7 +172,7 @@ final class PhoneBackupModel: ObservableObject {
             uploadNotice = nil
             return
         }
-        let name = PhoneBackupName(day: day).fileName
+        let name = PhoneBackupName(day: day, compressed: copy.contentSHA256 != nil).fileName
         let read = await SummaryModel.runBlockingIO {
             PhoneBackupFiles.upload(bookmark: bookmark, name: name)
         }
@@ -243,7 +245,8 @@ final class PhoneBackupModel: ObservableObject {
             refresh(saved.freshBookmark, replacing: bookmarkNow)
             switch saved.result {
             case .success(let s):
-                let entry = PhoneBackupState.Copy(folder: s.written.folder, day: s.written.day, bytes: s.written.bytes)
+                let entry = PhoneBackupState.Copy(folder: s.written.folder, day: s.written.day,
+                                                  bytes: s.written.bytes, contentSHA256: s.written.contentSHA256)
                 keep(state.recordingSuccess(at: Date(), day: s.written.day, copy: entry))
                 isSaving = false
             case .failure(let p):

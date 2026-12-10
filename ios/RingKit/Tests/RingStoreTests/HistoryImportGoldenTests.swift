@@ -15,7 +15,8 @@ enum ImportFixtures {
         return dir
     }
 
-    /// A golden value as the SQLite value store.py stored: integers in INTEGER columns stay integers.
+    /// A golden value as the SQLite value store.py stored: integers in INTEGER columns stay integers,
+    /// and {"blob": "aa bb"} objects restore binary BLOBs.
     static func value(_ json: JSON, type: String) -> SQLValue {
         switch json {
         case .string(let s): return .text(s)
@@ -23,6 +24,9 @@ enum ImportFixtures {
             if type.uppercased().contains("INT"), let i = Int64(exactly: d) { return .integer(i) }
             return .real(d)
         case .bool(let b): return .integer(b ? 1 : 0)
+        case .object(let o):
+            if let hx = o["blob"]?.string, let bytes = PacketHex.decode(hx) { return .blob(bytes) }
+            return .null
         default: return .null
         }
     }

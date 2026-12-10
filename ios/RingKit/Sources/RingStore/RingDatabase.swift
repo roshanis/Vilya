@@ -268,15 +268,18 @@ public final class RingDatabase {
 
     // MARK: - Raw packets
 
-    /// Stores one reply batch verbatim with a plain INSERT per packet. Each call gets its own batch
-    /// number (one more than the largest so far), so a re-parse replays batches exactly as received.
-    /// Returns the batch number.
+    /// Stores one reply batch verbatim, every time, as binary BLOBs (half the size of the spaced hex text
+    /// older rows hold; `rawPackets()` reads both), with a plain INSERT per packet. Each call gets its own
+    /// batch number (one more than the largest so far), so a re-parse replays batches exactly as received.
+    /// A reply identical to the one before is stored too: when the ring said it, and how often, is part of
+    /// the record. Returns the batch number.
     @discardableResult
     public func addRaw(syncedAt: WallMinute, label: String, packets: [[UInt8]]) throws -> Int64 {
-        try connection.transaction { () throws -> Int64 in
+        let syncedISO = syncedAt.iso
+        return try connection.transaction { () throws -> Int64 in
             let batch = try connection.scalar("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets")?.int ?? 1
             let bindings = packets.map { packet in
-                [SQLValue.text(syncedAt.iso), SQLValue.text(label), SQLValue.text(PacketHex.encode(packet)),
+                [SQLValue.text(syncedISO), SQLValue.text(label), SQLValue.blob(packet),
                  SQLValue.integer(Int64(batch))]
             }
             try connection.executeBatch(
@@ -290,8 +293,17 @@ public final class RingDatabase {
     /// Every raw_packets row in id order.
     public func rawPackets() throws -> [RawPacketRow] {
         try connection.query("SELECT id, synced_at, label, hex, batch FROM raw_packets ORDER BY id").map { r in
-            RawPacketRow(id: Int64(r[0].int ?? 0), syncedAt: r[1].string ?? "", label: r[2].string ?? "",
-                         hex: r[3].string ?? "", batch: r[4].int.map { Int64($0) })
+            let hex: String
+            let payload: [UInt8]?
+            if case .blob(let bytes) = r[3] {
+                hex = PacketHex.encode(bytes)
+                payload = bytes
+            } else {
+                hex = r[3].string ?? ""
+                payload = nil
+            }
+            return RawPacketRow(id: Int64(r[0].int ?? 0), syncedAt: r[1].string ?? "", label: r[2].string ?? "",
+                                hex: hex, batch: r[4].int.map { Int64($0) }, payload: payload)
         }
     }
 

@@ -97,13 +97,13 @@ final class HistoryImportEdgeTests: XCTestCase {
     }
 
     func testIntegrityCheckFailureIsRefused() throws {
-        // One timestamp changed in the table but not in its index: the file opens, but
-        // PRAGMA integrity_check reports the mismatch.
+        // One timestamp corrupted out of B-tree key order: the file opens, but
+        // PRAGMA integrity_check reports the out-of-order row.
         let p = try makeRingFile("ring-2026-11-15.db")
         var data = try ImportFixtures.bytes(p)
         let needle = Data("2026-01-01T03:30".utf8)
         let found = try XCTUnwrap(data.range(of: needle))
-        data[found.upperBound - 1] = UInt8(ascii: "9")
+        data[found.lowerBound] = UInt8(ascii: "9")
         try data.write(to: URL(fileURLWithPath: p))
         let before = try ImportFixtures.bytes(p)
         let phone = try RingDatabase.inMemory()
@@ -209,9 +209,17 @@ final class HistoryImportEdgeTests: XCTestCase {
     func testRowsWithoutAKeyAreSkippedAndRawIdsAreLocal() throws {
         let p = path("ring-2026-11-15.db")
         do {
-            let src = try RingDatabase(path: p)
-            try src.connection.execute("INSERT INTO samples VALUES ('hr', NULL, 60)")
-            try src.connection.execute("INSERT INTO raw_packets (id, synced_at, label, hex, batch) VALUES (500, 't', 'steps:0', '43 ff', 9)")
+            // A legacy (pre-WITHOUT ROWID) backup can hold a NULL in a primary key column; import skips it.
+            let src = try SQLiteConnection(path: p)
+            try src.executeScript("""
+                CREATE TABLE samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+                CREATE TABLE sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
+                CREATE TABLE sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER, PRIMARY KEY (session, ts));
+                CREATE TABLE raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT, batch INTEGER);
+                CREATE TABLE sync_runs (synced_at TEXT PRIMARY KEY, battery INTEGER, notes TEXT, status TEXT);
+                """)
+            try src.execute("INSERT INTO samples VALUES ('hr', NULL, 60)")
+            try src.execute("INSERT INTO raw_packets (id, synced_at, label, hex, batch) VALUES (500, 't', 'steps:0', '43 ff', 9)")
         }
         let phone = try RingDatabase.inMemory()
         try phone.addRaw(syncedAt: now, label: "steps:0", packets: [[0x43, 0x01]])

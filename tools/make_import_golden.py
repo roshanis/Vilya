@@ -193,7 +193,16 @@ def _raw_groups(rows):
         if not groups or key != last:
             groups.append((synced_at, label, []))
             last = key
-        groups[-1][2].append(hexstr)
+        if isinstance(hexstr, (bytes, bytearray)):
+            canon = bytes(hexstr)
+        elif isinstance(hexstr, str):
+            try:
+                canon = bytes.fromhex(hexstr)
+            except ValueError:
+                canon = hexstr
+        else:
+            canon = hexstr
+        groups[-1][2].append(canon)
     return groups
 
 
@@ -477,7 +486,8 @@ def make_phone_with_rows(path: Path, demo: Path) -> None:
                              "stages": [(start, "light", 40), (None, "deep", 30)]}])
     big = src.execute("SELECT synced_at, label, hex FROM raw_packets WHERE label='big:sleep'").fetchall()
     store.add_raw(db, at("2026-11-11T07:00"), "steps:0", [packet(0x43, 0x26, 0x11, 0x11, 0x1C, 0, 1)])
-    store.add_raw(db, at(big[0][0]), big[0][1], [bytes.fromhex(h) for _, _, h in big])   # present
+    store.add_raw(db, at(big[0][0]), big[0][1],
+                  [h if isinstance(h, (bytes, bytearray)) else bytes.fromhex(h) for _, _, h in big])   # present
     store.record_run(db, at("2026-11-10T08:00"), "ok", 90, {"host": "iphone"})    # conflict with the Mac's
     b = src.execute("SELECT ts, percent, charging, source FROM battery_log WHERE source='demo' ORDER BY ts").fetchone()
     db.execute("INSERT INTO battery_log VALUES (?,?,?,?)", b)                      # present
@@ -512,10 +522,20 @@ def dump_source(path: Path, file_name: str) -> dict:
     db = sqlite3.connect(path)
     ddl = [r[0] for r in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid")]
     tables = []
-    for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY rowid").fetchall():
+    for name, table_sql in db.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY rowid").fetchall():
         cols = [[r[1], r[2]] for r in db.execute("SELECT * FROM pragma_table_info(?)", (name,))]
         names = ", ".join(c[0] for c in cols)
-        rows = [list(r) for r in db.execute(f"SELECT {names} FROM {name} ORDER BY rowid")]
+        if table_sql and "WITHOUT ROWID" in table_sql.upper():
+            pk_cols = [r[1] for r in sorted(
+                (r for r in db.execute("SELECT * FROM pragma_table_info(?)", (name,)) if r[5] > 0),
+                key=lambda r: r[5],
+            )]
+            order = ", ".join(pk_cols) if pk_cols else names
+        else:
+            order = "rowid"
+        rows = [[{"blob": v.hex(" ")} if isinstance(v, (bytes, bytearray)) else v for v in r]
+                for r in db.execute(f"SELECT {names} FROM {name} ORDER BY {order}")]
         tables.append({"name": name, "columns": cols, "rows": rows})
     version = db.execute("PRAGMA user_version").fetchone()[0]
     db.close()
@@ -525,7 +545,10 @@ def dump_source(path: Path, file_name: str) -> dict:
 def dump_phone(path: Path) -> dict:
     db = sqlite3.connect(path)
     have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    out = {name: [list(r) for r in db.execute(q)] for name, q in PHONE_QUERIES if name in have}
+    out = {
+        name: [[v.hex(" ") if isinstance(v, (bytes, bytearray)) else v for v in r] for r in db.execute(q)]
+        for name, q in PHONE_QUERIES if name in have
+    }
     db.close()
     return out
 

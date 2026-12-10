@@ -213,9 +213,33 @@ extension RingDatabase {
             return HistoryImportReport(sourceName: name, sha256: digest, alreadyImported: true, tables: [:],
                                        missingTables: [])
         }
+        var extractedDir: URL?
+        defer {
+            if let extractedDir { try? FileManager.default.removeItem(at: extractedDir) }
+        }
+        let openPath: String
+        if BackupGzip.isGzipFile(atPath: path) {
+            let work = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ring-import-gz-" + UUID().uuidString, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+                extractedDir = work
+                let dbPath = work.appendingPathComponent("backup.db").path
+                try BackupGzip.decompress(from: path, to: dbPath)
+                openPath = dbPath
+            } catch BackupGzipError.corrupt(let why) {
+                throw HistoryImportError.damaged(why)
+            } catch {
+                throw HistoryImportError.cannotRead(String(describing: error))
+            }
+        } else if path.lowercased().hasSuffix(".gz") {
+            throw HistoryImportError.notSQLite
+        } else {
+            openPath = path
+        }
         let src: SQLiteConnection
         do {
-            src = try SQLiteConnection.openReadOnly(path: path)
+            src = try SQLiteConnection.openReadOnly(path: openPath)
         } catch let error as SQLiteError {
             throw HistoryImportError.cannotRead(error.description)
         }
@@ -441,6 +465,16 @@ struct RawBatch: Hashable {
     var label: SQLValue
     var hexes: [SQLValue]
 
+    /// Canonical form of a raw_packets.hex value so legacy spaced-hex text and binary BLOB rows
+    /// compare equal and valid imported packets store compactly as BLOBs.
+    static func canonical(_ value: SQLValue) -> SQLValue {
+        switch value {
+        case .blob: return value
+        case .text(let s): return PacketHex.decode(s).map(SQLValue.blob) ?? value
+        default: return value
+        }
+    }
+
     /// `rows` are (synced_at, label, hex, batch) in id order.
     static func groups(_ rows: [[SQLValue]]) -> [RawBatch] {
         struct Key: Equatable {
@@ -457,7 +491,7 @@ struct RawBatch: Hashable {
                 out.append(RawBatch(syncedAt: r[0], label: r[1], hexes: []))
                 last = key
             }
-            out[out.count - 1].hexes.append(r[2])
+            out[out.count - 1].hexes.append(canonical(r[2]))
         }
         return out
     }

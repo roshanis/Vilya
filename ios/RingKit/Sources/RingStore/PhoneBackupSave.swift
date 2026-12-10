@@ -7,13 +7,17 @@
 //   here and nothing is written.
 // - A folder without a marker gets this install's marker first: written under a temporary name and
 //   renamed into place, never over an existing marker.
-// - Today's file ("ring-phone-YYYY-MM-DD.db") may be replaced only when it is this install's own copy
-//   (`PhoneBackupRetention.isOwnCopy`: same folder number, day and size). Any other file of that name,
-//   or only its iCloud stand-in, is left as it is and nothing is written ("today taken").
-// - The copy is written under a temporary name (".ring-phone-YYYY-MM-DD.db.tmp", or the next free one
-//   of `PhoneBackupName.tempNames`), its size is checked, and only then is it renamed into place (or
-//   swapped with this install's own file of that day). A cut-off write leaves only the temporary name,
-//   never a half file under the real name.
+// - Today's file ("ring-phone-YYYY-MM-DD.db.gz") may be replaced only when it is this install's own
+//   copy (`PhoneBackupRetention.isOwnCopy`: same folder number, day and size). Any other file of that
+//   day (compressed or legacy ".db"), or only its iCloud stand-in, is left as it is and nothing is
+//   written ("today taken").
+// - When the folder already has this install's newest backup with the exact same verified database
+//   SHA-256 (`contentSHA256`) and matching file size on disk, no duplicate file is written
+//   (`skippedUnchanged = true`).
+// - The copy is written under a temporary name (".ring-phone-YYYY-MM-DD.db.gz.tmp", or the next free
+//   one of `PhoneBackupName.tempNames`), its size is checked, and only then is it renamed into place
+//   (or swapped with this install's own file of that day). A cut-off write leaves only the temporary
+//   name, never a half file under the real name.
 // - Nothing is ever removed from the folder: `PhoneBackupFolderAccess` has no way to remove a file.
 //   A temporary name that is already there (an earlier write that was cut off) is left alone, and this
 //   try takes the next free temporary name of the sequence, so a leftover never blocks a later try.
@@ -80,7 +84,7 @@ public struct PhoneBackupPlan: Hashable, Sendable {
     public var replacesOwnCopy: Bool
 }
 
-/// A backup that was saved.
+/// A backup that was saved (or skipped because an identical verified backup is already in the folder).
 public struct PhoneBackupSaved: Hashable, Sendable {
     /// The entry for the list of copies this install wrote.
     public var written: WrittenCopy
@@ -88,6 +92,16 @@ public struct PhoneBackupSaved: Hashable, Sendable {
     public var wroteMarker: Bool
     /// Whether the copy took the place of this install's own earlier copy of the same day.
     public var replacedOwnCopy: Bool
+    /// True when the database was unchanged since the newest verified copy still in the folder, so no
+    /// duplicate file was written.
+    public var skippedUnchanged: Bool
+
+    public init(written: WrittenCopy, wroteMarker: Bool, replacedOwnCopy: Bool, skippedUnchanged: Bool = false) {
+        self.written = written
+        self.wroteMarker = wroteMarker
+        self.replacedOwnCopy = replacedOwnCopy
+        self.skippedUnchanged = skippedUnchanged
+    }
 }
 
 public enum PhoneBackupSave {
@@ -112,13 +126,20 @@ public enum PhoneBackupSave {
             folder = number
         }
         let name = PhoneBackupName(day: day)
+        let legacy = PhoneBackupName(day: day, compressed: false)
         let todayListed = names.contains(name.fileName) || names.contains(name.placeholderName)
+        let legacyListed = names.contains(legacy.fileName) || names.contains(legacy.placeholderName)
         var replaces = false
         if todayListed {
-            guard PhoneBackupRetention.isOwnCopy(day: day, listing: listing, written: written, folder: folder) else {
+            guard PhoneBackupRetention.isOwnCopy(name: name, listing: listing, written: written, folder: folder) else {
                 return .failure(.todayTaken)
             }
             replaces = true
+        } else if legacyListed {
+            // Do not shadow another install's legacy uncompressed copy of today.
+            guard PhoneBackupRetention.isOwnCopy(name: legacy, listing: listing, written: written, folder: folder) else {
+                return .failure(.todayTaken)
+            }
         }
         return .success(PhoneBackupPlan(markerToWrite: markerToWrite, folder: folder, name: name,
                                          replacesOwnCopy: replaces))
@@ -137,10 +158,13 @@ public enum PhoneBackupSave {
 
     /// Saves `copy` (a checked snapshot, `RingDatabase.writeBackup`) as the backup of `day` in the folder.
     /// The folder is listed and checked again first. `newFolder` is a new random folder number, used
-    /// only when the folder has no marker yet.
+    /// only when the folder has no marker yet. When `skipIfUnchanged` is true and the folder already
+    /// holds this install's newest backup with the exact same `contentSHA256` and matching size, no
+    /// duplicate copy is written.
     public static func save(_ copy: PhoneBackupCopy, day: RingDay, into access: PhoneBackupFolderAccess,
                             owner: String, written: [WrittenCopy],
-                            newFolder: String) -> Result<PhoneBackupSaved, PhoneBackupProblem> {
+                            newFolder: String,
+                            skipIfUnchanged: Bool = true) -> Result<PhoneBackupSaved, PhoneBackupProblem> {
         let listing: [ListedBackup]
         do { listing = try access.list() } catch { return .failure(.noAccess) }
         let names = Set(listing.map(\.name))
@@ -150,6 +174,18 @@ public enum PhoneBackupSave {
                          newFolder: newFolder) {
         case .failure(let problem): return .failure(problem)
         case .success(let p): plan = p
+        }
+
+        if skipIfUnchanged, plan.markerToWrite == nil, !copy.contentSHA256.isEmpty,
+           let latest = written.filter({ $0.folder == plan.folder }).max(by: { $0.day < $1.day }),
+           latest.contentSHA256 == copy.contentSHA256,
+           let latestDay = RingDay(iso: latest.day) {
+            let latestName = PhoneBackupName(day: latestDay, compressed: true)
+            if PhoneBackupRetention.isOwnCopy(name: latestName, listing: listing, written: written,
+                                              folder: plan.folder) {
+                return .success(PhoneBackupSaved(written: latest, wroteMarker: false,
+                                                 replacedOwnCopy: false, skippedUnchanged: true))
+            }
         }
 
         // The temporary names are chosen before anything is written: the first of each sequence that is
@@ -178,9 +214,13 @@ public enum PhoneBackupSave {
         } catch {
             return .failure(.notSaved)
         }
-        return .success(PhoneBackupSaved(written: WrittenCopy(folder: plan.folder, day: day.iso, bytes: copy.bytes),
-                                         wroteMarker: plan.markerToWrite != nil,
-                                         replacedOwnCopy: plan.replacesOwnCopy))
+        return .success(PhoneBackupSaved(
+            written: WrittenCopy(folder: plan.folder, day: day.iso, bytes: copy.bytes,
+                                 contentSHA256: copy.contentSHA256),
+            wroteMarker: plan.markerToWrite != nil,
+            replacedOwnCopy: plan.replacesOwnCopy,
+            skippedUnchanged: false
+        ))
     }
 
     /// The first of `candidates` that is not in the listing, neither as itself nor as its iCloud stand-in
