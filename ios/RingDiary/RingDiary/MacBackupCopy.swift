@@ -1,7 +1,7 @@
 import Foundation
 import RingKit
 
-/// Copies the newest of the Mac's daily backups (`ring-YYYY-MM-DD.db` in iCloud Drive > Colmi Ring
+/// Copies the newest of the Mac's daily backups (`ring-YYYY-MM-DD.db.gz`, or an older `.db`, in iCloud Drive > Colmi Ring
 /// Backups) into the app's own temporary folder, for the history import. Only reads the backups folder:
 /// it never writes, moves or deletes anything there. Runs off the main thread.
 enum MacBackupCopy {

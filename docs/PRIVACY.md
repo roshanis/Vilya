@@ -9,7 +9,7 @@ Paths are relative to the project folder unless they start with `~`. Every file 
 | What | Where | Written by |
 |---|---|---|
 | The database: decoded readings, sleep sessions, battery history, sync history, the link log, and every raw reply from the ring | `ring.db` | `ring_sync.py`, `build_dashboard.py` |
-| Daily copies of the database, each checked before it is kept, never deleted by the scripts | `backups/daily/ring-<date>.db` | `backup_db.sh` |
+| Daily copies of the database, each checked before it is kept, never deleted by the scripts | `backups/daily/ring-<date>.db.gz` (earlier: `ring-<date>.db`) | `backup_db.sh` |
 | A copy of each daily backup, only if iCloud Drive exists | `~/Library/Mobile Documents/com~apple~CloudDocs/Colmi Ring Backups/` | `backup_db.sh` |
 | The dashboard page, which contains your data | `dashboard.html` | `build_dashboard.py` |
 | A small summary for the Roshi Ring iPhone app: the last 7 days' scores and their reasons, steps, time asleep and in bed, this morning's note, the last sync time and the ring's battery | `today.json` | `build_dashboard.py` |
