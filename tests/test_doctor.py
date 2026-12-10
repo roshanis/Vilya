@@ -101,3 +101,25 @@ def test_ago_is_rough():
     assert doctor.ago(NOW - timedelta(hours=47), NOW) == "47 hours ago"
     assert doctor.ago(NOW - timedelta(days=3), NOW) == "3 days ago"
     assert doctor.ago(NOW + timedelta(hours=1), NOW) == "0 minutes ago"
+
+
+def test_gzip_copies_count_and_an_unchanged_day_is_not_late(tmp_path):
+    agents = make_home(tmp_path, backups=("2026-06-10",), icloud=None)
+    (tmp_path / "backups" / "daily" / "ring-2026-06-15.db.gz").write_bytes(b"x")
+    (tmp_path / "backups" / "daily" / ".ring-2026-06-16.db.gz.123.tmp").write_bytes(b"x")   # not a copy
+    (tmp_path / "logs" / "backup-status.txt").write_text(
+        "2026-06-15 03:10:00 local-ok icloud-ok\n2026-06-20 03:10:00 local-unchanged icloud-unchanged\n")
+    lines, text = check(tmp_path, agents)
+    backups = next(ln for ln in lines if ln[1] == "Backups")
+    assert backups[0] == "OK", text
+    assert "2 daily copies, newest from 2026-06-15, unchanged since" in backups[2]
+    assert next(ln for ln in lines if ln[1] == "iCloud copy")[:2] == ("OK", "iCloud copy")
+    assert "already there" in text
+
+
+def test_a_backup_run_long_ago_is_late_even_with_gzip_copies(tmp_path):
+    agents = make_home(tmp_path, backups=(), icloud=None)
+    (tmp_path / "backups" / "daily" / "ring-2026-06-10.db.gz").write_bytes(b"x")
+    (tmp_path / "logs" / "backup-status.txt").write_text("2026-06-10 03:10:00 local-ok icloud-ok\n")
+    lines, _ = check(tmp_path, agents)
+    assert next(ln for ln in lines if ln[1] == "Backups")[0] == "CHECK"

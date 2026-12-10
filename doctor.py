@@ -92,29 +92,47 @@ def check_ring_link(db, now: datetime):
     return [(OK, "Ring link", f"{state} at the last check, {ago(_when(row[0]), now)}")]
 
 
+def _backup_day(name: str):
+    """The day of a dated Mac backup, "ring-YYYY-MM-DD.db.gz" (since 2026-12) or "ring-YYYY-MM-DD.db"."""
+    for suffix in (".db.gz", ".db"):
+        if name.startswith("ring-") and name.endswith(suffix) and len(name) == 5 + 10 + len(suffix):
+            return _when(name[5:-len(suffix)])
+    return None
+
+
 def check_backups(folder: Path, status_log: Path, now: datetime):
     lines = []
-    days = sorted(p.name for p in folder.glob("ring-*.db")) if folder.is_dir() else []
-    newest = _when(days[-1][5:-3]) if days else None
-    if newest is None:
+    found = [p.name for p in folder.iterdir()] if folder.is_dir() else []
+    days = sorted(d for d in (_backup_day(n) for n in found) if d is not None)
+    runs = []
+    if status_log.is_file():
+        runs = [t for t in status_log.read_text(errors="replace").splitlines() if "local-" in t or "icloud-" in t]
+    if not days:
         lines.append((PROBLEM, "Backups", "no daily backup found"))
     else:
-        late = now - newest > BACKUP_LATE
-        lines.append((CHECK if late else OK, "Backups", f"{len(days)} daily copies, newest from {ago(newest, now)}"
-                      if late else f"{len(days)} daily copies, newest from {newest:%Y-%m-%d}"))
-    last = None
-    if status_log.is_file():
-        for text in status_log.read_text(errors="replace").splitlines():
-            if "icloud-" in text:
-                last = text
+        # backup_db.sh writes no new copy on a day the database did not change ("local-unchanged" in the
+        # status log), so the newest copy can be old while the backup is up to date.
+        same = [t for t in runs if "local-unchanged" in t.split()]
+        checked = _when(" ".join(same[-1].split()[:2])) if same else None
+        fresh = max(d for d in (checked, days[-1]) if d is not None)
+        late = now - fresh > BACKUP_LATE
+        text = f"{len(days)} daily copies, newest from {days[-1]:%Y-%m-%d}"
+        if checked and checked > days[-1] and checked.date() != days[-1].date():
+            text += f", unchanged since (checked {ago(checked, now)})"
+        elif late:
+            text = f"{len(days)} daily copies, newest from {ago(days[-1], now)}"
+        lines.append((CHECK if late else OK, "Backups", text))
+    last = next((t for t in reversed(runs) if "icloud-" in t), None)
     if last is None:
         lines.append((CHECK, "iCloud copy", "no iCloud copy recorded"))
     else:
         result = next(w for w in last.split() if w.startswith("icloud-"))
         when = _when(" ".join(last.split()[:2]))
-        said = {"icloud-ok": "copied", "icloud-timeout": "timed out", "icloud-failed": "failed"}.get(result, "unknown")
+        said = {"icloud-ok": "copied", "icloud-unchanged": "already there", "icloud-timeout": "timed out",
+                "icloud-failed": "failed"}.get(result, "unknown")
         tail = f", {ago(when, now)}" if when else ""
-        lines.append((OK if result == "icloud-ok" else CHECK, "iCloud copy", f"last copy {said}{tail}"))
+        lines.append((OK if result in ("icloud-ok", "icloud-unchanged") else CHECK, "iCloud copy",
+                      f"last copy {said}{tail}"))
     return lines
 
 
