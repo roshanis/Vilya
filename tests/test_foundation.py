@@ -145,13 +145,12 @@ def test_a_write_that_fails_part_way_in_a_rebuild_leaves_nothing_behind(db, monk
     steps_bad = [(datetime(2026, 11, 14, 6, 0), 150, object(), 80)]   # fails after the steps were written
     t1, t2 = datetime(2026, 11, 14, 1, 0), datetime(2026, 11, 14, 1, 5)
     hr_good, hr_bad = [(t1, 70), (t2, 72)], [(t1, 75), (t2, object())]   # fails after its first reading
-    sleep_bad = SLEEP[:-1] + bytes([SLEEP[-1] ^ 1])
-    monkeypatch.setattr(ingest.P, "parse_sleep", lambda f, at: good if f == SLEEP else bad)
+    monkeypatch.setattr(ingest.P, "parse_sleep", lambda f, at: good if at == at1 else bad)
     monkeypatch.setattr(ingest.P, "parse_steps", lambda pk: steps_good if pk[0][1] == 0x01 else steps_bad)
     monkeypatch.setattr(ingest.P, "parse_hr_log", lambda pk, day: hr_good if pk[0][1] == 0x01 else hr_bad)
     for at, label, pk in [(at1, "big:sleep", [SLEEP]), (at1, "steps:0", [pkt(0x43, 0x01)]),
                           (at1, "hr:2026-11-14", [pkt(0x15, 0x01)]),
-                          (at2, "big:sleep", [sleep_bad]), (at2, "steps:0", [pkt(0x43, 0x02)]),
+                          (at2, "big:sleep", [SLEEP]), (at2, "steps:0", [pkt(0x43, 0x02)]),
                           (at2, "hr:2026-11-14", [pkt(0x15, 0x02)])]:
         store.add_raw(db, at, label, pk)
         try:

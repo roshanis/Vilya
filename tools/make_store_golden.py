@@ -99,7 +99,7 @@ OPS = [
     {"op": "raw", "synced_at": "2026-11-10T08:00", "label": "steps:0", "packets": ["43 ff"]},
     {"op": "raw", "synced_at": "2026-11-10T08:01", "label": "hr:2026-11-10", "packets": []},
     {"op": "raw", "synced_at": "2026-11-10T08:01", "label": "big:spo2", "packets": ["bc 2a 00 00 00 00", ""]},
-    # Identical big:spo2 reply on the same day is deduplicated (returns the same batch, no duplicate rows).
+    # An identical big:spo2 reply later the same day is stored again as its own batch.
     {"op": "raw", "synced_at": "2026-11-10T20:00", "label": "big:spo2", "packets": ["bc 2a 00 00 00 00", ""]},
     {"op": "run", "ts": "2026-11-10T08:02", "status": "ok", "battery": 81, "notes": {"steps": 4}},
     {"op": "run", "ts": "2026-11-10T08:02", "status": "failed", "battery": None, "notes": {"error": "x"}},

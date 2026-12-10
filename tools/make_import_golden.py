@@ -372,11 +372,8 @@ def make_demo(path: Path, tmp: Path) -> None:
                    [(t, lab, p.hex(" ")) for t, lab, p in legacy])
     db.commit()
     retry = [packet(0x43, 0x26, 0x11, 0x07, 0x20, 0, 1)]
-    b1 = store.add_raw(db, at("2026-11-07T08:00"), "steps:0", retry)
-    # Explicit second copy with its own batch number (as older backups may hold) to test multiset import.
-    db.execute("INSERT INTO raw_packets (synced_at, label, hex, batch) VALUES (?,?,?,?)",
-               ("2026-11-07T08:00", "steps:0", sqlite3.Binary(retry[0]), b1 + 1))
-    db.commit()
+    store.add_raw(db, at("2026-11-07T08:00"), "steps:0", retry)
+    store.add_raw(db, at("2026-11-07T08:00"), "steps:0", retry)          # the same reply twice: two batches
     store.add_raw(db, at("2026-11-08T08:00"), "big:sleep", [bytes([0xBC, 0x27, 4, 0, 1, 2, 3, 4, 5, 6])])
     store.add_raw(db, at("2026-11-10T08:00"), "hr:2026-11-10", [packet(0x15, 0, 24), packet(0x15, 1, 60, 61)])
     store.record_run(db, at("2026-11-09T08:00"), "failed", None, {"error": "no reply"})

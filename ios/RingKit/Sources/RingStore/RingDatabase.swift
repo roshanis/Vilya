@@ -268,37 +268,15 @@ public final class RingDatabase {
 
     // MARK: - Raw packets
 
-    /// Stores one reply batch verbatim as binary BLOBs with a plain INSERT per packet. Each stored call
-    /// gets its own batch number (one more than the largest so far), so a re-parse replays batches
-    /// exactly as received. If the most recent numbered batch for `label` already holds the exact same
-    /// packet bytes (and shares the same calendar day when `label` starts with "big:", since V2 frames
-    /// use relative days_ago), returns that batch number without duplicating rows.
+    /// Stores one reply batch verbatim, every time, as binary BLOBs (half the size of the spaced hex text
+    /// older rows hold; `rawPackets()` reads both), with a plain INSERT per packet. Each call gets its own
+    /// batch number (one more than the largest so far), so a re-parse replays batches exactly as received.
+    /// A reply identical to the one before is stored too: when the ring said it, and how often, is part of
+    /// the record. Returns the batch number.
     @discardableResult
     public func addRaw(syncedAt: WallMinute, label: String, packets: [[UInt8]]) throws -> Int64 {
         let syncedISO = syncedAt.iso
         return try connection.transaction { () throws -> Int64 in
-            if !packets.isEmpty,
-               let lastBatch = try connection.scalar(
-                   "SELECT batch FROM raw_packets WHERE label=? ORDER BY id DESC LIMIT 1",
-                   [.text(label)])?.int {
-                let prevRows = try connection.query(
-                    "SELECT synced_at, hex FROM raw_packets WHERE batch=? ORDER BY id",
-                    [.integer(Int64(lastBatch))])
-                let prevSynced = prevRows.first?[0].string
-                let sameDayOK = !label.hasPrefix("big:") || (
-                    prevSynced.map { String($0.prefix(10)) == String(syncedISO.prefix(10)) } == true
-                )
-                if prevSynced != syncedISO && sameDayOK && prevRows.count == packets.count {
-                    var matched = true
-                    for (prev, incoming) in zip(prevRows, packets) {
-                        guard Self.rawPacketBytes(prev[1]) == incoming else {
-                            matched = false
-                            break
-                        }
-                    }
-                    if matched { return Int64(lastBatch) }
-                }
-            }
             let batch = try connection.scalar("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets")?.int ?? 1
             let bindings = packets.map { packet in
                 [SQLValue.text(syncedISO), SQLValue.text(label), SQLValue.blob(packet),
@@ -309,14 +287,6 @@ public final class RingDatabase {
                 rows: bindings
             )
             return Int64(batch)
-        }
-    }
-
-    private static func rawPacketBytes(_ value: SQLValue) -> [UInt8]? {
-        switch value {
-        case .blob(let bytes): return bytes
-        case .text(let text): return PacketHex.decode(text)
-        default: return nil
         }
     }
 
