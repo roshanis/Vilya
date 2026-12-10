@@ -64,7 +64,7 @@ Where things live (all inside the project folder unless noted, and all ignored b
 | What | Where |
 |---|---|
 | Database | `ring.db` |
-| Daily backups (never deleted by the scripts) | `backups/daily/ring-<date>.db` |
+| Daily backups (never deleted by the scripts) | `backups/daily/ring-<date>.db.gz` (older ones `ring-<date>.db`); a day with no change since the last copy gets no new file. To open one: `gunzip -k ring-<date>.db.gz` |
 | Copy of the daily backup, if iCloud Drive exists | `Colmi Ring Backups` folder in iCloud Drive |
 | Dashboard | `dashboard.html` |
 | Logs | `logs/`, `sync-*.txt` |
@@ -95,7 +95,7 @@ Tested with exactly one ring: a Colmi R09, hardware `RT09_V3.1`, firmware `RT09_
 2. Each reply is stored unchanged in the `raw_packets` table first. Only then is it decoded (`parsers.py`) into readings.
 3. Because the raw replies are kept, a better decoder can re-read all old data later (`--reparse`).
 4. Writes to the ring go through an allow-list. During a sync, the database refuses deletes of raw replies and of readings. A night of sleep can still be replaced by the ring's newer version of the same night.
-5. After a sync, `backup_db.sh` checks the database, copies it with SQLite's own backup command, checks the copy, and only then puts it in `backups/daily/`.
+5. After a sync, `backup_db.sh` checks the database, makes a compacted copy with SQLite's `VACUUM INTO`, checks the copy, compresses it with gzip and checks that, and only then puts it in `backups/daily/` (no new file when nothing changed since the last copy).
 6. `build_dashboard.py` computes the scores (`scores.py`) and writes an HTML page that opens without a network connection. The charting library is bundled in `vendor/`.
 
 More detail: [docs/PROTOCOL.md](docs/PROTOCOL.md) (the bytes on the wire), [docs/SCORES.md](docs/SCORES.md) (how the scores are computed), [docs/PROVENANCE.md](docs/PROVENANCE.md) (how the code was written).

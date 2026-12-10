@@ -71,7 +71,7 @@ final class PhoneBackupRestoreTests: XCTestCase {
         let fresh = try RingHistory(path: path("new-phone.db"))
         let report = try fresh.importPhoneBackup(atPath: copy.path, now: now)
         XCTAssertFalse(report.alreadyImported)
-        XCTAssertEqual(report.sourceName, "ring-phone-2026-11-19.db")
+        XCTAssertEqual(report.sourceName, "ring-phone-2026-11-19.db.gz")
         XCTAssertEqual(report.sha256, copy.sha256)
         XCTAssertEqual(report.missingTables, [])
         for table in HistoryImport.tables {

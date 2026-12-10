@@ -96,15 +96,16 @@ def reparse(db) -> dict:
             # Rows carry a batch number (since 2026-11-15); older rows fall back to contiguous
             # runs of the same (synced_at, label). Grouping by (synced_at, label) alone would merge
             # two same-minute batches, and one "no data" 0xFF reply would then wipe a good one.
-            raw_batches: list[tuple[object, str, str, list[bytes]]] = []
-            # hex is read as bytes and decoded per batch below, so a damaged value (not UTF-8) is one
-            # bad batch, listed under errors, as on the phone, and not a stop before the replay.
-            for synced_at, label, hexstr, batch in db.execute(
-                    "SELECT synced_at, label, CAST(hex AS BLOB), batch FROM raw_packets ORDER BY id"):
+            raw_batches: list[tuple[object, str, str, list[tuple[str, bytes]]]] = []
+            # Rows store either raw binary BLOBs (current) or spaced hex text (legacy). Reading
+            # typeof(hex) + CAST(hex AS BLOB) handles both and keeps a damaged text row as one
+            # bad batch listed under errors, as on the phone, without stopping the replay.
+            for synced_at, label, val_type, raw_val, batch in db.execute(
+                    "SELECT synced_at, label, typeof(hex), CAST(hex AS BLOB), batch FROM raw_packets ORDER BY id"):
                 key = (batch if batch is not None else ("legacy", synced_at, label), synced_at, label)
                 if not raw_batches or raw_batches[-1][:3] != key:
                     raw_batches.append((*key, []))
-                raw_batches[-1][3].append(hexstr)
+                raw_batches[-1][3].append((val_type, raw_val))
             kinds = ','.join('?' * len(DERIVED_KINDS))
             old_samples = db.execute(f"SELECT kind, ts, value FROM samples WHERE kind IN ({kinds}) "
                                      "AND COALESCE(value, 0) <> 0", DERIVED_KINDS).fetchall()
@@ -113,9 +114,9 @@ def reparse(db) -> dict:
             db.execute(f"DELETE FROM samples WHERE kind IN ({kinds})", DERIVED_KINDS)
             db.execute("DELETE FROM sleep_stages")
             db.execute("DELETE FROM sleep_sessions")
-            for _batch, synced_at, label, hex_list in raw_batches:
+            for _batch, synced_at, label, raw_list in raw_batches:
                 try:
-                    pk = [bytes.fromhex(h.decode()) for h in hex_list]
+                    pk = [raw if typ == "blob" else bytes.fromhex(raw.decode()) for typ, raw in raw_list]
                     for k, v in ingest(db, label, pk, datetime.fromisoformat(synced_at)).items():
                         totals[k] = totals.get(k, 0) + v
                 except Exception as e:  # noqa: BLE001 - one bad batch must not stop the replay

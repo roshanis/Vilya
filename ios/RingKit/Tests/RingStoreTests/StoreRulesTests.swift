@@ -169,4 +169,101 @@ final class StoreRulesTests: XCTestCase {
             XCTAssertEqual(PacketHex.decode(PacketHex.encode(bytes)), bytes)
         }
     }
+
+    func testUpsertSeriesBatchAndDuplicateTimestampsKeepPastSamples() throws {
+        let store = try RingDatabase.inMemory()
+        let t0 = WallMinute(iso: "2026-01-10T08:00")!
+        let t1 = WallMinute(iso: "2026-01-10T08:05")!
+        try store.upsertSeries(kind: "hr", rows: [SeriesPoint(ts: t0, value: 60), SeriesPoint(ts: t1, value: 62)])
+        try store.upsertSeries(kind: "hr", rows: [SeriesPoint(ts: t0, value: 64), SeriesPoint(ts: t1, value: 62)])
+        try store.upsertSeries(kind: "hr", rows: [SeriesPoint(ts: t0, value: 68), SeriesPoint(ts: t0, value: 72)])
+        let series = try store.series(kind: "hr", start: t0, end: WallMinute(iso: "2026-01-10T09:00")!)
+        XCTAssertEqual(series, [SeriesPoint(ts: t0, value: 72), SeriesPoint(ts: t1, value: 62)])
+        let past = try store.connection.query("SELECT value FROM past_samples WHERE kind='hr' AND ts='2026-01-10T08:00' ORDER BY value")
+        XCTAssertEqual(past.compactMap { $0.first?.double }, [60, 64, 68])
+    }
+
+    func testSeriesKindsMatchesSingleKindReads() throws {
+        let store = try RingDatabase.inMemory()
+        let start = WallMinute(iso: "2026-01-10T00:00")!
+        let mid = WallMinute(iso: "2026-01-10T08:00")!
+        let end = WallMinute(iso: "2026-01-11T00:00")!
+        try store.upsertSeries(kind: "hr", rows: [SeriesPoint(ts: start, value: 55), SeriesPoint(ts: mid, value: 70)])
+        try store.upsertSeries(kind: "hrv", rows: [SeriesPoint(ts: start, value: 44)])
+        let batched = try store.series(kinds: ["hr", "hrv", "spo2"], start: start, end: end)
+        XCTAssertEqual(batched["hr"], try store.series(kind: "hr", start: start, end: end))
+        XCTAssertEqual(batched["hrv"], try store.series(kind: "hrv", start: start, end: end))
+        XCTAssertEqual(batched["spo2"], [])
+        XCTAssertEqual(try store.series(kinds: [], start: start, end: end), [:])
+    }
+
+    func testNestedTransactionsUseDistinctSavepoints() throws {
+        let store = try RingDatabase.inMemory()
+        let t0 = WallMinute(iso: "2026-01-10T08:00")!
+        let t1 = WallMinute(iso: "2026-01-10T08:05")!
+        struct Stop: Error {}
+        try store.connection.transaction {
+            try store.upsertSeries(kind: "hr", rows: [SeriesPoint(ts: t0, value: 60)])
+            try? store.connection.transaction {
+                try store.connection.transaction {
+                    try store.upsertSeries(kind: "hr", rows: [SeriesPoint(ts: t1, value: 70)])
+                    throw Stop()
+                }
+            }
+        }
+        let rows = try store.series(kind: "hr", start: t0, end: WallMinute(iso: "2026-01-10T09:00")!)
+        XCTAssertEqual(rows, [SeriesPoint(ts: t0, value: 60)])
+    }
+
+    func testLegacySamplesMigratesToWithoutRowid() throws {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ringstore-legacy-samples-\(UUID().uuidString).db").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        do {
+            let raw = try SQLiteConnection(path: path)
+            try raw.executeScript("""
+                CREATE TABLE samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+                INSERT INTO samples VALUES ('hr', '2026-01-10T01:00', 54.0);
+                INSERT INTO samples VALUES ('hr', NULL, 99.0);
+                """)
+        }
+        let store = try RingDatabase(path: path)
+        let ddl = try XCTUnwrap(try store.connection.scalar(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='samples'")?.string)
+        XCTAssertTrue(ddl.uppercased().contains("WITHOUT ROWID"))
+        let got = try store.series(kind: "hr", start: WallMinute(iso: "2026-01-10T00:00")!,
+                                   end: WallMinute(iso: "2026-01-10T03:00")!)
+        XCTAssertEqual(got, [SeriesPoint(ts: WallMinute(iso: "2026-01-10T01:00")!, value: 54.0)])
+        XCTAssertTrue(try store.integrityOK())
+    }
+
+    func testAddRawStoresBlobsAndKeepsEveryRepeat() throws {
+        let store = try RingDatabase.inMemory()
+        let am = WallMinute(iso: "2026-01-10T08:00")!
+        let pm = WallMinute(iso: "2026-01-10T20:00")!
+        let pkt: [[UInt8]] = [[0x43, 0xFF]]
+        let b1 = try store.addRaw(syncedAt: am, label: "steps:0", packets: pkt)
+        XCTAssertEqual(try store.connection.scalar("SELECT typeof(hex) FROM raw_packets WHERE batch=?", [.integer(b1)])?.string, "blob")
+        let b2 = try store.addRaw(syncedAt: pm, label: "steps:0", packets: pkt)
+        XCTAssertEqual(b2, b1 + 1)
+        let rows = try store.rawPackets()
+        XCTAssertEqual(rows.map(\.syncedAt), ["2026-01-10T08:00", "2026-01-10T20:00"])
+        XCTAssertEqual(rows.map(\.hex), ["43 ff", "43 ff"])
+        XCTAssertEqual(rows.map(\.payload), [[0x43, 0xFF], [0x43, 0xFF]])
+    }
+
+    func testAFailedSamplesCopyLeavesTheOldTable() throws {
+        // A hand-made table without the key holds two rows for one (kind, ts): the copy fails part way.
+        let db = try SQLiteConnection(path: ":memory:")
+        try db.executeScript("""
+            CREATE TABLE samples (kind TEXT, ts TEXT, value REAL);
+            INSERT INTO samples VALUES ('hr', '2026-01-10T01:00', 54.0);
+            INSERT INTO samples VALUES ('hr', '2026-01-10T01:00', 55.0);
+            """)
+        XCTAssertThrowsError(try RingSchema.migrate(db))
+        let ddl = try XCTUnwrap(try db.scalar("SELECT sql FROM sqlite_master WHERE name='samples'")?.string)
+        XCTAssertFalse(ddl.uppercased().contains("WITHOUT ROWID"))
+        XCTAssertEqual(try db.scalar("SELECT COUNT(*) FROM samples")?.int, 2)
+        XCTAssertNil(try db.scalar("SELECT name FROM sqlite_master WHERE name='samples_v2'")?.string)
+    }
 }

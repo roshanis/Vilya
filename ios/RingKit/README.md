@@ -199,10 +199,10 @@ random, truncated and sliced inputs and check that nothing traps.
 ### History import in short
 
 The phone's first history comes from the Mac's dated backups (`backup_db.sh` writes
-`iCloud Drive/Colmi Ring Backups/ring-YYYY-MM-DD.db` each day). The app lists that folder, copies the
+`iCloud Drive/Colmi Ring Backups/ring-YYYY-MM-DD.db.gz` when the database changed, earlier `.db`). The app lists that folder, copies the
 newest file out with a file coordinator, and imports the copy.
 
-- `MacBackupName.newest(in: names)` picks the newest `ring-YYYY-MM-DD.db` from a folder listing (names
+- `MacBackupName.newest(in: names)` picks the newest `ring-YYYY-MM-DD.db.gz` or `ring-YYYY-MM-DD.db` from a folder listing (`.db.gz` wins on the same day) (names
   only, so it is tested without files). It skips today.json, temporary copies (`.ring-….tmp`), other
   names and impossible dates, and recognises iCloud's not-downloaded stand-in `.ring-YYYY-MM-DD.db.icloud`
   (`isCloudPlaceholder`; the downloaded file wins on the same day). `fileName` is the backup's own name.

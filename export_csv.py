@@ -4,8 +4,10 @@ sleep sessions/stages, battery and daily scores). No Bluetooth.
     .venv/bin/python export_csv.py            # -> exports/YYYY-MM-DD/
 """
 import argparse
+import contextlib
 import csv
 from datetime import date, datetime, timedelta
+from functools import cache
 from pathlib import Path
 
 import scores
@@ -26,8 +28,11 @@ def export(db, out_dir: Path, today: date | None = None) -> list[Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     files = []
+    earliest_days = []
     for (kind,) in db.execute("SELECT DISTINCT kind FROM samples ORDER BY kind").fetchall():
         rows = db.execute("SELECT ts, value FROM samples WHERE kind=? ORDER BY ts", (kind,)).fetchall()
+        if rows:
+            earliest_days.append(rows[0][0][:10])
         files.append(_write(out_dir / f"{kind}.csv", ["timestamp", "value"], rows))
     files.append(_write(out_dir / "sleep_sessions.csv", ["start", "end", "wake_day"],
                         db.execute("SELECT start, end, wake_day FROM sleep_sessions ORDER BY start")))
@@ -36,15 +41,16 @@ def export(db, out_dir: Path, today: date | None = None) -> list[Path]:
     files.append(_write(out_dir / "battery.csv", ["timestamp", "percent", "charging", "source"],
                         db.execute("SELECT ts, percent, charging, source FROM battery_log ORDER BY ts")))
     # daily scores from the first to the last day with any data (samples or sleep_sessions)
-    first = db.execute(
-        "SELECT MIN(d) FROM (SELECT MIN(substr(ts,1,10)) AS d FROM samples "
-        "UNION ALL SELECT MIN(wake_day) AS d FROM sleep_sessions)"
-    ).fetchone()[0]
+    min_sleep = db.execute("SELECT MIN(wake_day) FROM sleep_sessions").fetchone()[0]
+    if min_sleep:
+        earliest_days.append(min_sleep)
+    first = min(earliest_days) if earliest_days else None
     rows = []
     if first:
+        metrics_for = cache(lambda x: store.day_metrics(db, x))
         d, end = date.fromisoformat(first), today or date.today()
         while d <= end:
-            r = scores.daily(lambda x: store.day_metrics(db, x), d)
+            r = scores.daily(metrics_for, d)
             m = r["metrics"]
             rows.append([r["date"], r["sleep"]["score"], r["readiness"]["score"], r["activity"]["score"],
                          m["steps"], m["resting_hr"], m["hrv_night"], m["temp_night"], m["spo2_night"],
@@ -62,7 +68,8 @@ def main():
     ap.add_argument("--db", default=str(HERE / "ring.db"))
     ap.add_argument("--out", default=str(HERE / "exports" / f"{datetime.now():%Y-%m-%d}"))
     a = ap.parse_args()
-    files = export(store.connect(a.db), Path(a.out))
+    with contextlib.closing(store.connect(a.db)) as db:
+        files = export(db, Path(a.out))
     print(f"wrote {len(files)} CSV files to {a.out}")
 
 

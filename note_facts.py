@@ -147,10 +147,10 @@ def fmt_length(minutes: int) -> str:
 def _night(db, d: date):
     """(start, end, length in minutes) of the sleep record that ended on day d, or None.
     Only start and end are used; sleep stages never are."""
-    sl = store.sleep_for_day(db, d)
-    if not sl:
+    win = store.sleep_window_for_day(db, d)
+    if not win:
         return None
-    start, end = sl["start"], sl["end"]
+    start, end = win
     return start, end, int((end - start).total_seconds() // 60)
 
 
@@ -196,12 +196,31 @@ def _compare(diff, lo, hi, words):
     return words[1]
 
 
-def compute(db, today: date) -> dict:
+def compute(db, today: date, metrics_for=None) -> dict:
     """The bundle {"day", "facts", "values", "local"} for wake day `today` (spec 3.2)."""
-    tonight = _night(db, today)
+    def get_night(d: date):
+        if metrics_for is not None:
+            sl = metrics_for(d)["sleep"]
+            if not sl:
+                return None
+            start, end = sl["start"], sl["end"]
+            return start, end, int((end - start).total_seconds() // 60), d
+        n = _night(db, d)
+        return None if n is None else (*n, d)
+
+    def get_steps(d: date):
+        return metrics_for(d)["steps"] if metrics_for is not None else _steps(db, d)
+
+    def get_body(night):
+        if metrics_for is not None:
+            m = metrics_for(night[3])
+            return m["resting_hr"], m["temp_night"]
+        return _night_body(db, night)
+
+    tonight = get_night(today)
     prior = []                                   # valid prior nights, newest first
     for i in range(1, WINDOW_DAYS + 1):
-        n = _night(db, today - timedelta(days=i))
+        n = get_night(today - timedelta(days=i))
         if _valid(n):
             prior.append(n)
     baseline = prior[:BASELINE_MAX]
@@ -237,14 +256,14 @@ def compute(db, today: date) -> dict:
                               ("earlier", "about the same", "later"))
             values["usual_bedtime"] = _clock(usual_bed)
 
-    steps = _steps(db, today - timedelta(days=1))
+    steps = get_steps(today - timedelta(days=1))
     steps = steps if steps and steps > 0 else None   # 0 or less counts as not recorded (ring not worn, or bad data)
     steps_rec = "recorded" if steps else "not recorded"
     steps_vs = None
     if steps:
         values["steps_yesterday"] = "1 step" if steps == 1 else f"{steps:,} steps"
         if stage != "learning":
-            earlier = [s for s in (_steps(db, today - timedelta(days=i))
+            earlier = [s for s in (get_steps(today - timedelta(days=i))
                                    for i in range(STEPS_WINDOW[0], STEPS_WINDOW[1] + 1)) if s and s > 0]
             if len(earlier) >= STEPS_MIN_DAYS:
                 ratio = steps / statistics.median(earlier)
@@ -252,15 +271,16 @@ def compute(db, today: date) -> dict:
 
     body, body_inputs = False, None
     if last == "recorded":
-        rhr, temp = _night_body(db, tonight)
+        rhr, temp = get_body(tonight)
         if rhr is not None and temp is not None:
             both = []
             for n in prior:
-                r, t = _night_body(db, n)
+                r, t = get_body(n)
                 if r is not None and t is not None:
                     both.append((r, t))
+                    if len(both) == BASELINE_MAX:
+                        break
             if len(both) >= BASELINE_MAX:
-                both = both[:BASELINE_MAX]
                 rhr_usual = statistics.median(r for r, _ in both)
                 temp_usual = statistics.median(t for _, t in both)
                 body = (rhr - rhr_usual >= BODY_RHR_BPM) and (temp - temp_usual >= BODY_TEMP_C)

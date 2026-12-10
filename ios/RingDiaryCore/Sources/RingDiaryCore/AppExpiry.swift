@@ -54,15 +54,32 @@ public enum AppExpiry {
         }
     }
 
+    private final class FormatterCache: @unchecked Sendable {
+        let lock = NSLock()
+        var whenFormatters: [String: DateFormatter] = [:]
+        var hourMinuteFormatters: [String: DateFormatter] = [:]
+    }
+
+    private static let formatterCache = FormatterCache()
+
     /// The day and time the app stops opening, as `message` and the widget's expiry line write it: the
     /// template "EEE d MMM HH:mm" in the order of `locale`, in `calendar`'s time zone.
     public static func when(_ date: Date, calendar: Calendar, locale: Locale) -> String {
-        let f = DateFormatter()
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.locale = locale
-        // HH: always the 24-hour clock, as every other time in the app ("synced 07:42").
-        f.setLocalizedDateFormatFromTemplate("EEE d MMM HH:mm")
+        formatterCache.lock.lock()
+        defer { formatterCache.lock.unlock() }
+        let key = "\(calendar.identifier)|\(calendar.timeZone.identifier)|\(calendar.timeZone.secondsFromGMT(for: date))|\(locale.identifier)"
+        let f: DateFormatter
+        if let made = formatterCache.whenFormatters[key] {
+            f = made
+        } else {
+            f = DateFormatter()
+            f.calendar = calendar
+            f.timeZone = calendar.timeZone
+            f.locale = locale
+            // HH: always the 24-hour clock, as every other time in the app ("synced 07:42").
+            f.setLocalizedDateFormatFromTemplate("EEE d MMM HH:mm")
+            formatterCache.whenFormatters[key] = f
+        }
         return f.string(from: date)
     }
 
@@ -83,12 +100,23 @@ public enum AppExpiry {
     /// the lock screen.
     public static func warnings(expiration: Date?, now: Date = Date(), calendar: Calendar = .current) -> [Warning] {
         guard let exp = expiration, exp > now else { return [] }
-        let f = DateFormatter()
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HH:mm"   // the 24-hour clock, as every other time in the app
-        let at = f.string(from: exp)
+        let at: String = {
+            formatterCache.lock.lock()
+            defer { formatterCache.lock.unlock() }
+            let key = "\(calendar.identifier)|\(calendar.timeZone.identifier)|\(calendar.timeZone.secondsFromGMT(for: exp))"
+            let f: DateFormatter
+            if let made = formatterCache.hourMinuteFormatters[key] {
+                f = made
+            } else {
+                f = DateFormatter()
+                f.calendar = calendar
+                f.timeZone = calendar.timeZone
+                f.locale = Locale(identifier: "en_US_POSIX")
+                f.dateFormat = "HH:mm"   // the 24-hour clock, as every other time in the app
+                formatterCache.hourMinuteFormatters[key] = f
+            }
+            return f.string(from: exp)
+        }()
         let expDay = calendar.startOfDay(for: exp)
         var out: [Warning] = []
         if let dayBefore = calendar.date(byAdding: .day, value: -1, to: expDay),

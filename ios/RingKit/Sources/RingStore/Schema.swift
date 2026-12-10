@@ -18,7 +18,7 @@ public enum RingSchema {
 
     /// store.py's SCHEMA (without its first and last newline). Every statement is CREATE ... IF NOT EXISTS.
     public static let script: SQL = """
-CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
 CREATE TABLE IF NOT EXISTS sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER, PRIMARY KEY (session, ts));
 CREATE TABLE IF NOT EXISTS raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT);
@@ -76,17 +76,26 @@ CREATE TABLE IF NOT EXISTS phone_imports (
         ("raw_packets", "batch", "ALTER TABLE raw_packets ADD COLUMN batch INTEGER"),           // NULL for older rows
     ]
 
+    /// Indexes created after additive columns are in place (so legacy DBs gain `raw_packets.batch` first).
+    public static let indexes: SQL = """
+CREATE INDEX IF NOT EXISTS idx_sleep_wake_day ON sleep_sessions(wake_day);
+CREATE INDEX IF NOT EXISTS idx_raw_batch ON raw_packets(batch);
+"""
+
     /// Brings `db` to the current schema, the same steps as store.py's connect():
     /// 1. a sleep_stages table from before 2026-11-14 (no PRIMARY KEY (session, ts)) is kept as sleep_stages_v1;
-    /// 2. every CREATE TABLE IF NOT EXISTS;
-    /// 3. the additive columns.
-    /// Nothing is ever dropped or rewritten. Runs in one transaction.
+    /// 2. a legacy rowid samples table is migrated in-transaction into WITHOUT ROWID;
+    /// 3. every CREATE TABLE IF NOT EXISTS;
+    /// 4. the additive columns;
+    /// 5. the indexes.
+    /// Runs in one transaction.
     static func migrate(_ db: SQLiteConnection) throws {
         try db.transaction {
             if let old = try db.scalar("SELECT sql FROM sqlite_master WHERE name='sleep_stages'")?.string,
                !old.contains("PRIMARY KEY (session, ts)") {
                 try db.execute("ALTER TABLE sleep_stages RENAME TO sleep_stages_v1")
             }
+            try migrateSamplesWithoutRowid(db)
             try db.executeScript(script)
             for item in additiveColumns {
                 let names = try db.query("SELECT name FROM pragma_table_info(?)", [.text(item.table)])
@@ -95,6 +104,30 @@ CREATE TABLE IF NOT EXISTS phone_imports (
                     try db.execute(item.alter)
                 }
             }
+            try db.executeScript(indexes)
         }
+    }
+
+    /// Step 2 of `migrate`, inside its transaction, the same as store.py's _samples_without_rowid:
+    /// copy into a WITHOUT ROWID table, check every keyed row arrived, then swap. A failed check
+    /// throws, so the transaction rolls back and the old table stays as it was. Rows with a NULL kind
+    /// or ts (possible only in the old table, never read) are the only ones left out. A leftover
+    /// samples_v2 is empty scaffolding from a copy that stopped and is replaced.
+    static func migrateSamplesWithoutRowid(_ db: SQLiteConnection) throws {
+        guard let old = try db.scalar("SELECT sql FROM sqlite_master WHERE type='table' AND name='samples'")?.string,
+              !old.uppercased().contains("WITHOUT ROWID") else { return }
+        try db.execute("DROP TABLE IF EXISTS samples_v2")
+        try db.execute("CREATE TABLE samples_v2 (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts)) WITHOUT ROWID")
+        try db.execute("""
+            INSERT INTO samples_v2 (kind, ts, value) \
+            SELECT kind, ts, value FROM samples WHERE kind IS NOT NULL AND ts IS NOT NULL
+            """)
+        let want = try db.scalar("SELECT COUNT(*) FROM samples WHERE kind IS NOT NULL AND ts IS NOT NULL")?.int ?? -1
+        let got = try db.scalar("SELECT COUNT(*) FROM samples_v2")?.int ?? -2
+        guard want == got else {
+            throw SQLiteError(code: SQLITE_ERROR, message: "samples rebuild copied \(got) of \(want) rows; left as it was")
+        }
+        try db.execute("DROP TABLE samples")
+        try db.execute("ALTER TABLE samples_v2 RENAME TO samples")
     }
 }

@@ -251,17 +251,19 @@ public final class RingHistory {
     /// `build_dashboard._intraday`: the day's series from 18:00 the evening before to midnight after,
     /// its steps per clock hour and its calories.
     public func intraday(for day: RingDay) throws -> DayIntraday {
-        var failure: Error?
-        let out = DayIntraday.compute(day: day) { kind, start, end in
-            do {
-                return try database.series(kind: kind, start: start, end: end).map { Sample(time: $0.ts, value: $0.value) }
-            } catch {
-                failure = failure ?? error
-                return []
-            }
+        let day0 = day.midnight
+        guard let t0 = day0.adding(minutes: -DayIntraday.eveningHours * 60),
+              let t1 = day0.adding(days: 1) else {
+            return DayIntraday(day: day, start: day0, end: day0)
         }
-        if let failure { throw failure }
-        return out
+        let kinds = ["hr", "hrv", "spo2", "stress", "temp", "steps", "calories"]
+        let raw = try database.series(kinds: kinds, start: t0, end: t1)
+        let byKind = raw.mapValues { $0.map { Sample(time: $0.ts, value: $0.value) } }
+        return DayIntraday.compute(day: day) { kind, start, end in
+            guard let list = byKind[kind] else { return [] }
+            if start == t0 && end == t1 { return list }
+            return list.filter { $0.time >= start && $0.time < end }
+        }
     }
 
     /// The dashboard's battery section at `now`: the levels of the `count` calendar days up to `today`
@@ -295,11 +297,7 @@ public final class RingHistory {
         let end = last.adding(days: 1)?.midnight
             ?? last.midnight.adding(minutes: WallMinute.perDay - 1) ?? last.midnight
         let steps = try database.series(kind: "steps", start: window.lowerBound.midnight, end: end)
-        var nights: [RingDay: RingStore.SleepSession] = [:]
-        for number in window.lowerBound.daysSince1970...last.daysSince1970 {
-            guard let day = RingDay(daysSince1970: number), let night = try database.sleepForDay(day) else { continue }
-            nights[day] = night
-        }
+        let nights = try database.sleepSessions(from: window.lowerBound, to: last)
         return (steps, nights)
     }
 
@@ -360,10 +358,11 @@ final class MetricsReader {
                 nights[day] = record
                 if record.start < earliestSample { earliestSample = record.start }
             }
+            let batched = try database.series(kinds: Self.preloadedKinds, start: earliestSample, end: endExclusive)
             var mapped: [String: [Sample]] = [:]
+            mapped.reserveCapacity(Self.preloadedKinds.count)
             for kind in Self.preloadedKinds {
-                mapped[kind] = try database.series(kind: kind, start: earliestSample, end: endExclusive)
-                    .map { Sample(time: $0.ts, value: $0.value) }
+                mapped[kind] = (batched[kind] ?? []).map { Sample(time: $0.ts, value: $0.value) }
             }
             preloadedSleepRange = startDay...endDay
             preloadedSleeps = nights

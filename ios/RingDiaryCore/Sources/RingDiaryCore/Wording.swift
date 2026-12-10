@@ -131,20 +131,42 @@ public enum Wording {
 
 /// Wall-clock times as the Mac writes them ("2026-11-13T08:02", "2026-11-13 08:02", "2026-11-13").
 public enum WallClock {
+    private final class Cache: @unchecked Sendable {
+        let lock = NSLock()
+        var parsers: [String: DateFormatter] = [:]
+        var shortDayFormatters: [String: DateFormatter] = [:]
+    }
+
+    private static let cache = Cache()
+    private static let utc = TimeZone(identifier: "UTC")!
+    private static let gregorian = Calendar(identifier: .gregorian)
+    private static let posix = Locale(identifier: "en_US_POSIX")
+    private static let formats = ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"]
+
     static func parser(_ format: String, _ timeZone: TimeZone) -> DateFormatter {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = posix
+        f.calendar = gregorian
         f.timeZone = timeZone
         f.dateFormat = format
+        return f
+    }
+
+    private static func cachedParser(_ format: String, _ timeZone: TimeZone) -> DateFormatter {
+        let key = format + "|" + timeZone.identifier + "|" + String(timeZone.secondsFromGMT())
+        if let made = cache.parsers[key] { return made }
+        let f = parser(format, timeZone)
+        cache.parsers[key] = f
         return f
     }
 
     /// Read a Mac wall-clock time as a time in `timeZone` (the phone's own, by default).
     public static func date(_ text: String?, timeZone: TimeZone = .current) -> Date? {
         guard let text = text else { return nil }
-        for format in ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"] {
-            if let d = parser(format, timeZone).date(from: text) { return d }
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        for format in formats {
+            if let d = cachedParser(format, timeZone).date(from: text) { return d }
         }
         return nil
     }
@@ -152,19 +174,28 @@ public enum WallClock {
     /// "2026-11-13" -> "Fri 13" or "13 Fri", in the order of `locale`, for the 7-day chart.
     /// Falls back to the text itself.
     public static func shortDay(_ text: String, locale: Locale = .current) -> String {
-        let utc = TimeZone(identifier: "UTC")!
-        guard let d = parser("yyyy-MM-dd", utc).date(from: String(text.prefix(10))) else { return text }
-        let f = DateFormatter()
-        f.locale = locale
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = utc
-        f.setLocalizedDateFormatFromTemplate("EEE d")
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        guard let d = cachedParser("yyyy-MM-dd", utc).date(from: String(text.prefix(10))) else { return text }
+        let f: DateFormatter
+        if let made = cache.shortDayFormatters[locale.identifier] {
+            f = made
+        } else {
+            f = DateFormatter()
+            f.locale = locale
+            f.calendar = gregorian
+            f.timeZone = utc
+            f.setLocalizedDateFormatFromTemplate("EEE d")
+            cache.shortDayFormatters[locale.identifier] = f
+        }
         return f.string(from: d)
     }
 
     /// A time as the Mac writes it, "2026-11-13T08:02", in `timeZone`.
     public static func isoMinute(_ date: Date, timeZone: TimeZone = .current) -> String {
-        parser("yyyy-MM-dd'T'HH:mm", timeZone).string(from: date)
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        return cachedParser("yyyy-MM-dd'T'HH:mm", timeZone).string(from: date)
     }
 
     /// "2026-11-13T08:02" -> "08:02"
@@ -172,8 +203,15 @@ public enum WallClock {
         guard let text = text, text.count >= 16 else { return nil }
         let start = text.index(text.startIndex, offsetBy: 11)
         let end = text.index(start, offsetBy: 5)
-        let hm = String(text[start..<end])
-        return hm.range(of: #"^\d\d:\d\d$"#, options: .regularExpression) == nil ? nil : hm
+        let slice = text[start..<end]
+        let bytes = Array(slice.utf8)
+        guard bytes.count == 5,
+              bytes[0] >= 0x30 && bytes[0] <= 0x39,
+              bytes[1] >= 0x30 && bytes[1] <= 0x39,
+              bytes[2] == 0x3A,
+              bytes[3] >= 0x30 && bytes[3] <= 0x39,
+              bytes[4] >= 0x30 && bytes[4] <= 0x39 else { return nil }
+        return String(slice)
     }
 }
 

@@ -139,7 +139,7 @@ public struct RingIngestor {
         var batches: [RawBatch] = []
         var unreadable = false
         for row in try store.rawPackets() {
-            let bytes = PacketHex.decode(row.hex)
+            let bytes = row.payload ?? PacketHex.decode(row.hex)
             if let last = batches.last, last.batch == row.batch, last.syncedAt == row.syncedAt,
                last.label == row.label {
                 if let bytes, !unreadable {

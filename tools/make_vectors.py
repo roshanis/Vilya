@@ -196,12 +196,13 @@ def private(db_path):
     """Vectors from real captures: grouped exactly as ingest.py replays them."""
     db = sqlite3.connect(db_path)
     batches = []
-    for synced_at, label, hexstr, batch in db.execute(
+    for synced_at, label, stored, batch in db.execute(
             "SELECT synced_at, label, hex, COALESCE(batch, -id) FROM raw_packets ORDER BY id"):
         key = (batch if batch > 0 else (synced_at, label), synced_at, label)
         if not batches or batches[-1][0] != key:
             batches.append([key, synced_at, label, []])
-        batches[-1][3].append(bytes.fromhex(hexstr))
+        # BLOB rows (since 2026-12) hold the bytes; older rows hold spaced hex text.
+        batches[-1][3].append(bytes(stored) if isinstance(stored, bytes) else bytes.fromhex(stored))
     v = []
     for i, (_k, synced_at, label, pk) in enumerate(batches):
         kind, _, arg = label.partition(":")

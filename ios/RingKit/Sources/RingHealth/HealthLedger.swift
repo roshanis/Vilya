@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS health_samples (
   value INTEGER NOT NULL,                          -- steps, or 0 bed, 2 awake, 3 core, 4 deep, 5 rem (ledger codes)
   version INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_health_kind_day ON health_samples(kind, day);
 """
 
     /// The open connection.
@@ -87,18 +88,18 @@ CREATE TABLE IF NOT EXISTS health_samples (
     /// nothing is marked.
     public func mark(_ plan: HealthGroupPlan) throws {
         try connection.transaction {
-            for sample in plan.writes {
-                try connection.execute("""
-                    INSERT OR REPLACE INTO health_samples (sync_id, kind, day, start_s, end_s, value, version)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """, [.text(sample.syncID), .text(sample.kind.rawValue), .text(sample.day.iso),
-                          .integer(sample.start), .integer(sample.end), .integer(Int64(Self.markValue)),
-                          .integer(sample.version)])
+            let writeRows = plan.writes.map { sample in
+                [SQLValue.text(sample.syncID), .text(sample.kind.rawValue), .text(sample.day.iso),
+                 .integer(sample.start), .integer(sample.end), .integer(Int64(Self.markValue)),
+                 .integer(sample.version)]
             }
-            for id in plan.deletes {
-                try connection.execute("UPDATE health_samples SET value = ? WHERE sync_id = ?",
-                                       [.integer(Int64(Self.markValue)), .text(id)])
-            }
+            try connection.executeBatch("""
+                INSERT OR REPLACE INTO health_samples (sync_id, kind, day, start_s, end_s, value, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, rows: writeRows)
+            let deleteRows = plan.deletes.map { [SQLValue.integer(Int64(Self.markValue)), .text($0)] }
+            try connection.executeBatch("UPDATE health_samples SET value = ? WHERE sync_id = ?",
+                                        rows: deleteRows)
         }
     }
 
@@ -107,17 +108,17 @@ CREATE TABLE IF NOT EXISTS health_samples (
     /// statement fails, nothing of the plan is recorded.
     public func commit(_ plan: HealthGroupPlan) throws {
         try connection.transaction {
-            for sample in plan.writes {
+            let writeRows = plan.writes.map { sample -> [SQLValue] in
                 let row = HealthLedgerRow(sample)
-                try connection.execute("""
-                    INSERT OR REPLACE INTO health_samples (sync_id, kind, day, start_s, end_s, value, version)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """, [.text(row.syncID), .text(row.kind.rawValue), .text(row.day.iso), .integer(row.start),
-                          .integer(row.end), .integer(Int64(row.value)), .integer(row.version)])
+                return [.text(row.syncID), .text(row.kind.rawValue), .text(row.day.iso), .integer(row.start),
+                        .integer(row.end), .integer(Int64(row.value)), .integer(row.version)]
             }
-            for id in plan.deletes {
-                try connection.execute("DELETE FROM health_samples WHERE sync_id = ?", [.text(id)])
-            }
+            try connection.executeBatch("""
+                INSERT OR REPLACE INTO health_samples (sync_id, kind, day, start_s, end_s, value, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, rows: writeRows)
+            let deleteRows = plan.deletes.map { [SQLValue.text($0)] }
+            try connection.executeBatch("DELETE FROM health_samples WHERE sync_id = ?", rows: deleteRows)
         }
     }
 

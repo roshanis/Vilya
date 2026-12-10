@@ -78,20 +78,24 @@ public struct BatteryReading: Hashable, Sendable {
     public var second: WallSecond? { WallSecond(iso: ts) }
 }
 
-/// One raw_packets row, exactly as stored. `hex` is lower-case bytes separated by spaces.
+/// One raw_packets row. `hex` is lower-case bytes separated by spaces; `payload` carries the raw
+/// bytes directly when the row is stored as a binary BLOB (nil for legacy text rows).
 public struct RawPacketRow: Hashable, Sendable {
     public var id: Int64
     public var syncedAt: String
     public var label: String
     public var hex: String
+    /// Raw packet bytes when stored as a BLOB; nil for legacy hex text rows.
+    public var payload: [UInt8]?
     /// The reply batch; nil for rows stored before batches were numbered.
     public var batch: Int64?
 
-    public init(id: Int64, syncedAt: String, label: String, hex: String, batch: Int64?) {
+    public init(id: Int64, syncedAt: String, label: String, hex: String, batch: Int64?, payload: [UInt8]? = nil) {
         self.id = id
         self.syncedAt = syncedAt
         self.label = label
         self.hex = hex
+        self.payload = payload
         self.batch = batch
     }
 }

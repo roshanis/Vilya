@@ -5,7 +5,7 @@ from pathlib import Path
 from datetime import date, datetime, time, timedelta
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+CREATE TABLE IF NOT EXISTS samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
 CREATE TABLE IF NOT EXISTS sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER, PRIMARY KEY (session, ts));
 CREATE TABLE IF NOT EXISTS raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT);
@@ -40,16 +40,22 @@ CREATE TABLE IF NOT EXISTS past_sleep (
 );
 """
 
+INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_sleep_wake_day ON sleep_sessions(wake_day);
+CREATE INDEX IF NOT EXISTS idx_raw_batch ON raw_packets(batch);
+"""
+
 # Battery readings recovered from early text logs live in a LOCAL, git-ignored file
 # (archive/battery-history.json: [[iso_ts, percent, charging|null], ...]).
 LOG_BATTERY_FILE = Path(__file__).parent / "archive" / "battery-history.json"
 
 
 def connect(path) -> sqlite3.Connection:
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=30.0)
     old = db.execute("SELECT sql FROM sqlite_master WHERE name='sleep_stages'").fetchone()
     if old and "PRIMARY KEY (session, ts)" not in old[0]:  # pre-2026-11-14 schema
         db.execute("ALTER TABLE sleep_stages RENAME TO sleep_stages_v1")
+    _samples_without_rowid(db)
     db.executescript(SCHEMA)
     cols = [r[1] for r in db.execute("PRAGMA table_info(sync_runs)")]
     if "status" not in cols:  # pre-2026-11-15: only successful runs were recorded
@@ -58,7 +64,38 @@ def connect(path) -> sqlite3.Connection:
         db.execute("ALTER TABLE link_log ADD COLUMN hid_devices INTEGER")  # pre-positive-control table
     if "batch" not in [r[1] for r in db.execute("PRAGMA table_info(raw_packets)")]:
         db.execute("ALTER TABLE raw_packets ADD COLUMN batch INTEGER")  # NULL for pre-2026-11-15 rows
+    db.executescript(INDEXES)
     return db
+
+
+def _samples_without_rowid(db) -> None:
+    """Rebuild a samples table from before 2026-12 as WITHOUT ROWID (about a third smaller).
+
+    One transaction: copy, check that every keyed row arrived, then swap. If anything fails the
+    old table stays exactly as it was. Rows with a NULL kind or ts (only possible in the old
+    table, and never read) are the only ones left out. A samples_v2 left by an older copy of
+    this step that stopped part way is empty scaffolding and is replaced."""
+    old = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='samples'").fetchone()
+    if not old or "WITHOUT ROWID" in old[0].upper():
+        return
+    if db.in_transaction:
+        db.commit()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute("DROP TABLE IF EXISTS samples_v2")
+        db.execute("CREATE TABLE samples_v2 (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts)) WITHOUT ROWID")
+        db.execute("INSERT INTO samples_v2 (kind, ts, value) "
+                   "SELECT kind, ts, value FROM samples WHERE kind IS NOT NULL AND ts IS NOT NULL")
+        want = db.execute("SELECT COUNT(*) FROM samples WHERE kind IS NOT NULL AND ts IS NOT NULL").fetchone()[0]
+        got = db.execute("SELECT COUNT(*) FROM samples_v2").fetchone()[0]
+        if want != got:
+            raise sqlite3.DatabaseError(f"samples rebuild copied {got} of {want} rows; left as it was")
+        db.execute("DROP TABLE samples")
+        db.execute("ALTER TABLE samples_v2 RENAME TO samples")
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
 
 
 def add_battery(db, ts: datetime, percent: int, charging, source: str) -> None:
@@ -134,10 +171,16 @@ _UPSERT_SAMPLE_SQL = ("INSERT INTO samples VALUES (?,?,?) ON CONFLICT (kind, ts)
 
 
 def _series_rows(db, kind: str, rows) -> int:
-    for t, v in rows:
-        ts = _iso(t)
-        db.execute(_KEEP_REPLACED_SQL, (kind, ts, v, v))
-        db.execute(_UPSERT_SAMPLE_SQL, (kind, ts, v))
+    if not rows:
+        return 0
+    norm = [(_iso(t), v) for t, v in rows]
+    if len({ts for ts, _ in norm}) == len(norm):
+        db.executemany(_KEEP_REPLACED_SQL, [(kind, ts, v, v) for ts, v in norm])
+        db.executemany(_UPSERT_SAMPLE_SQL, [(kind, ts, v) for ts, v in norm])
+    else:
+        for ts, v in norm:
+            db.execute(_KEEP_REPLACED_SQL, (kind, ts, v, v))
+            db.execute(_UPSERT_SAMPLE_SQL, (kind, ts, v))
     return len(rows)
 
 
@@ -182,6 +225,14 @@ NIGHT_DROP_LIMIT_MINUTES = 30
 
 
 def _night_minutes(start: str, end: str, db) -> int:
+    if len(start) == 16 and len(end) == 16:
+        try:
+            dt_s = datetime.fromisoformat(start)
+            dt_e = datetime.fromisoformat(end)
+            if dt_s.tzinfo is None and dt_e.tzinfo is None:
+                return int((dt_e - dt_s).total_seconds() // 60)
+        except ValueError:
+            pass
     return db.execute("SELECT CAST(ROUND((julianday(?) - julianday(?)) * 1440) AS INTEGER)", (end, start)).fetchone()[0]
 
 
@@ -204,24 +255,31 @@ def keep_past_night(db, night, why: str) -> None:
 def _upsert_sleep_rows(db, sessions) -> int:
     for s in sessions:
         sid = _iso(s["start"])
+        end_iso = _iso(s["end"])
         stale = [r[0] for r in db.execute(
             "SELECT start FROM sleep_sessions WHERE start = ? OR (start < ? AND end > ?)",
-            (sid, _iso(s["end"]), sid))]
+            (sid, end_iso, sid))]
         replaced = [stored_night(db, old) for old in stale]
-        new_len = _night_minutes(sid, _iso(s["end"]), db)
+        incoming = _new_night(sid, s)
+        if len(stale) == 1 and replaced == [incoming]:
+            continue
+        new_len = _night_minutes(sid, end_iso, db)
         if any(_night_minutes(n[0], n[1], db) - new_len > NIGHT_DROP_LIMIT_MINUTES for n in replaced):
-            keep_past_night(db, _new_night(sid, s), "refused")
+            keep_past_night(db, incoming, "refused")
             continue
         for old in stale:
             db.execute("DELETE FROM sleep_stages WHERE session=?", (old,))
             db.execute("DELETE FROM sleep_sessions WHERE start=?", (old,))
         db.execute("INSERT OR REPLACE INTO sleep_sessions VALUES (?,?,?)",
-                   (sid, _iso(s["end"]), s["end"].date().isoformat()))
+                   (sid, end_iso, s["end"].date().isoformat()))
+        stage_rows = []
         t = s["start"]
         for ts, stage, mins in s["stages"]:
             ts = ts or t
-            db.execute("INSERT OR REPLACE INTO sleep_stages VALUES (?,?,?,?)", (sid, _iso(ts), stage, mins))
+            stage_rows.append((sid, _iso(ts), stage, mins))
             t = ts + timedelta(minutes=mins)
+        if stage_rows:
+            db.executemany("INSERT OR REPLACE INTO sleep_stages VALUES (?,?,?,?)", stage_rows)
         # Each night it replaced is kept in past_sleep, unless the new copy is the same night again.
         now = stored_night(db, sid)
         for night in replaced:
@@ -244,14 +302,17 @@ def upsert_sleep(db, sessions) -> int:
 
 
 def add_raw(db, synced_at: datetime, label: str, packets) -> int:
-    """Store one reply batch verbatim; each call gets its own batch number so
-    --reparse replays batches exactly as they were received."""
+    """Store one reply batch verbatim, every time, as binary BLOBs (half the size of the
+    spaced hex text older rows hold; readers take both). Each call gets its own batch
+    number so --reparse replays batches exactly as they were received. A reply identical
+    to the one before is stored too: when the ring said it, and how often, is part of the record."""
+    raw_bytes = [bytes(p) for p in packets]
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     with db:
         batch = db.execute("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets").fetchone()[0]
         db.executemany("INSERT INTO raw_packets (synced_at,label,hex,batch) VALUES (?,?,?,?)",
-                       [(_iso(synced_at), label, bytes(p).hex(" "), batch) for p in packets])
+                       [(_iso(synced_at), label, sqlite3.Binary(p), batch) for p in raw_bytes])
     return batch
 
 
@@ -259,6 +320,15 @@ def series(db, kind: str, start: datetime, end: datetime):
     rows = db.execute("SELECT ts, value FROM samples WHERE kind=? AND ts>=? AND ts<? ORDER BY ts",
                       (kind, _iso(start), _iso(end))).fetchall()
     return [(datetime.fromisoformat(t), v) for t, v in rows]
+
+
+def sleep_window_for_day(db, d: date):
+    """(start, end) of the longest sleep session that ended on day d, without reading stages."""
+    row = db.execute("SELECT start, end FROM sleep_sessions WHERE wake_day=? "
+                     "ORDER BY julianday(end)-julianday(start) DESC LIMIT 1", (d.isoformat(),)).fetchone()
+    if not row:
+        return None
+    return datetime.fromisoformat(row[0]), datetime.fromisoformat(row[1])
 
 
 def sleep_for_day(db, d: date):

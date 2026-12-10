@@ -99,19 +99,47 @@ public final class RingDatabase {
     @discardableResult
     public func upsertSeries(kind: String, rows: [SeriesPoint]) throws -> Int {
         guard !rows.isEmpty else { return 0 }
+        let keepSQL: SQL = """
+            INSERT OR IGNORE INTO past_samples SELECT kind, ts, value, 'replaced' FROM samples \
+            WHERE kind = ? AND ts = ? AND COALESCE(value, 0) <> 0 AND COALESCE(?, 0) <> 0 \
+            AND value IS NOT ?
+            """
+        let upsertSQL: SQL = """
+            INSERT INTO samples VALUES (?,?,?) ON CONFLICT (kind, ts) DO UPDATE \
+            SET value = excluded.value \
+            WHERE COALESCE(excluded.value, 0) <> 0 OR COALESCE(samples.value, 0) = 0
+            """
+        var seen = Set<WallMinute>()
+        seen.reserveCapacity(rows.count)
+        var allUnique = true
+        for row in rows {
+            if !seen.insert(row.ts).inserted {
+                allUnique = false
+                break
+            }
+        }
         try connection.transaction {
-            for row in rows {
-                let binding = [SQLValue.text(kind), SQLValue.text(row.ts.iso), SQLValue.real(row.value)]
-                try connection.execute("""
-                    INSERT OR IGNORE INTO past_samples SELECT kind, ts, value, 'replaced' FROM samples \
-                    WHERE kind = ? AND ts = ? AND COALESCE(value, 0) <> 0 AND COALESCE(?, 0) <> 0 \
-                    AND value IS NOT ?
-                    """, binding + [binding[2]])
-                try connection.execute("""
-                    INSERT INTO samples VALUES (?,?,?) ON CONFLICT (kind, ts) DO UPDATE \
-                    SET value = excluded.value \
-                    WHERE COALESCE(excluded.value, 0) <> 0 OR COALESCE(samples.value, 0) = 0
-                    """, binding)
+            let kindValue = SQLValue.text(kind)
+            if allUnique {
+                var keepRows: [[SQLValue]] = []
+                var upsertRows: [[SQLValue]] = []
+                keepRows.reserveCapacity(rows.count)
+                upsertRows.reserveCapacity(rows.count)
+                for row in rows {
+                    let ts = SQLValue.text(row.ts.iso)
+                    let val = SQLValue.real(row.value)
+                    keepRows.append([kindValue, ts, val, val])
+                    upsertRows.append([kindValue, ts, val])
+                }
+                try connection.executeBatch(keepSQL, rows: keepRows)
+                try connection.executeBatch(upsertSQL, rows: upsertRows)
+            } else {
+                for row in rows {
+                    let ts = SQLValue.text(row.ts.iso)
+                    let val = SQLValue.real(row.value)
+                    try connection.execute(keepSQL, [kindValue, ts, val, val])
+                    try connection.execute(upsertSQL, [kindValue, ts, val])
+                }
             }
         }
         return rows.count
@@ -159,8 +187,11 @@ public final class RingDatabase {
 
     /// Whole minutes from `start` to `end` (ISO texts), as SQLite rounds them.
     private func nightMinutes(start: String, end: String) throws -> Int {
-        try connection.scalar("SELECT CAST(ROUND((julianday(?) - julianday(?)) * 1440) AS INTEGER)",
-                              [.text(end), .text(start)])?.int ?? 0
+        if let startMinute = WallMinute(iso: start), let endMinute = WallMinute(iso: end) {
+            return endMinute.minutes(since: startMinute)
+        }
+        return try connection.scalar("SELECT CAST(ROUND((julianday(?) - julianday(?)) * 1440) AS INTEGER)",
+                                     [.text(end), .text(start)])?.int ?? 0
     }
 
     /// The new night as `storedNight` would read it back: stage starts filled in, the last copy of a start wins.
@@ -198,11 +229,15 @@ public final class RingDatabase {
                     "SELECT start FROM sleep_sessions WHERE start = ? OR (start < ? AND end > ?)",
                     [.text(sid), .text(s.end.iso), .text(sid)]).compactMap { $0.first }
                 let replaced = try stale.compactMap { try $0.string.flatMap { try storedNight(start: $0) } }
-                let newLength = try nightMinutes(start: sid, end: s.end.iso)
+                let incoming = newNight(s)
+                if stale.count == 1 && replaced.count == 1 && replaced[0] == incoming {
+                    continue
+                }
+                let newLength = s.end.minutes(since: s.start)
                 if try replaced.contains(where: {
                     try nightMinutes(start: $0.start, end: $0.end) - newLength > Self.nightDropLimitMinutes
                 }) {
-                    try keepPastNight(newNight(s), why: "refused")
+                    try keepPastNight(incoming, why: "refused")
                     continue
                 }
                 for old in stale {
@@ -211,14 +246,17 @@ public final class RingDatabase {
                 }
                 try connection.execute("INSERT OR REPLACE INTO sleep_sessions VALUES (?,?,?)",
                                        [.text(sid), .text(s.end.iso), .text(s.wakeDay.iso)])
+                var stageRows: [[SQLValue]] = []
+                stageRows.reserveCapacity(s.stages.count)
                 var t: WallMinute? = s.start
                 for stage in s.stages {
                     guard let ts = stage.start ?? t else { break }   // only past 9999-12-31
-                    try connection.execute("INSERT OR REPLACE INTO sleep_stages VALUES (?,?,?,?)",
-                                           [.text(sid), .text(ts.iso), .text(stage.stage),
-                                            .integer(Int64(stage.minutes))])
+                    stageRows.append([.text(sid), .text(ts.iso), .text(stage.stage),
+                                      .integer(Int64(stage.minutes))])
                     t = ts.adding(minutes: stage.minutes)
                 }
+                try connection.executeBatch("INSERT OR REPLACE INTO sleep_stages VALUES (?,?,?,?)",
+                                            rows: stageRows)
                 let now = try storedNight(start: sid)
                 for night in replaced where night != now {
                     try keepPastNight(night, why: "replaced")
@@ -230,15 +268,18 @@ public final class RingDatabase {
 
     // MARK: - Raw packets
 
-    /// Stores one reply batch verbatim with a plain INSERT per packet. Each call gets its own batch
-    /// number (one more than the largest so far), so a re-parse replays batches exactly as received.
-    /// Returns the batch number.
+    /// Stores one reply batch verbatim, every time, as binary BLOBs (half the size of the spaced hex text
+    /// older rows hold; `rawPackets()` reads both), with a plain INSERT per packet. Each call gets its own
+    /// batch number (one more than the largest so far), so a re-parse replays batches exactly as received.
+    /// A reply identical to the one before is stored too: when the ring said it, and how often, is part of
+    /// the record. Returns the batch number.
     @discardableResult
     public func addRaw(syncedAt: WallMinute, label: String, packets: [[UInt8]]) throws -> Int64 {
-        try connection.transaction { () throws -> Int64 in
+        let syncedISO = syncedAt.iso
+        return try connection.transaction { () throws -> Int64 in
             let batch = try connection.scalar("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets")?.int ?? 1
             let bindings = packets.map { packet in
-                [SQLValue.text(syncedAt.iso), SQLValue.text(label), SQLValue.text(PacketHex.encode(packet)),
+                [SQLValue.text(syncedISO), SQLValue.text(label), SQLValue.blob(packet),
                  SQLValue.integer(Int64(batch))]
             }
             try connection.executeBatch(
@@ -252,8 +293,17 @@ public final class RingDatabase {
     /// Every raw_packets row in id order.
     public func rawPackets() throws -> [RawPacketRow] {
         try connection.query("SELECT id, synced_at, label, hex, batch FROM raw_packets ORDER BY id").map { r in
-            RawPacketRow(id: Int64(r[0].int ?? 0), syncedAt: r[1].string ?? "", label: r[2].string ?? "",
-                         hex: r[3].string ?? "", batch: r[4].int.map { Int64($0) })
+            let hex: String
+            let payload: [UInt8]?
+            if case .blob(let bytes) = r[3] {
+                hex = PacketHex.encode(bytes)
+                payload = bytes
+            } else {
+                hex = r[3].string ?? ""
+                payload = nil
+            }
+            return RawPacketRow(id: Int64(r[0].int ?? 0), syncedAt: r[1].string ?? "", label: r[2].string ?? "",
+                                hex: hex, batch: r[4].int.map { Int64($0) }, payload: payload)
         }
     }
 
@@ -266,6 +316,24 @@ public final class RingDatabase {
             guard let ts = Self.minute(r[0]), let v = r[1].double else { return nil }
             return SeriesPoint(ts: ts, value: v)
         }
+    }
+
+    /// Several `kinds` from `start` (inclusive) to `end` (exclusive), oldest first within each kind.
+    /// Reads all requested kinds in one query instead of one query per kind.
+    public func series(kinds: [String], start: WallMinute, end: WallMinute) throws -> [String: [SeriesPoint]] {
+        var out: [String: [SeriesPoint]] = [:]
+        guard !kinds.isEmpty else { return out }
+        for kind in kinds { out[kind] = [] }
+        let placeholders = Array(repeating: "?", count: kinds.count).joined(separator: ",")
+        let sql = SQL(trusted: "SELECT kind, ts, value FROM samples WHERE kind IN (\(placeholders)) AND ts>=? AND ts<? ORDER BY kind, ts")
+        var bindings = kinds.map(SQLValue.text)
+        bindings.append(.text(start.iso))
+        bindings.append(.text(end.iso))
+        for r in try connection.query(sql, bindings) {
+            guard let kind = r[0].string, let ts = Self.minute(r[1]), let v = r[2].double else { continue }
+            out[kind, default: []].append(SeriesPoint(ts: ts, value: v))
+        }
+        return out
     }
 
     /// For every wake day in `startDay...endDay` (inclusive), the session `sleepForDay(_:)` gives for it

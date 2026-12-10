@@ -309,16 +309,17 @@ public final class SQLiteConnection {
         transactionDepth += 1
         defer { transactionDepth -= 1 }
         if inTransaction {
-            try execute("SAVEPOINT ringstore_nested")
+            let savepoint = "ringstore_nested_\(transactionDepth)"
+            try execute(SQL(trusted: "SAVEPOINT \(savepoint)"))
             do {
                 let result = try body()
                 guard inTransaction else { throw SQLiteError.transactionLost }
-                try execute("RELEASE SAVEPOINT ringstore_nested")
+                try execute(SQL(trusted: "RELEASE SAVEPOINT \(savepoint)"))
                 return result
             } catch {
                 if inTransaction {
-                    try? execute("ROLLBACK TO SAVEPOINT ringstore_nested")
-                    try? execute("RELEASE SAVEPOINT ringstore_nested")
+                    try? execute(SQL(trusted: "ROLLBACK TO SAVEPOINT \(savepoint)"))
+                    try? execute(SQL(trusted: "RELEASE SAVEPOINT \(savepoint)"))
                 }
                 throw error
             }
@@ -372,6 +373,7 @@ public final class SQLiteConnection {
             guard mode == "delete" else {
                 throw SQLiteError(code: SQLITE_ERROR, message: "the copy's journal mode stayed \(mode ?? "unknown")")
             }
+            try destination.execute("VACUUM")
         }
     }
 
@@ -447,13 +449,24 @@ public final class SQLiteConnection {
         case .real(let v):
             rc = sqlite3_bind_double(statement, index, v)
         case .text(let v):
-            let bytes = Array(v.utf8)
-            rc = bytes.withUnsafeBufferPointer { buffer -> Int32 in
+            if let bound = v.utf8.withContiguousStorageIfAvailable({ buffer -> Int32 in
                 guard let base = buffer.baseAddress, !buffer.isEmpty else {
                     return sqlite3_bind_text(statement, index, "", 0, Self.transient)
                 }
                 return base.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
                     sqlite3_bind_text(statement, index, $0, Int32(buffer.count), Self.transient)
+                }
+            }) {
+                rc = bound
+            } else {
+                var copy = v
+                rc = copy.withUTF8 { buffer -> Int32 in
+                    guard let base = buffer.baseAddress, !buffer.isEmpty else {
+                        return sqlite3_bind_text(statement, index, "", 0, Self.transient)
+                    }
+                    return base.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
+                        sqlite3_bind_text(statement, index, $0, Int32(buffer.count), Self.transient)
+                    }
                 }
             }
         case .blob(let v):
