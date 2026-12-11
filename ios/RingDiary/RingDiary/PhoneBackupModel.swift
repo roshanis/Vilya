@@ -237,10 +237,23 @@ final class PhoneBackupModel: ObservableObject {
                 finish(failed: .notSaved)
                 return
             }
-            // 3. Into the folder; the snapshot's temporary folder is removed in any case.
+            // 3. Locked on the phone (#128): only the locked copy is ever put into the folder. Without a
+            // key nothing is saved; the snapshot's temporary folder is removed in any case.
+            let locked: PhoneBackupCopy? = await SummaryModel.runBlockingIO {
+                guard let key = BackupKeychain.current() else { return nil }
+                return try? BackupLock.lockCopy(copy, key: key, sealer: AESGCMBackupSealer())
+            }
+            guard let locked else {
+                PhoneBackupFiles.removeSnapshot(copy)
+                problem = PhoneBackupWording.problem(.noKey)
+                keep(state.recordingFailure(at: Date()))
+                isSaving = false
+                return
+            }
+            // 4. Into the folder; the snapshot's temporary folder is removed in any case.
             let bookmarkNow = defaults.data(forKey: Key.bookmark) ?? bookmark
             let saved = await SummaryModel.runBlockingIO {
-                PhoneBackupFiles.save(copy, day: day, bookmark: bookmarkNow, owner: owner, written: written)
+                PhoneBackupFiles.save(locked, day: day, bookmark: bookmarkNow, owner: owner, written: written)
             }
             refresh(saved.freshBookmark, replacing: bookmarkNow)
             switch saved.result {

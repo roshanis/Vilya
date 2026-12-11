@@ -629,20 +629,28 @@ def test_the_widget_shares_one_keychain_entry_and_names_no_group():
 
 
 def test_the_keychain_entry_is_written_by_the_app_only_and_never_deleted():
-    # Only the app writes the entry, and only in WidgetPublisher; only WidgetKeychain reads it. Nothing deletes
-    # it, nothing puts it in iCloud Keychain, and no query carries its protection.
+    # Only the app writes the widget's entry, and only in WidgetPublisher; only WidgetKeychain reads it. Nothing
+    # deletes it, nothing puts it in iCloud Keychain, and no query carries its protection. The one other keychain
+    # user is BackupKeychain (#128): the backup keys, the only items marked for iCloud Keychain (Roshan's choice,
+    # 2026-12-07), added and read there, never updated or deleted.
     swift = {p.relative_to(HERE / "ios" / "RingDiary").as_posix(): _code(p)
              for p in sorted((HERE / "ios" / "RingDiary").rglob("*.swift"))}
     assert "Shared/WidgetKeychain.swift" in swift and "RingDiary/WidgetPublisher.swift" in swift
     for name, code in swift.items():
-        assert "SecItemDelete" not in code and "kSecAttrSynchronizable" not in code, name
+        assert "SecItemDelete" not in code, name
+        assert ("kSecAttrSynchronizable" not in code) == (name != "RingDiary/BackupKeychain.swift"), name
         assert "forSecurityApplicationGroupIdentifier" not in code and "kSecAttrAccessGroup" not in code, name
     def holders(word):
         return sorted(name for name, code in swift.items() if word in code)
-    assert holders("SecItemAdd") == holders("SecItemUpdate") == ["RingDiary/WidgetPublisher.swift"]
-    assert holders("SecItemCopyMatching") == ["Shared/WidgetKeychain.swift"]
-    assert holders("kSecAttrAccessible") == ["RingDiary/WidgetPublisher.swift"]
-    assert holders("import Security") == ["RingDiary/WidgetPublisher.swift", "Shared/WidgetKeychain.swift"]
+    assert holders("SecItemAdd") == ["RingDiary/BackupKeychain.swift", "RingDiary/WidgetPublisher.swift"]
+    assert holders("SecItemUpdate") == ["RingDiary/WidgetPublisher.swift"]
+    assert holders("SecItemCopyMatching") == ["RingDiary/BackupKeychain.swift", "Shared/WidgetKeychain.swift"]
+    assert holders("kSecAttrAccessible") == ["RingDiary/BackupKeychain.swift", "RingDiary/WidgetPublisher.swift"]
+    assert holders("import Security") == ["RingDiary/BackupKeychain.swift", "RingDiary/WidgetPublisher.swift",
+                                          "Shared/WidgetKeychain.swift"]
+    backup = swift["RingDiary/BackupKeychain.swift"]
+    assert 'service = "roshi-ring.backup-key"' in backup and "kSecAttrSynchronizable as String: true" in backup
+    assert "kSecAttrAccessibleAfterFirstUnlock" in backup and "ThisDeviceOnly" not in backup
     for path in (HERE / "ios" / "RingKit", HERE / "ios" / "RingDiaryCore"):
         for p in path.rglob("*.swift"):
             assert not re.search(r"\bSecItem\w*\(", _code(p)), p.name
