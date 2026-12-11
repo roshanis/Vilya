@@ -38,10 +38,12 @@ public struct DashboardDay: Equatable, Sendable {
     /// The morning note's bedtime suggestion for the day (`NoteFacts.suggestion`). Phone only: `bedtimeHint`
     /// reads it.
     public var noteSuggestion: String
+    /// The early-warning nudge for the day (`BodyDrift.compute`), or nil. Phone only.
+    public var drift: BodyDrift?
 
     public init(scores: DailyScores, insights: Insights, baseline: DayBaseline, stageTotals: [StageTotal],
                 hasData: Bool, rangeText: [String: String] = [:], bodySignals: Bool = false,
-                noteSuggestion: String = "none") {
+                noteSuggestion: String = "none", drift: BodyDrift? = nil) {
         self.scores = scores
         self.insights = insights
         self.baseline = baseline
@@ -50,6 +52,7 @@ public struct DashboardDay: Equatable, Sendable {
         self.rangeText = rangeText
         self.bodySignals = bodySignals
         self.noteSuggestion = noteSuggestion
+        self.drift = drift
     }
 
     public var date: RingDay { scores.date }
@@ -78,7 +81,8 @@ public struct DashboardDay: Equatable, Sendable {
                             stageTotals: stageTotals(daily.metrics.sleep?.stages ?? []),
                             hasData: hasData(daily),
                             rangeText: rangeTexts(daily.readiness),
-                            bodySignals: body, noteSuggestion: facts.suggestion)
+                            bodySignals: body, noteSuggestion: facts.suggestion,
+                            drift: BodyDrift.compute(day: day, metricsFor: metricsFor))
     }
 
     /// `{k: scores.range_text(k, ranges[k])}` without the kinds that have no line.

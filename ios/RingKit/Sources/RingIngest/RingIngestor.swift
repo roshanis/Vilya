@@ -59,6 +59,15 @@ public struct RingIngestor {
         self.decoder = decoder
     }
 
+    /// A reading or night dated more than this many minutes after the reply arrived came from a wrong
+    /// ring clock: it is not stored (the raw reply still is). As ingest.FUTURE_LIMIT.
+    public static let futureLimitMinutes = WallMinute.perDay
+
+    /// `rows` without the ones dated more than `futureLimitMinutes` after `at`.
+    public static func notFuture<Row>(_ rows: [Row], at: WallMinute, when: (Row) -> WallMinute) -> [Row] {
+        rows.filter { when($0).minutes(since: at) <= futureLimitMinutes }
+    }
+
     /// The live path: stores the reply batch verbatim first (its own transaction, so the raw reply is
     /// kept even if decoding fails), then decodes and upserts it. Returns the batch number and the rows
     /// written per kind. `keepFrame` is passed on to `ingest`. The app records through `RingHistory`,
@@ -70,8 +79,8 @@ public struct RingIngestor {
         return (batch, try ingest(label: label, packets: packets, at: at, keepFrame: keepFrame))
     }
 
-    /// Parses one labelled batch and upserts it. Returns {kind: rows}. `at` is when the reply arrived;
-    /// only its day matters (big-data days_ago counts back from it). Unknown labels write nothing.
+    /// Parses one labelled batch and upserts it. Returns {kind: rows}. `at` is when the reply arrived:
+    /// big-data days_ago counts back from its day, and rows dated over a day after it are dropped. Unknown labels write nothing.
     /// For a "big:" batch, a reassembled frame is decoded only when `keepFrame` says so (default: all,
     /// as ingest.py does); a skipped frame counts under "skipped_frames".
     @discardableResult
@@ -79,16 +88,19 @@ public struct RingIngestor {
                        keepFrame: ([UInt8]) -> Bool = { _ in true }) throws -> [String: Int] {
         switch RingLabel.kind(of: label) {
         case "steps":
-            return ["steps": try store.upsertSteps(decoder.steps(packets))]
+            return ["steps": try store.upsertSteps(Self.notFuture(decoder.steps(packets), at: at) { $0.start })]
         case "hr":
             let d = try day(label)
-            return ["hr": try store.upsertSeries(kind: "hr", rows: decoder.heartRateLog(packets, day: d))]
+            let rows = Self.notFuture(decoder.heartRateLog(packets, day: d), at: at) { $0.ts }
+            return ["hr": try store.upsertSeries(kind: "hr", rows: rows)]
         case "hrv":
             let d = try day(label)
-            return ["hrv": try store.upsertSeries(kind: "hrv", rows: decoder.hrv(packets, day: d))]
+            let rows = Self.notFuture(decoder.hrv(packets, day: d), at: at) { $0.ts }
+            return ["hrv": try store.upsertSeries(kind: "hrv", rows: rows)]
         case "stress":
             let d = try day(label)
-            return ["stress": try store.upsertSeries(kind: "stress", rows: decoder.stress(packets, day: d))]
+            let rows = Self.notFuture(decoder.stress(packets, day: d), at: at) { $0.ts }
+            return ["stress": try store.upsertSeries(kind: "stress", rows: rows)]
         case "big":
             var out: [String: Int] = [:]
             let now = at.ringDay
@@ -99,13 +111,15 @@ public struct RingIngestor {
                 }
                 switch frame[1] {   // route by the frame's own type byte
                 case Self.frameSpO2:
-                    let n = try store.upsertSeries(kind: "spo2", rows: decoder.spo2(frame: frame, now: now))
+                    let rows = Self.notFuture(decoder.spo2(frame: frame, now: now), at: at) { $0.ts }
+                    let n = try store.upsertSeries(kind: "spo2", rows: rows)
                     out["spo2", default: 0] += n
                 case Self.frameTemperature:
-                    let n = try store.upsertSeries(kind: "temp", rows: decoder.temperature(frame: frame, now: now))
+                    let rows = Self.notFuture(decoder.temperature(frame: frame, now: now), at: at) { $0.ts }
+                    let n = try store.upsertSeries(kind: "temp", rows: rows)
                     out["temp", default: 0] += n
                 case Self.frameSleep:
-                    let n = try store.upsertSleep(decoder.sleep(frame: frame, now: now))
+                    let n = try store.upsertSleep(Self.notFuture(decoder.sleep(frame: frame, now: now), at: at) { $0.start })
                     out["sleep_sessions", default: 0] += n
                 default:
                     break

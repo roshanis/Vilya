@@ -280,6 +280,7 @@ struct TodayView: View {
                       vitals: page.stripVitals,
                       calibratingNights: page.calibrating ? page.nights : nil,
                       demoExplainer: live ? demoExplainer : nil)
+            if let drift = page.drift { BodyDriftCard(drift: drift).id("drift") }
             ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
                             ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
                 .id("Readiness")
@@ -478,7 +479,7 @@ struct TodayView: View {
     /// Sample mode only: scroll to one part of Today for a screenshot.
     func demoScroll(_ proxy: ScrollViewProxy) async {
         guard model.isDemo, let screen = model.demoScreen,
-              ["note", "scores", "night", "vitals", "activity", "activity-today", "day", "end"].contains(screen)
+              ["note", "scores", "drift", "night", "vitals", "activity", "activity-today", "day", "end"].contains(screen)
         else { return }
         for _ in 0..<30 where dash.page == nil {
             try? await Task.sleep(for: .milliseconds(100))

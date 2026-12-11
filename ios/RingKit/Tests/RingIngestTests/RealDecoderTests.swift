@@ -28,6 +28,27 @@ final class RealDecoderTests: XCTestCase {
         return [0xBC, type, UInt8(n & 0xFF), UInt8(n >> 8), UInt8(crc & 0xFF), UInt8(crc >> 8)] + payload
     }
 
+    func testReadingsDatedInTheFutureAreNotStored() throws {
+        // #116: a reading dated more than a day after the reply came from a wrong ring clock. The raw
+        // reply is kept, and a re-parse drops it again. As tests/test_future_readings.py.
+        let store = try RingDatabase.inMemory()
+        let ingestor = RingIngestor(store: store)
+        // 300 steps at 08:00 on 2026-06-14 (today), on 2026-06-15 (within a day) and on 2027-06-14.
+        let steps = [uart(0x43, 0xF0, 1, 0),
+                     uart(0x43, 0x26, 0x06, 0x14, 32, 0, 3, 7, 0, 0x2C, 0x01, 0xFA, 0x00),
+                     uart(0x43, 0x26, 0x06, 0x15, 32, 1, 3, 7, 0, 0x2C, 0x01, 0xFA, 0x00),
+                     uart(0x43, 0x27, 0x06, 0x14, 32, 2, 3, 7, 0, 0x2C, 0x01, 0xFA, 0x00)]
+        // at is 07:45, so 08:00 the next day is 1 day and 15 minutes ahead: dropped too.
+        XCTAssertEqual(try ingestor.record(label: "steps:0", packets: steps, at: at).rows, ["steps": 1])
+        let all = { try store.connection.query("SELECT ts FROM samples WHERE kind = 'steps' ORDER BY ts") }
+        XCTAssertEqual(try all().count, 1)
+        _ = try ingestor.reparse()
+        XCTAssertEqual(try all().count, 1)
+        XCTAssertEqual(try store.connection.query("SELECT id FROM raw_packets").count, steps.count)
+        XCTAssertEqual(RingIngestor.notFuture([at, at.adding(minutes: 1440)!, at.adding(minutes: 1441)!],
+                                              at: at) { $0 }, [at, at.adding(minutes: 1440)!])
+    }
+
     func testDefaultIngestorUsesTheRealDecoders() throws {
         let store = try RingDatabase.inMemory()
         let ingestor = RingIngestor(store: store)

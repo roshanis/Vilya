@@ -141,6 +141,8 @@ struct DayPage: Sendable, Equatable {
     /// What the morning note and the Sleep card say about tonight's bedtime (`DashboardDay.bedtimeHint`), for
     /// the bedtime line.
     let bedtimeHint: BedtimeHint
+    /// The early-warning nudge for this day (`DashboardDay.drift`), or nil.
+    let drift: BodyDrift?
 
     init(_ d: DashboardDay, intraday i: DayIntraday) {
         let s = d.scores
@@ -198,6 +200,7 @@ struct DayPage: Sendable, Equatable {
         windowEnd = midnight.addingTimeInterval(86_400)
         bodySignals = d.bodySignals
         bedtimeHint = d.bedtimeHint
+        drift = d.drift
     }
 }
 

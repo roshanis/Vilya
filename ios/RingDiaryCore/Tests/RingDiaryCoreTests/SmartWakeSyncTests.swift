@@ -457,7 +457,7 @@ final class SmartWakeDayTests: XCTestCase {
         let day = aDay(opens: everyFewHours) { _ in .ended(t("2026-11-20T04:50")) }
         XCTAssertEqual(day.ran, ["05:00 early read, night", "06:00 steps", "07:00 steps", "07:30 full pull",
                                  "08:15 whole, night", "10:00 steps", "12:00 whole", "14:00 steps", "16:00 whole",
-                                 "18:00 steps", "20:00 whole", "21:30 steps", "23:00 steps"])
+                                 "18:00 steps", "20:00 whole", "21:30 steps", "22:30 whole"])
         // The next morning's full pull is at the wake time.
         XCTAssertEqual(policy.nextAutoSync(day.log, now: t("2026-11-20T23:55")), t("2026-11-21T07:30"))
     }
@@ -468,7 +468,7 @@ final class SmartWakeDayTests: XCTestCase {
         let day = aDay(opens: everyFewHours) { _ in .missing }
         XCTAssertEqual(day.ran, ["05:00 early read, night", "06:00 steps", "07:00 steps", "07:30 full pull",
                                  "08:15 whole, night", "10:00 steps", "12:00 whole, night", "14:00 steps",
-                                 "16:00 whole, night", "18:00 steps", "20:00 whole", "21:30 steps", "23:00 steps"])
+                                 "16:00 whole, night", "18:00 steps", "20:00 whole", "21:30 steps", "22:30 whole"])
         XCTAssertEqual(day.log.nightRereads, 3)
     }
 
@@ -479,7 +479,7 @@ final class SmartWakeDayTests: XCTestCase {
         let opens = stride(from: 5 * 60, through: 7 * 60 + 20, by: 10).map { AutoSyncPolicy.clock($0) }
         let day = aDay(opens: opens) { _ in .missing }
         XCTAssertEqual(day.ran, ["05:00 early read, night", "05:40 steps", "06:20 steps", "07:00 steps",
-                                 "07:30 full pull", "13:30 whole, night", "19:30 whole, night"])
+                                 "07:30 full pull", "13:30 whole, night", "19:30 whole, night", "22:30 whole"])
     }
 
     func testOpeningTheAppEveryHourByDay() {
@@ -496,8 +496,9 @@ final class SmartWakeDayTests: XCTestCase {
     }
 
     func testADayWithoutOpeningTheAppIsUnchanged() {
-        // Only the automatic syncs: the morning's full pull, then every 6 hours, reading the night once more.
+        // Only the automatic syncs: the morning's full pull, then every 6 hours, reading the night once more,
+        // and the evening read that keeps the day's stress readings (the ring hands over today's only).
         let day = aDay(opens: []) { _ in .ended(t("2026-11-20T07:10")) }
-        XCTAssertEqual(day.ran, ["07:30 full pull", "13:30 whole, night", "19:30 whole"])
+        XCTAssertEqual(day.ran, ["07:30 full pull", "13:30 whole, night", "19:30 whole", "22:30 whole"])
     }
 }
