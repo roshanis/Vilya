@@ -992,6 +992,111 @@ private struct DailyTimelineCard: View {
             tagsForDay = TagKind.allCases.filter { log.tags(on: page.iso).contains($0) }
         } else {
             tagsForDay = []
+
+// MARK: - Morning check-in
+
+private enum MorningCheckInStore {
+    static func url() throws -> URL {
+        let fm = FileManager.default
+        let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let dir = base.appendingPathComponent("Ring", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                               attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        return dir.appendingPathComponent(MorningCheckInFile.name)
+    }
+
+    static func read() -> MorningCheckInFile.Contents {
+        guard let file = try? url() else { return .unreadable }
+        return MorningCheckInFile.read(file)
+    }
+}
+
+private struct MorningCheckInCard: View {
+    let day: String
+    let trends: [TrendDay]
+    let saves: Bool
+    let readsFile: Bool
+
+    @State private var contents: MorningCheckInFile.Contents? = nil
+    @State private var saveFailed = false
+
+    private var readinessByDay: [String: Int] {
+        var out: [String: Int] = [:]
+        for t in trends {
+            if let r = t.readiness { out[t.iso] = r }
+        }
+        return out
+    }
+
+    var body: some View {
+        DashCard(title: "Morning check-in") {
+            if let contents, let log = contents.shownLog {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    ChartCaption("How did you feel this morning?")
+                    HStack(spacing: Space.s) {
+                        ForEach(MorningFeeling.allCases) { feeling in
+                            let selected = log.feeling(on: day) == feeling
+                            Button {
+                                pick(feeling)
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Image(systemName: feeling.symbol)
+                                        .font(DashFont.body)
+                                    Text(feeling.label)
+                                        .font(DashFont.caption.weight(selected ? .semibold : .regular))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .foregroundStyle(selected ? Ink.onProminent : Ink.primary)
+                                .background(selected ? Surface.prominent : Surface.track,
+                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                    if let agreement = CheckInAgreement.evaluate(log: log, readinessByDay: readinessByDay) {
+                        Text(agreement.summaryLine)
+                            .font(DashFont.caption)
+                            .foregroundStyle(Ink.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if !log.days.isEmpty {
+                        ChartCaption("Log at least \(CheckInAgreement.minPairedDays) mornings to see how Readiness lines up with how you feel.")
+                    }
+                    if saveFailed {
+                        ChartCaption("That check-in could not be saved. Try again.")
+                    }
+                }
+            } else if contents == .unreadable {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    ChartCaption("Your check-ins could not be read just now.")
+                    Button("Try again") { load() }
+                        .font(DashFont.body)
+                }
+            }
+        }
+        .onAppear { load() }
+    }
+
+    private func load() {
+        saveFailed = false
+        contents = readsFile ? MorningCheckInStore.read() : .none
+    }
+
+    private func pick(_ feeling: MorningFeeling) {
+        guard let was = contents, var log = was.shownLog else { return }
+        log.select(feeling, on: day)
+        guard saves else {
+            contents = .log(log)
+            saveFailed = false
+            return
+        }
+        do {
+            try MorningCheckInFile.save(log, to: try MorningCheckInStore.url(), was: was)
+            contents = .log(log)
+            saveFailed = false
+        } catch {
+            saveFailed = true
         }
     }
 }

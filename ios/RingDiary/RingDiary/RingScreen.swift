@@ -17,6 +17,7 @@ struct RingScreen: View {
     /// dismissal clears (possibly before its completion runs).
     @State var pickerIsForBackups = false
     @State var scrolled = false
+    @State var copiedSupportSummary = false
 
     var body: some View {
         NavigationStack {
@@ -83,6 +84,28 @@ struct RingScreen: View {
                     BackupSection(backups: ring.backups, choosing: $pickingBackups)
 
                     SetupCheckSection()
+
+                    Section {
+                        Text(PrivacyStatusSummary.statement(
+                            backupsOn: ring.backups.folderName != nil,
+                            healthOn: HealthExportModel.shared.healthSwitch.on
+                        ))
+                        .font(DashFont.body)
+                        .foregroundStyle(Ink.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Button {
+                            copySupportSummary()
+                        } label: {
+                            Label(copiedSupportSummary ? "Copied anonymous support summary" : "Copy anonymous support summary",
+                                  systemImage: copiedSupportSummary ? "checkmark.circle" : "doc.on.doc")
+                        }
+                    } header: {
+                        Text("Privacy and support").foregroundStyle(Ink.secondary)
+                    } footer: {
+                        Text("The support summary includes app version, sync state, and database size only. No readings, ring names, or device identifiers are included.")
+                            .foregroundStyle(Ink.secondary)
+                    }
+                    .listRowBackground(Surface.card)
 
                     Section {
                         if let line = AppExpiry.message(AppExpiry.status(expiration: model.appExpiryDate)) {
@@ -164,6 +187,36 @@ struct RingScreen: View {
             .onChange(of: pickingBackups) { _, open in
                 if open { pickerIsForBackups = true }
             }
+        }
+    }
+
+    /// Copies a strictly sanitized support summary to the clipboard for troubleshooting.
+    private func copySupportSummary() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        let dbSizeKB: Int? = {
+            guard let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                          appropriateFor: nil, create: false) else { return nil }
+            let db = base.appendingPathComponent("Ring/ring.db")
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: db.path),
+                  let bytes = attrs[.size] as? NSNumber else { return nil }
+            return max(1, bytes.intValue / 1024)
+        }()
+        let syncState = ring.isSyncing ? "syncing" : (ring.lastSync != nil ? "ok" : "never synced")
+        let snap = SupportSnapshot(
+            appVersion: version,
+            hasPairedRing: ring.hasRing,
+            loggingConfirmed: ring.loggingIsOn,
+            databaseSizeKB: dbSizeKB,
+            backupsEnabled: ring.backups.folderName != nil,
+            appleHealthEnabled: HealthExportModel.shared.healthSwitch.on,
+            daysWithData: dash.days.count,
+            lastSyncState: syncState
+        )
+        UIPasteboard.general.string = snap.sanitizedReport
+        copiedSupportSummary = true
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            copiedSupportSummary = false
         }
     }
 }
