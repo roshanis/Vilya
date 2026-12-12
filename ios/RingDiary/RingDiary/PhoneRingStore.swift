@@ -316,6 +316,18 @@ actor PhoneRingStore {
         return try history.importMacBackup(atPath: path, now: minute)
     }
 
+    /// Imports a private copy of one of the phone's own backups (`.db.gz` or legacy `.db`) under the
+    /// same add-only, `withNoDeletes` rules as `importBackup`, recording it as `phone-backup`.
+    func importPhoneBackup(atPath path: String, now: Date) throws -> HistoryImportReport {
+        guard !syncing else { throw StoreError.busy }
+        let minute = WallMinute(instant: now, timeZone: .current) ?? PhoneRingStore.wallNow().minute
+        defer {
+            if reader?.database.connection.inTransaction != true { try? history.database.checkpointWAL() }
+            dataChanged()
+        }
+        return try history.importPhoneBackup(atPath: path, now: minute)
+    }
+
     // MARK: the phone's own backups
 
     /// A checked copy of the whole database for the phone backup of `day`, in a new folder of the app's

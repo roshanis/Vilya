@@ -13,6 +13,8 @@ struct RingScreen: View {
     @State var picking = false
     /// The folder picker is open for Your backups (this phone's own copies), not for the Mac's folder.
     @State var pickingBackups = false
+    /// The file picker is open for Ring tab > Your backups > Restore from a backup.
+    @State var pickingRestoreFile = false
     /// Which folder the open picker is for, kept apart from the two flags above, which the picker's own
     /// dismissal clears (possibly before its completion runs).
     @State var pickerIsForBackups = false
@@ -80,7 +82,7 @@ struct RingScreen: View {
                     }
                     .listRowBackground(Surface.card)
 
-                    BackupSection(backups: ring.backups, choosing: $pickingBackups)
+                    BackupSection(backups: ring.backups, choosing: $pickingBackups, restoring: $pickingRestoreFile)
 
                     SetupCheckSection()
 
@@ -138,6 +140,12 @@ struct RingScreen: View {
                     default: target = "mac"
                     }
                     proxy.scrollTo(target, anchor: .top)
+                }
+                .fileImporter(isPresented: $pickingRestoreFile, allowedContentTypes: [.data, .gzip]) { result in
+                    pickingRestoreFile = false
+                    if case .success(let url) = result {
+                        ring.restorePhoneBackup(from: url)
+                    }
                 }
             }
             .navigationTitle(scrolled ? "Ring" : "")

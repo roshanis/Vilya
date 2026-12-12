@@ -99,6 +99,8 @@ final class RingSyncModel: ObservableObject {
     @Published private(set) var stepsReadAt: Date? = nil
     @Published private(set) var message: String? = nil
     @Published private(set) var importSummary: ImportSummary? = nil
+    /// Result of the last phone-backup restore in Ring tab > Your backups.
+    @Published private(set) var restoreSummary: ImportSummary? = nil
     @Published private(set) var phoneSummary: TodaySummary? = nil
     @Published private(set) var phoneHasToday = false
     /// The phone holds ring data of its own (then Today shows the phone's dashboard by default). Kept in
@@ -1100,6 +1102,42 @@ final class RingSyncModel: ObservableObject {
     }
 
     // MARK: the phone's own backups
+
+    /// Restores history from a chosen phone backup file (`.db.gz` or legacy `.db`) using the same
+    /// add-only, `withNoDeletes` import path as `importFromMac`.
+    func restorePhoneBackup(from url: URL) {
+        guard !isDemo, !isImporting, syncTask == nil, !backups.isSaving else { return }
+        start()
+        guard let store else { return }
+        isImporting = true
+        restoreSummary = nil
+        Task {
+            var imported = false
+            let copied = await SummaryModel.runBlockingIO {
+                MacBackupCopy.copyPickedBackup(url)
+            }
+            switch copied {
+            case .failure(let problem):
+                restoreSummary = ImportSummary(title: problem.text, lines: [])
+            case .success(let copy):
+                do {
+                    let report = try await store.importPhoneBackup(atPath: copy.path, now: Date())
+                    restoreSummary = Self.summary(of: report)
+                    imported = true
+                } catch PhoneRingStore.StoreError.busy {
+                    restoreSummary = ImportSummary(title: "A ring sync is running. Try again when it's done.", lines: [])
+                } catch let error as HistoryImportError {
+                    restoreSummary = ImportSummary(title: Self.text(for: error), lines: [])
+                } catch {
+                    restoreSummary = ImportSummary(title: PhoneBackupRestoreWording.restoreFailed, lines: [])
+                }
+                copy.remove()
+            }
+            isImporting = false
+            await refreshPhoneSummary()
+            if imported { HealthExportModel.shared.trigger(.importEnded) }
+        }
+    }
 
     /// Whether a sync, Choose my ring or the Mac import is running, so Back up now waits.
     var busyForBackup: Bool { syncTask != nil || isSyncing || isImporting || isFinding }

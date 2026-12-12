@@ -549,7 +549,10 @@ def test_the_store_empties_the_wal_file_after_each_write_and_reads_only_a_held_s
     imported = _body(store, "func importBackup(atPath path: String, now: Date)")
     assert "if reader?.database.connection.inTransaction != true { try? history.database.checkpointWAL() }" in imported
     assert imported.index("checkpointWAL()") < imported.index("dataChanged()") < imported.index("importMacBackup(")
-    assert store.count("checkpointWAL()") == 2
+    restored = _body(store, "func importPhoneBackup(atPath path: String, now: Date)")
+    assert "if reader?.database.connection.inTransaction != true { try? history.database.checkpointWAL() }" in restored
+    assert restored.index("checkpointWAL()") < restored.index("dataChanged()") < restored.index("importPhoneBackup(")
+    assert store.count("checkpointWAL()") == 3
     # During a sync the four reads use the reader only while its read is still open (SQLite ends it itself
     # after an I/O or memory error); otherwise they refuse, as without WAL.
     reads = _body(store, "private func readHistory() throws -> RingHistory")
