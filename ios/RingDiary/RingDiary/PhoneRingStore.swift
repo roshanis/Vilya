@@ -433,6 +433,17 @@ actor PhoneRingStore {
         let entry = try cachedEntry ?? store.dashboardDay(for: day)
         var page = DayPage(entry, intraday: try store.intraday(for: day))
         page.balance = try? store.sleepBalance(for: day)
+        if day == PhoneRingStore.wallNow().minute.ringDay, page.hourly != nil {
+            // Today's step pace is worked out on the card, through the last whole hour before the
+            // steps were read (`ActivityCard.stepPace`); the store gives it the 14 days before.
+            var history: [HourlyStepDay] = []
+            for back in 1...14 {
+                guard let prior = day.adding(days: -back),
+                      let priorHourly = try? store.intraday(for: prior).stepsHourly else { continue }
+                history.append(HourlyStepDay(iso: prior.iso, hourly: priorHourly))
+            }
+            page.stepHistory = history
+        }
         if !syncing { pageCache[iso] = page }
         return page
     }

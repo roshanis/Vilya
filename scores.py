@@ -39,6 +39,8 @@ def sleep_score(sl: dict | None) -> dict:
     for _, stage, m in sl["stages"]:
         mins[stage] = mins.get(stage, 0) + m
     asleep = sum(mins.get(k, 0) for k in ("light", "deep", "rem"))  # unknown codes not counted
+    if asleep <= 0:
+        return {"score": None, "parts": {}}
     in_bed = max((sl["end"] - sl["start"]).total_seconds() / 60, asleep + mins.get("awake", 0), 1)
     total = 100 if 420 <= asleep <= 540 else (_ramp(asleep, 240, 420) if asleep < 420 else _ramp(asleep, 720, 540))
     mid = sl["start"] + (sl["end"] - sl["start"]) / 2
@@ -80,7 +82,11 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
     balance = None
     if prev_steps and baseline.get("steps"):  # 0 steps = ring not worn
         ratio = prev_steps / baseline["steps"]
-        balance = 100 if 0.6 <= ratio <= 1.5 else _clamp(100 - abs(ratio - 1) * 60)
+        if 0.6 <= ratio <= 1.5:
+            balance = 100
+        else:
+            deviation = (0.6 - ratio) if ratio < 0.6 else (ratio - 1.5)
+            balance = _clamp(100 - deviation * 60)
     v1 = {"resting_hr": rel("resting_hr", -1, 3),     # 3 bpm below baseline -> 100
           "hrv": rel("hrv_night", +1, 5)}              # 5 ms above baseline -> 100
     part = dict(v1)
@@ -91,13 +97,14 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
                 part[k] = ranges[k]["points"]
             elif st == "missing":       # None, 0, negative or not finite: left out, as in version 1
                 part[k] = None
+    has_overnight = any(v is not None for v in (part["resting_hr"], part["hrv"], temp, sleep))
     out = _combine({
         "resting_hr": (part["resting_hr"], 25),
         "hrv": (part["hrv"], 25),
         "temperature": (temp, 15),
         "sleep": (sleep, 25),
         "activity_balance": (balance, 10),
-    })
+    }) if has_overnight else {"score": None, "parts": {}}
     # Calibrating = no body-signal baseline yet (fewer than MIN_BASELINE_NIGHTS nights).
     out["calibrating"] = all(baseline.get(k) is None for k in ("resting_hr", "hrv_night", "temp_night"))
     out["nights"] = baseline.get("nights", 0)
@@ -358,3 +365,4 @@ def insights(day: dict, body_signals: bool = False) -> dict:
         left = max(0, 10000 - steps)
         out["activity"] = f"{steps:,} steps" + (f", {left:,} to go for 10,000." if left else ", goal reached.")
     return out
+

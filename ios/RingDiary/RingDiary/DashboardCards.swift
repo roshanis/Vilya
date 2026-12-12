@@ -334,6 +334,18 @@ struct ScoreDetailCard: View {
         let parts = split
         VStack(alignment: .leading, spacing: Space.l) {
             ScoreHeader(title: title, score: block.score, ink: ink, label: label)
+            if let confidence = block.confidence, !inProgress {
+                Label {
+                    Text(confidence.line)
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "info.circle")
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.secondary)
+                }
+            }
             Text(block.insight)
                 .font(DashFont.body)
                 .foregroundStyle(Ink.primary)
@@ -1110,6 +1122,7 @@ struct ActivityCard: View {
     var body: some View {
         DashCard(title: "Activity") {
             if let steps = page.steps {
+                let target = dailyTarget
                 VStack(alignment: .leading, spacing: Space.s) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(Wording.steps(steps) ?? "0").font(DashFont.statNumber).foregroundStyle(Ink.primary)
@@ -1122,11 +1135,14 @@ struct ActivityCard: View {
                                                           activeHours: page.activeHours))
                         .font(.footnote).foregroundStyle(Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let strainLine = cardioStrainLine {
-                        Text(strainLine)
+                    if let pace = stepPace {
+                        Text(pace.summaryLine)
                             .font(.footnote).foregroundStyle(Ink.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    Text(cardioOrTargetLine(target: target))
+                        .font(.footnote).foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let asOf { asOfLine(asOf) }
                 }
                 .accessibilityElement(children: .combine)
@@ -1145,10 +1161,31 @@ struct ActivityCard: View {
         }
     }
 
-    /// Cardio load (0 to 21) and the Readiness-adjusted target, from the day's own heart rate readings.
-    /// Each reading counts as 5 minutes (`CardioHRSample`'s default), whatever the ring's logging interval.
-    private var cardioStrainLine: String? {
-        guard !page.dayHR.isEmpty else { return nil }
+    /// Today's steps against the same hours of the 14 days before (`StepPaceComparison`), through the last
+    /// whole hour before the steps were read, so a morning read is never compared with a whole afternoon.
+    /// Nil before 07:00's read, after 22:00, or with fewer than 3 days to compare with.
+    private var stepPace: StepPaceSummary? {
+        guard isToday, let hourly = page.hourly, let history = page.stepHistory, let read = stepsReadAt,
+              let readAt = WallMinute(instant: read, timeZone: .current), readAt.ringDay.iso == page.iso
+        else { return nil }
+        let throughHour = readAt.hour - 1
+        return StepPaceComparison.compute(todayISO: page.iso, todayHourly: hourly, throughHour: throughHour,
+                                          history: history)
+    }
+
+    /// Daily step and load target aligned with Readiness, normal-range flags, and body signals (D9).
+    private var dailyTarget: DynamicDailyTarget {
+        DynamicDailyTarget.forDay(
+            readiness: page.readiness.score,
+            flagged: page.bodySignals || !page.readiness.flagged.isEmpty
+        )
+    }
+
+    /// Cardio load (when 5-minute logging is present) or observed cadence notice plus the daily target.
+    private func cardioOrTargetLine(target: DynamicDailyTarget) -> String {
+        guard !page.dayHR.isEmpty else {
+            return CardioStrainWording.targetOnlyLine(target: target)
+        }
         let rhr = page.vitals.first { $0.kind == .restingHR }?.mean
             ?? page.vitals.first { $0.kind == .restingHR }?.value
             ?? 60.0
@@ -1157,10 +1194,6 @@ struct ActivityCard: View {
             return CardioHRSample(minuteOfDay: (c.hour ?? 0) * 60 + (c.minute ?? 0), bpm: p.value)
         }
         let strain = CardioStrain.compute(samples: samples, restingHR: rhr)
-        let target = DynamicDailyTarget.forDay(
-            readiness: page.readiness.score,
-            flagged: !page.readiness.flagged.isEmpty
-        )
         return CardioStrainWording.summaryLine(strain: strain, target: target)
     }
 
