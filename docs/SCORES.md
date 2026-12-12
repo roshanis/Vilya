@@ -11,7 +11,7 @@ All three scores run from 0 to 100. Each is a weighted mean of a few contributor
 These come from `store.day_metrics`.
 
 - **Night:** the longest sleep session that ended on that day. If there is none, 00:00 to 07:00 of that day is used for the night values.
-- **Resting heart rate:** the lowest heart-rate reading in the night.
+- **Resting heart rate:** the median of the lowest 3 valid heart-rate readings in the night (protects against a single loose-fit low reading; with 2 readings their mean, with 1 that reading).
 - **Night HRV:** the mean of the HRV readings in the night.
 - **Night temperature:** the mean skin temperature in the night.
 - **Steps:** the sum of all 15-minute step slots of the day.
@@ -47,14 +47,14 @@ The dashboard's vitals tiles and the shaded bands on the trend charts use the 14
 
 ### Normal range (HRV and resting heart rate)
 
-- **Nightly value.** HRV: the natural log of the night's mean HRV. Resting heart rate: the night's lowest heart rate. A night without a value, or with 0, counts as missing. Missing nights are left out, never filled in.
+- **Nightly value.** HRV: the natural log of the night's mean HRV. Resting heart rate: the median of the lowest 3 valid heart-rate readings in the night. A night without a value, or with 0, counts as missing. Missing nights are left out, never filled in.
 - **7-night average.** The mean of the valid nightly values from the day itself and the 6 days before. Needs last night's value and at least 3 valid nights in those 7.
 - **Normal range.** From the 28 days before those 7 (days 7 to 34 before the day): the mean of the valid nightly values, plus or minus half their sample standard deviation. Needs at least 21 valid nights. The half-width is never less than 0.03 on the log scale for HRV (about 3 %) or 1 bpm for resting heart rate.
 - **Status.** Below, within or above the range. A value on an edge is within. "Learning" while the data above is not there yet.
 
 | Contributor | Weight | How it is scored |
 |---|---|---|
-| Resting heart rate | 25 | With a normal range: 100 when the 7-night average is within or below it. Above it: 100 minus 20 for each half-width above the top edge, down to 0. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 5 points per bpm, clamped to 0 to 100. |
+| Resting heart rate | 25 | With a normal range: 100 when the 7-night average is within the range or up to 2 half-widths below it. Above it: 100 minus 20 for each half-width above the top edge, down to 0. More than 2 half-widths below the bottom edge (unusually low for you): 100 minus 10 for each additional half-width below, down to 0, with a ring-fit note. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 5 points per bpm, clamped to 0 to 100. |
 | HRV | 25 | With a normal range: 100 when the 7-night average is within or above it. Below it: 100 minus 20 for each half-width below the bottom edge, down to 0. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 3 points per ms, clamped to 0 to 100. |
 | Temperature | 15 | The size of the difference from the baseline, in either direction: ramp from 1.0 °C (0) to 0.2 °C (100). (unchanged) |
 | Sleep | 25 | That day's sleep score. (unchanged) |
@@ -75,7 +75,7 @@ Choices made for this project, not taken from a study:
 - the standard deviation is the sample SD of the daily values;
 - HRV is the log of the firmware's nightly mean, not the ln RMSSD of one morning measurement as in the studies;
 - full points inside the range, and 20 points per half-width outside it (decision D5 below);
-- no penalty for high HRV or low resting heart rate. In the studies a value outside the range in either direction was a reason to train easy (Nuuttila et al. 2022 counted values above or below the range as negative); here those directions are shown in neutral words and get full points.
+- no penalty for high HRV, and full points for resting heart rate up to 2 half-widths below the normal range; beyond 2 half-widths below, a gentle 10-point-per-half-width taper and a ring-fit note highlight unusually low drops or possible loose-fit readings (5-tier resting heart rate wording: Slightly below, Lower than, Within, Slightly above, Higher than).
 
 **D5: points and advice when a range is flagged.** With 20 points per half-width, a 7-night average just outside the range costs few points, so a day can score 85 or more while HRV is below its range or resting heart rate above it. In the studies such a week is the signal to go easy. So the advice is decided by the flag as well as the score: on a flagged day the insight never says "Good to go."; at 85 or more it says "Go steady today: normal day, don't overreach." (no band word, so it never contradicts the band label beside the score), from 70 to 84 "Fair: normal day, don't overreach." and below 70 "Take it a bit easier today.", followed by what is outside the range. The points per half-width are unchanged.
 

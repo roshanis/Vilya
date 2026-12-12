@@ -133,6 +133,8 @@ RANGE_LEARN_NIGHTS = RANGE_RECENT_DAYS + RANGE_MIN_BASELINE   # nights worn unti
 RANGE_BAND_SD = 0.5           # half-width of the band in sample SDs (Vesterinen 2016; Nuuttila 2022)
 RANGE_FLOOR = {"hrv": 0.03, "resting_hr": 1.0}   # smallest half-width: ln units / bpm (Buchheit 2014)
 RANGE_SLOPE = 20.0            # points lost per half-width outside the band (product choice)
+RANGE_LOW_RHR_GRACE = 2.0     # resting HR gets full 100 up to 2 half-widths below its normal range
+RANGE_LOW_RHR_SLOPE = 10.0    # gentle taper per half-width beyond 2 half-widths below (unusually low / fit check)
 RANGE_KEYS = {"hrv": "hrv_night", "resting_hr": "resting_hr"}
 ESTABLISHED = ("below", "within", "above")
 
@@ -184,6 +186,9 @@ def normal_range(kind: str, nights: list) -> dict:
         points = _clamp(100.0 - RANGE_SLOPE * ((lo - m7) / half))
     elif kind == "resting_hr" and state == "above":
         points = _clamp(100.0 - RANGE_SLOPE * ((m7 - hi) / half))
+    elif kind == "resting_hr" and state == "below":
+        dist = (lo - m7) / half
+        points = 100.0 if dist <= RANGE_LOW_RHR_GRACE else _clamp(100.0 - RANGE_LOW_RHR_SLOPE * (dist - RANGE_LOW_RHR_GRACE))
     else:
         points = 100.0
     out.update(state=state, points=points, m7=m7, mean=mean, sd=sd, half=half,
@@ -214,7 +219,6 @@ def range_text(kind: str, status: dict | None) -> str | None:
     unit = "ms" if kind == "hrv" else "bpm"
     st = status["state"]
     if st in ESTABLISHED:
-        word = {"below": "Below", "within": "Within", "above": "Above"}[st]
         avg, low, high = (f"{status[k]:.1f}" for k in ("avg7", "low", "high"))
         # The state is decided on the unrounded values. When the average and the edge it is outside
         # would print the same number, the edge is rounded towards the range's inside instead, and if
@@ -228,8 +232,25 @@ def range_text(kind: str, status: dict | None) -> str | None:
             high = _tenth(status["high"], -1)
             if high == avg:
                 avg = _tenth(status["avg7"], +1)
+        suffix = ""
+        if kind == "resting_hr" and st != "within":
+            half = status.get("half")
+            if not half or half <= 0:
+                half = (status["high"] - status["low"]) / 2.0
+            if st == "below":
+                dist = (status["low"] - status["avg7"]) / half if half > 0 else 0.0
+                if dist <= RANGE_LOW_RHR_GRACE:
+                    word = "Slightly below"
+                else:
+                    word = "Lower than"
+                    suffix = ". Check ring fit if unexpected."
+            else:
+                dist = (status["avg7"] - status["high"]) / half if half > 0 else 0.0
+                word = "Slightly above" if dist <= RANGE_LOW_RHR_GRACE else "Higher than"
+        else:
+            word = {"below": "Below", "within": "Within", "above": "Above"}[st]
         return (f"{word} your normal range \u00b7 7-night average {avg} {unit} "
-                f"(normal {low}\u2013{high})")
+                f"(normal {low}\u2013{high}){suffix}")
     if status["baseline_nights"] < RANGE_MIN_BASELINE:
         # Every recorded night of the 35 counts, so the number grows each morning from the first night
         # (the baseline alone would sit at 0 for the whole first week). With a night every day the range

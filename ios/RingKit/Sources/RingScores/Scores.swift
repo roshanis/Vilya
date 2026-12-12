@@ -213,6 +213,10 @@ public enum Scores {
     public static let rangeFloorRestingHR = 1.0
     /// Points lost per half-width outside the band.
     public static let rangeSlope = 20.0
+    /// Resting heart rate gets full 100 points up to 2 half-widths below its normal range.
+    public static let rangeLowRHRGrace = 2.0
+    /// Gentle taper per half-width beyond 2 half-widths below the normal range for resting heart rate.
+    public static let rangeLowRHRSlope = 10.0
 
     // MARK: helpers (scores._clamp, _combine, _ramp)
 
@@ -343,6 +347,11 @@ public enum Scores {
             points = clamp(100.0 - rangeSlope * ((lo - m7) / half))
         } else if kind == .restingHR && state == .above {
             points = clamp(100.0 - rangeSlope * ((m7 - hi) / half))
+        } else if kind == .restingHR && state == .below {
+            let dist = (lo - m7) / half
+            points = dist <= rangeLowRHRGrace
+                ? 100.0
+                : clamp(100.0 - rangeLowRHRSlope * (dist - rangeLowRHRGrace))
         } else {
             points = 100.0
         }

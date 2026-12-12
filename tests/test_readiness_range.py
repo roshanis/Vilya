@@ -273,12 +273,14 @@ def test_slope_and_clamp_hrv():
 
 # 11 ------------------------------------------------------------------------- not penalised
 
-def test_high_hrv_and_low_resting_hr_get_full_points():
+def test_high_hrv_and_slightly_low_resting_hr_get_full_points():
     h = S.normal_range("hrv", nights(70, [70] * 6, HRV_BASE))
-    r = S.normal_range("resting_hr", nights(45, [45] * 6, RHR_BASE))
+    r_slight = S.normal_range("resting_hr", nights(51.5, [51.5] * 6, [54] * 28))
+    r_deep = S.normal_range("resting_hr", nights(45, [45] * 6, RHR_BASE))
     assert (h["state"], h["points"]) == ("above", 100.0)
-    assert (r["state"], r["points"]) == ("below", 100.0)
-    assert isinstance(h["points"], float) and isinstance(r["points"], float)
+    assert (r_slight["state"], r_slight["points"]) == ("below", 100.0)
+    assert r_deep["state"] == "below" and 0.0 < r_deep["points"] < 100.0
+    assert isinstance(h["points"], float) and isinstance(r_slight["points"], float) and isinstance(r_deep["points"], float)
 
 
 # 12 ------------------------------------------------------------------------- monotone
@@ -485,7 +487,7 @@ def test_range_text_rows():
     h = {**hrv_example(), "method": "normal_range"}
     assert S.range_text("hrv", h) == "Below your normal range · 7-night average 35.8 ms (normal 42.3–47.3)"
     r = {**rhr_example(), "method": "normal_range"}
-    assert S.range_text("resting_hr", r) == ("Above your normal range · 7-night average 57.0 bpm "
+    assert S.range_text("resting_hr", r) == ("Slightly above your normal range · 7-night average 57.0 bpm "
                                              "(normal 53.0–55.0)")
     w = {**S.normal_range("resting_hr", nights(54, [54] * 6, RHR_BASE)), "method": "normal_range"}
     assert S.range_text("resting_hr", w).startswith("Within your normal range · 7-night average 54.0 bpm")
@@ -615,7 +617,7 @@ def test_dashboard_data_carries_ranges_and_range_text():
     rg = today["readiness"]["ranges"]
     assert rg["hrv"]["state"] == "below" and rg["resting_hr"]["state"] == "above"
     assert today["range_text"]["hrv"].startswith("Below your normal range · 7-night average 33.0 ms")
-    assert today["range_text"]["resting_hr"].startswith("Above your normal range · 7-night average 58.0 bpm")
+    assert today["range_text"]["resting_hr"].startswith("Higher than your normal range · 7-night average 61.0 bpm")
     assert today["insights"]["readiness"].endswith(
         "Your 7-night HRV average is below your normal range, and your resting heart rate average is above it.")
     assert today["readiness"]["parts"]["hrv"] == round(rg["hrv"]["points"])
@@ -685,7 +687,7 @@ def test_scores_md_says_which_choices_are_ours():
     choices = method.split("Choices made for this project, not taken from a study:", 1)[1]
     for choice in ("leaving the current week out", "last night's value is required", "21 of the 28 nights",
                    "sample SD of the daily values", "log of the firmware's nightly mean",
-                   "20 points per half-width", "no penalty for high HRV or low resting heart rate"):
+                   "20 points per half-width", "no penalty for high HRV"):
         assert choice in choices, choice
     # HRV4Training: a similar approach with a 60-day window and an unpublished band, not "the same"
     assert "HRV4Training uses a similar approach" in method and "past 60 days" in method
