@@ -6,6 +6,7 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Added
 
+- README: the guiding principle at the top (compare each person with their own history: resting heart rate, HRV, skin temperature, sleep patterns), with where it holds today and where the Sleep and Activity scores still use fixed targets.
 - iPhone app: a morning check-in near the top of Today: "How did you feel this morning?" Poor, Okay, Good or Great, folded to one line once answered. From 14 answered mornings it says on how many Readiness lined up with how you felt. It changes no score and is not sent with the morning note. Kept in `morning-checkins.json` (not yet in Your backups' copies). Rules in `docs/SCORES.md` "Morning check-in".
 - `tools/replay_scores.py`: replays the scores over up to 3 years of made-up data (seeded) and compares them with the rules before PR 912, and the old lowest-reading resting heart rate with the new one on nights with a made-up loose-fit low reading. It never opens `ring.db`.
 - iPhone app: Ring tab > Overnight logging > Sensor logging settings. Heart rate every 5, 10, 15 or 30 minutes (30 unless you change it), and SpO2 and daytime stress on or off; HRV and temperature stay on for Readiness. A change is written by "Apply logging settings to ring" (after a confirmation) or the next whole sync, and read back. Until you change something, the ring gets exactly the same settings as before. Every 5 minutes gives the Activity card its cardio load, and uses more ring battery.

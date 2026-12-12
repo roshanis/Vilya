@@ -4,6 +4,17 @@
 
 Local-first macOS toolkit and native iPhone app for Colmi smart rings: no account, no cloud server, raw BLE replies stored before decoding in SQLite, daily Sleep / Readiness / Activity scores, Apple Health export, and verified backups.
 
+## Guiding principle
+
+**Vilya compares each person with their own history.** That applies to resting heart rate, HRV, skin temperature and sleep patterns. A number is read against your own usual, never against an average of other people.
+
+How that works today ([docs/SCORES.md](docs/SCORES.md)):
+
+- **Resting heart rate and HRV:** your last 7 nights against your own normal range, built from the 28 nights before them.
+- **Skin temperature:** last night against your own 14-day average.
+- **Sleep patterns:** sleep need, sleep debt and regularity come from your own nights of the last weeks; the weekly summary, daily tags, experiments and the early-warning nudge all compare your nights with your other nights.
+- **Not there yet:** the Sleep score still uses fixed targets (7 to 9 hours asleep, a midpoint between 00:00 and 04:00, fixed shares of deep and REM), and Activity uses 10,000 steps. Moving these to your own history is on the roadmap.
+
 *Naming note:* **Vilya** is this repository; **Roshi Ring** is the app and companion name (the Xcode project folders still say `RingDiary`).
 
 ![Dashboard built from synthetic demo data](docs/img/dashboard-demo.png)
@@ -129,6 +140,7 @@ Planned / in progress:
 - Encrypted phone backups sealed with an iCloud Keychain key.
 - In-app restore screen for phone backups (`RingHistory.importPhoneBackup` is already built and tested in `RingKit`).
 - One unified CLI command instead of separate scripts, plus a Mac importer for phone backups.
+- Sleep and Activity scores measured against your own history instead of fixed targets (the guiding principle above).
 - On the Mac dashboard: sleep debt and regularity and daily tags (the iPhone app has them), plus monthly reports.
 - The ring's logging settings written from the phone without a sync (the phone already sets the clock), and simple motion gestures.
 
