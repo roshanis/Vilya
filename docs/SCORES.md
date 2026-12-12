@@ -19,7 +19,7 @@ These come from `store.day_metrics`.
 
 ## Sleep score
 
-Needs a sleep session with stages. "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
+Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep; a record with no recognised sleep minutes produces no score. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
 
 | Contributor | Weight | How it is scored |
 |---|---|---|
@@ -58,7 +58,7 @@ The dashboard's vitals tiles and the shaded bands on the trend charts use the 14
 | HRV | 25 | With a normal range: 100 when the 7-night average is within or above it. Below it: 100 minus 20 for each half-width below the bottom edge, down to 0. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 3 points per ms, clamped to 0 to 100. |
 | Temperature | 15 | The size of the difference from the baseline, in either direction: ramp from 1.0 °C (0) to 0.2 °C (100). (unchanged) |
 | Sleep | 25 | That day's sleep score. (unchanged) |
-| Activity balance | 10 | The previous day's steps divided by the steps baseline. 100 for a ratio from 0.6 to 1.5. Otherwise 100 minus 60 times the distance of the ratio from 1, down to 0. Left out when there is no steps baseline (fewer than 7 of the 14 days have steps), or when the previous day had no step data or 0 steps (0 is taken to mean the ring was not worn). (unchanged) |
+| Activity balance | 10 | The previous day's steps divided by the steps baseline. 100 for a ratio from 0.6 to 1.5. Outside that band, 100 minus 60 times the distance past the nearer edge (0.6 below, 1.5 above), down to 0, so the score changes smoothly at both edges. Left out when there is no steps baseline (fewer than 7 of the 14 days have steps), or when the previous day had no step data or 0 steps (0 is taken to mean the ring was not worn). |
 
 Under the HRV and resting heart rate contributors, the Mac's dashboard and the phone show one status line (`scores.range_text`), for example "Below your normal range · 7-night average 35.8 ms (normal 42.3–47.3)", or while learning "Learning your normal range: 19 of 28 nights. Until then this compares last night with your 14-day average." (the count is every night recorded in the 35 days, so it moves every morning from the first night; with a night every day the range is ready at 28) The numbers are rounded to one decimal for display; the status is decided on the unrounded values. When a 7-night average just outside an edge would show the same number as that edge, the edge is rounded towards the inside of the range instead (the low edge up, the high edge down), and if the edge already is that number, the average is rounded away from the range; so a "Below" or "Above" line never shows the average on its edge or inside the range, and each number moves by less than 0.1.
 
@@ -85,7 +85,7 @@ The ring's HRV number is a nightly mean of the firmware's own HRV values, which 
 
 ### "Calibrating"
 
-Readiness is marked as calibrating while none of resting heart rate, night HRV and night temperature has a baseline yet, that is, before any of them was recorded on 3 of the previous 14 days. A calibrating Readiness score is still computed from the contributors that are available, usually sleep; if only activity balance is available, Readiness is that number alone. The dashboard text says how many of the 3 nights exist so far.
+Readiness is marked as calibrating while none of resting heart rate, night HRV and night temperature has a baseline yet, that is, before any of them was recorded on 3 of the previous 14 days. A calibrating Readiness score is still computed from the contributors that are available, usually sleep; when yesterday's activity balance is the only available contributor (no sleep or overnight body signals), Readiness is withheld (no score). The dashboard text says how many of the 3 nights exist so far.
 
 ## Sleep debt and regularity
 
