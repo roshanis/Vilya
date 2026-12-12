@@ -36,7 +36,7 @@ Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rin
 ## Core design principles
 
 1. **Raw replies first.** Both `ring_sync.py` (Python) and `RingIngestor` (Swift) write every raw Bluetooth reply into `raw_packets` before decoding it into `samples` and `sleep_sessions`. Running `--reparse` (or `RingHistory.reparse()`) rebuilds all derived rows offline whenever a decoder improves.
-2. **Allow-listed writes only.** Every outgoing GATT write passes through `ring_guard.py` (Python) or `RingGuard` (Swift). Writes outside the documented read/clock/profile/blink allow-list are refused and logged.
+2. **Allow-listed writes only.** Every outgoing GATT write passes through `ring_guard.py` (Python) or `RingGuard` (Swift). Writes outside the allow-list (history and battery reads, the clock, the logging settings, live heart rate) are refused; on the Mac every packet, sent or refused, is logged to `logs/ring-tx.log`.
 3. **Append-only during sync and import.** `store.py` and `RingDatabase` wrap syncs and imports in a no-delete guard (`withNoDeletes`) so raw replies and prior readings cannot be deleted accidentally.
 4. **Zero network code in the iPhone app.** Automated tests verify that the iOS app contains no networking APIs. Data leaves the phone only through explicit, opt-in Apple OS boundaries: a user-chosen backups folder (such as iCloud Drive) or Apple Health.
 5. **Single source of truth via golden files.** Python is the executable reference for packet decoding, database rules, history import, scores, body drift, dashboard day metrics, and plain morning-note wording. Swift modules mirror those rules and are checked against generated JSON fixtures on every CI run.
@@ -58,7 +58,7 @@ Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rin
 
 ## Cross-language golden parity
 
-Eleven generator scripts under `tools/` keep Python and Swift aligned without duplicating test logic by hand:
+Generator scripts under `tools/` keep Python and Swift aligned without duplicating test logic by hand. The main ones:
 
 | Generator | Verifies parity for |
 |---|---|

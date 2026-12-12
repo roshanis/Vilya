@@ -30,7 +30,7 @@ The `colmi_r02_client` dependency does not install on Python 3.13. With Python 3
 
 ## What it does today
 
-- **Native iPhone app (`ios/RingDiary`) & home-screen widget (`RingWidget`)**: syncs directly with the ring over CoreBluetooth via `RingKit` (Swift), computes the exact same scores as the Mac (verified by 11 cross-language golden suites), displays Today / Trends / Weekly Review / Daily Tags / Early-Warning Nudge / Setup Check, optionally writes sleep and 15-minute steps to Apple Health, imports Mac backups, and saves verified phone backups to a chosen folder. See [docs/IPHONE.md](docs/IPHONE.md).
+- **Native iPhone app (`ios/RingDiary`) & home-screen widget (`RingWidget`)**: syncs directly with the ring over CoreBluetooth via `RingKit` (Swift), computes the exact same scores as the Mac (checked by cross-language golden tests, see docs/ARCHITECTURE.md), displays Today / Trends / Weekly Review / Daily Tags / Early-Warning Nudge / Setup Check, optionally writes sleep and 15-minute steps to Apple Health, imports Mac backups, and saves verified phone backups to a chosen folder. See [docs/IPHONE.md](docs/IPHONE.md).
 - **Reads up to 7 days of history** from the ring over Bluetooth: steps, calories and distance, heart rate, HRV, SpO2, sleep stages and skin temperature, plus today's stress values.
 - **Raw-first storage**: stores every reply from the ring unchanged before decoding it. `ring_sync.py --reparse` (and `RingHistory.reparse()` on iPhone) rebuilds all decoded data from those stored replies, with no Bluetooth.
 - **Clock & settings management**: sets the ring's clock to local time on Mac sync, and puts the ring's logging settings back to the profile in `ring_sync.py` if they have changed (saving previous settings to a file first).
@@ -126,12 +126,11 @@ Shipped on `main`:
 
 Planned / in progress:
 - Encrypted phone backups sealed with an iCloud Keychain key.
-- Guarded GFS backup retention (pruning old verified copies safely while keeping daily/weekly/monthly/yearly restore points).
 - In-app restore screen for phone backups (`RingHistory.importPhoneBackup` is already built and tested in `RingKit`).
 - Python 3.13+ support (removing the `colmi_r02_client` dependency ceiling).
 - One unified CLI command instead of separate scripts, plus a Mac importer for phone backups.
-- Sleep debt and sleep regularity metrics, monthly reports, and tags on the Mac dashboard.
-- Ring owner mode (clock and settings written from the phone) and simple motion gestures.
+- On the Mac dashboard: sleep debt and regularity and daily tags (the iPhone app has them), plus monthly reports.
+- The ring's logging settings written from the phone without a sync (the phone already sets the clock), and simple motion gestures.
 
 ## Credits
 
