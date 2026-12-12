@@ -30,7 +30,7 @@ The ring has no pairing security. While it is not connected, anyone within Bluet
 
 ## The write guard
 
-`ring_guard.py` is the single check for every packet this project's Python code writes to the ring with a GATT write. `read_connected.py` (`guard_writes`) replaces the Bluetooth library's low-level write function with one that calls the guard first, so writes made inside the colmi_r02_client library are checked too. Every packet, sent or refused, is appended to `logs/ring-tx.log`.
+`ring_guard.py` is the single check for every packet this project's Python code writes to the ring with a GATT write. `read_connected.py` (`guard_writes`) replaces the Bluetooth library's low-level write function with one that calls the guard first, so every write made through `ring_client.py` or `bleak` is checked too. Every packet, sent or refused, is appended to `logs/ring-tx.log`.
 
 The guard refuses:
 
@@ -63,8 +63,7 @@ The UART allow-list:
 
 Limits of the guard:
 
-- It covers the Python code paths in this repository that connect through `read_connected.py` or call `guard_writes` (`ring_sync.py`, `read_connected.py`, `tools/diag.py`, `tools/probe.py`).
-- The `colmi_r02_client` package installs its own command-line tool. Commands run with that tool do not pass through the guard. Nothing in this repository calls it.
+- It covers the Python code paths in this repository that connect through `read_connected.py` or call `guard_writes` (`ring_sync.py`, `read_connected.py`, `ring_client.py`, `tools/diag.py`, `tools/probe.py`).
 - `tools/unpair_ring.py` writes nothing to the ring, but it changes the Mac's Bluetooth pairings.
 - It checks GATT writes only. Subscribing to notifications, which macOS does by writing a small setting on the ring, is not checked. `read_connected.py` and `tools/probe.py` subscribe to every characteristic that offers notifications.
 - For a UART command that is not one of the five settings commands, it checks which command the packet uses, its length and its checksum, not the values in it. For example, it does not check the date in a set-time packet or the day number in a history request.
