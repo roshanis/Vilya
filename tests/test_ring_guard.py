@@ -1,7 +1,7 @@
 """Safety rail: only known-safe packets may ever be written to the ring."""
 import pytest
 
-from colmi_r02_client.packet import make_packet
+from ring_client import make_packet
 
 import ring_guard as G
 
