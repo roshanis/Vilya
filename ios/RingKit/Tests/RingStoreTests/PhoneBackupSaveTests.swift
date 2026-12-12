@@ -76,11 +76,21 @@ final class DirectoryFolder: PhoneBackupFolderAccess {
         changes.append("replace \(name) \(from)")
     }
 
+    /// When true, `removeOwnBackup` throws (used to test graceful tolerance).
+    var failRemove = false
+
     func size(of name: String) throws -> Int64 {
         guard let n = try FileManager.default.attributesOfItem(atPath: file(name).path)[.size] as? NSNumber else {
             throw Refused()
         }
         return n.int64Value
+    }
+
+    func removeOwnBackup(_ name: String) throws {
+        if failRemove { throw Refused() }
+        guard let parsed = PhoneBackupName(name), !parsed.isCloudPlaceholder, exists(name) else { throw Refused() }
+        try FileManager.default.removeItem(at: file(name))
+        changes.append("remove \(name)")
     }
 }
 

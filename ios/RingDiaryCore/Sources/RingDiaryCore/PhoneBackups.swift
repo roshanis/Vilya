@@ -115,6 +115,14 @@ public struct PhoneBackupState: Codable, Equatable, Sendable {
         next.lastFailureAt = nil
         return next
     }
+
+    /// Drops `days` in `folder` from `written` after guarded GFS retention pruned those older copies.
+    public func removingPruned(folder: String, days: Set<String>) -> PhoneBackupState {
+        guard !days.isEmpty else { return self }
+        var next = self
+        next.written.removeAll { $0.folder == folder && days.contains($0.day) }
+        return next
+    }
 }
 
 /// When a backup may run. This step has no automatic backup: only "Back up now" (and the first

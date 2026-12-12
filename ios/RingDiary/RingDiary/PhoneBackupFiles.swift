@@ -116,6 +116,21 @@ final class PhoneBackupFolderOnDisk: PhoneBackupFolderAccess {
         guard let size = try file(name).resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw Failed() }
         return Int64(size)
     }
+
+    func removeOwnBackup(_ name: String) throws {
+        guard let parsed = PhoneBackupName(name), !parsed.isCloudPlaceholder else { throw Failed() }
+        var failure: Error?
+        var coordinationError: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: file(parsed.fileName), options: .forDeleting,
+                                       error: &coordinationError) { url in
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch {
+                failure = error
+            }
+        }
+        if let error = coordinationError ?? failure { throw error }
+    }
 }
 
 /// Opening the chosen folder from its bookmark, and the two steps of a backup that touch it.

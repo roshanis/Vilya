@@ -18,7 +18,10 @@
 //   one of `PhoneBackupName.tempNames`), its size is checked, and only then is it renamed into place
 //   (or swapped with this install's own file of that day). A cut-off write leaves only the temporary
 //   name, never a half file under the real name.
-// - Nothing is ever removed from the folder: `PhoneBackupFolderAccess` has no way to remove a file.
+// - Guarded GFS retention runs only after a verified copy is safely in place (or verified unchanged on
+//   disk), and only removes older backups that pass `PhoneBackupRetention.isOwnCopy` and lie outside
+//   the 7 daily / 4 weekly / 12 monthly / yearly retention schedule (hard floor: at least 7 own days).
+//   Temp leftovers, placeholders, markers, Mac files and another install's files are never removed.
 //   A temporary name that is already there (an earlier write that was cut off) is left alone, and this
 //   try takes the next free temporary name of the sequence, so a leftover never blocks a later try.
 //   Only when every name of the sequence is taken does the try end with "not saved", writing nothing.
@@ -26,7 +29,8 @@ import Foundation
 import RingTime
 
 /// The folder the person chose, as the backup sees it. Every call either does exactly what it says
-/// or throws and changes nothing. There is deliberately no call that removes a file.
+/// or throws and changes nothing. The only removal call is `removeOwnBackup(_:)`, invoked exclusively
+/// by `PhoneBackupSave` after a verified save succeeds, for own copies chosen by `PhoneBackupRetention`.
 public protocol PhoneBackupFolderAccess {
     /// Every name in the folder (hidden names and iCloud stand-ins included), each with its size in
     /// bytes (nil for an iCloud stand-in, a folder, or a size that could not be read). Throws when the
@@ -44,6 +48,9 @@ public protocol PhoneBackupFolderAccess {
     func replace(_ name: String, with from: String) throws
     /// The size of the folder's file `name` in bytes.
     func size(of name: String) throws -> Int64
+    /// Removes an older phone backup file that this install wrote (never a marker, temp file, Mac file
+    /// or iCloud stand-in). Called only after a verified backup succeeded.
+    func removeOwnBackup(_ name: String) throws
 }
 
 /// Why a backup was not saved, or why a chosen folder cannot be used.
@@ -95,12 +102,16 @@ public struct PhoneBackupSaved: Hashable, Sendable {
     /// True when the database was unchanged since the newest verified copy still in the folder, so no
     /// duplicate file was written.
     public var skippedUnchanged: Bool
+    /// Older own backup filenames removed by guarded GFS retention after this save succeeded.
+    public var pruned: [String]
 
-    public init(written: WrittenCopy, wroteMarker: Bool, replacedOwnCopy: Bool, skippedUnchanged: Bool = false) {
+    public init(written: WrittenCopy, wroteMarker: Bool, replacedOwnCopy: Bool,
+                skippedUnchanged: Bool = false, pruned: [String] = []) {
         self.written = written
         self.wroteMarker = wroteMarker
         self.replacedOwnCopy = replacedOwnCopy
         self.skippedUnchanged = skippedUnchanged
+        self.pruned = pruned
     }
 }
 
@@ -164,7 +175,8 @@ public enum PhoneBackupSave {
     public static func save(_ copy: PhoneBackupCopy, day: RingDay, into access: PhoneBackupFolderAccess,
                             owner: String, written: [WrittenCopy],
                             newFolder: String,
-                            skipIfUnchanged: Bool = true) -> Result<PhoneBackupSaved, PhoneBackupProblem> {
+                            skipIfUnchanged: Bool = true,
+                            pruneOld: Bool = true) -> Result<PhoneBackupSaved, PhoneBackupProblem> {
         let listing: [ListedBackup]
         do { listing = try access.list() } catch { return .failure(.noAccess) }
         let names = Set(listing.map(\.name))
@@ -183,8 +195,11 @@ public enum PhoneBackupSave {
             let latestName = PhoneBackupName(day: latestDay, compressed: true)
             if PhoneBackupRetention.isOwnCopy(name: latestName, listing: listing, written: written,
                                               folder: plan.folder) {
+                let pruned = pruneOld ? prune(into: access, listing: listing, written: written,
+                                              folder: plan.folder, protectedDay: latestDay) : []
                 return .success(PhoneBackupSaved(written: latest, wroteMarker: false,
-                                                 replacedOwnCopy: false, skippedUnchanged: true))
+                                                 replacedOwnCopy: false, skippedUnchanged: true,
+                                                 pruned: pruned))
             }
         }
 
@@ -214,13 +229,39 @@ public enum PhoneBackupSave {
         } catch {
             return .failure(.notSaved)
         }
+        let savedCopy = WrittenCopy(folder: plan.folder, day: day.iso, bytes: copy.bytes,
+                                    contentSHA256: copy.contentSHA256)
+        var pruned: [String] = []
+        if pruneOld {
+            var nextWritten = written.filter { !($0.folder == plan.folder && $0.day == day.iso) }
+            nextWritten.append(savedCopy)
+            var nextListing = listing.filter { $0.name != plan.name.fileName }
+            nextListing.append(ListedBackup(name: plan.name.fileName, bytes: copy.bytes))
+            pruned = prune(into: access, listing: nextListing, written: nextWritten,
+                           folder: plan.folder, protectedDay: day)
+        }
         return .success(PhoneBackupSaved(
-            written: WrittenCopy(folder: plan.folder, day: day.iso, bytes: copy.bytes,
-                                 contentSHA256: copy.contentSHA256),
+            written: savedCopy,
             wroteMarker: plan.markerToWrite != nil,
             replacedOwnCopy: plan.replacesOwnCopy,
-            skippedUnchanged: false
+            skippedUnchanged: false,
+            pruned: pruned
         ))
+    }
+
+    /// Removes only own backups chosen by `PhoneBackupRetention.pruneCandidates`; individual removal
+    /// errors never turn a completed backup into a failure.
+    private static func prune(into access: PhoneBackupFolderAccess, listing: [ListedBackup],
+                              written: [WrittenCopy], folder: String, protectedDay: RingDay) -> [String] {
+        let candidates = PhoneBackupRetention.pruneCandidates(listing: listing, written: written,
+                                                              folder: folder, protectedDay: protectedDay)
+        var removed: [String] = []
+        for name in candidates {
+            if (try? access.removeOwnBackup(name)) != nil {
+                removed.append(name)
+            }
+        }
+        return removed
     }
 
     /// The first of `candidates` that is not in the listing, neither as itself nor as its iCloud stand-in

@@ -2,7 +2,9 @@
 # Consistent daily copy of ring.db: local (backups/daily/) + iCloud Drive (off-Mac), gzip-compressed
 # as ring-YYYY-MM-DD.db.gz. Skips writing a new copy when ring.db is unchanged since the newest
 # verified local backup (still syncing to iCloud if iCloud lacks that file).
-# Never prunes. Safe to run repeatedly (same-day copy is refreshed when data changed).
+# After a verified copy succeeds, prunes older Mac backups using guarded GFS retention
+# (7 daily / 4 weekly / 12 monthly / yearly forever, min 7 kept). Set RING_KEEP_ALL_BACKUPS=1 to disable.
+# Safe to run repeatedly (same-day copy is refreshed when data changed).
 # Also copies today.json (the iPhone app's summary, docs/IPHONE.md) into the same iCloud folder.
 #   ./backup_db.sh               ring.db backups, then today.json
 #   ./backup_db.sh --today-only  only today.json (after the morning note changed it)
@@ -23,6 +25,14 @@ stdin_sha256() {
 
 file_size() {
   wc -c < "$1" | tr -d ' '
+}
+
+prune_dir() {
+  [[ "${RING_KEEP_ALL_BACKUPS:-0}" == "1" ]] && return 0
+  [[ -f backup_retention.py ]] || return 0
+  local PY=".venv/bin/python"
+  [[ -x "$PY" ]] || PY="python3"
+  "$PY" backup_retention.py "$1" --verified "$2" || true
 }
 
 # Copy today.json to iCloud: a temp file of this run's own, then rename, so a copy left behind by
@@ -92,7 +102,8 @@ else
 fi
 
 TARGET_NAME="${TARGET:t}"
-# Pruning rule: none. Old backups are never deleted.
+# Guarded GFS pruning runs only after local backup passed integrity + gzip checks.
+prune_dir "backups/daily" "$TARGET_NAME"
 if [[ -d "$ICLOUD" ]]; then
   # iCloud can block (upload, or a permission dialog waiting on screen): give it
   # 30 s, never hold the sync open, record the outcome in logs/backup-status.txt.
@@ -109,6 +120,9 @@ if [[ -d "$ICLOUD" ]]; then
     if kill -0 $CP 2>/dev/null; then
       pkill -TERM -P $CP 2>/dev/null; kill $CP 2>/dev/null; RES="icloud-timeout"
     elif wait $CP; then RES="icloud-ok"; else RES="icloud-failed"; fi
+  fi
+  if [[ "$RES" == "icloud-ok" || "$RES" == "icloud-unchanged" ]]; then
+    prune_dir "$DEST" "$TARGET_NAME"
   fi
   echo "$(date '+%F %T') $LOCAL_RES $RES" >> logs/backup-status.txt
   echo "backup: $TARGET; iCloud: $RES"
