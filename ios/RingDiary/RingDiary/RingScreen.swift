@@ -17,6 +17,11 @@ struct RingScreen: View {
     /// dismissal clears (possibly before its completion runs).
     @State var pickerIsForBackups = false
     @State var scrolled = false
+    @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
+    @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
+    @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
+    @AppStorage(DisplayPreferences.hideCaloriesKey) private var hideCalories = false
+    @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
 
     var body: some View {
         NavigationStack {
@@ -83,6 +88,24 @@ struct RingScreen: View {
                     BackupSection(backups: ring.backups, choosing: $pickingBackups)
 
                     SetupCheckSection()
+
+                    Section {
+                        Picker("Units", selection: $unitSystemRaw) {
+                            ForEach(UnitSystem.allCases, id: \.rawValue) { unit in
+                                Text(unit.label).tag(unit.rawValue)
+                            }
+                        }
+                        Toggle("Compact dashboard", isOn: $compactDashboard)
+                        Toggle("Hide stress", isOn: $hideStress)
+                        Toggle("Hide calorie estimates", isOn: $hideCalories)
+                        Toggle("Privacy mode", isOn: $privacyMode)
+                    } header: {
+                        Text("Display").foregroundStyle(Ink.secondary)
+                    } footer: {
+                        Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged.")
+                            .foregroundStyle(Ink.secondary)
+                    }
+                    .listRowBackground(Surface.card)
 
                     Section {
                         if let line = AppExpiry.message(AppExpiry.status(expiration: model.appExpiryDate)) {
@@ -275,7 +298,9 @@ struct RingStatusHeader: View {
                 .disabled(!canSync)
                 if let fraction = ring.syncFraction {
                     ProgressView(value: fraction) {
-                        Text("Reading your ring…").font(.footnote).foregroundStyle(Ink.secondary)
+                        Text(ring.syncStageLabel ?? "Reading your ring…")
+                            .font(.footnote)
+                            .foregroundStyle(Ink.secondary)
                     }
                     .tint(Ink.primary)
                 }
