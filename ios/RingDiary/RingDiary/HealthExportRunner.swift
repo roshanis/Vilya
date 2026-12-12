@@ -163,7 +163,14 @@ actor HealthExportRunner {
         guard let window = Self.window(now: now, zone: TimeZone.current), let ledger = try? openLedger() else {
             return HealthRemoval(removed: 0, failed: true)
         }
-        let result = await HealthExporter.removeAll(ledger: ledger, writer: writer, window: window)
+        // Remove takes back both kinds, also one whose Export switch is off: with the switch read as
+        // "refused" here, that kind's entries would stay in Health while its ledger rows went.
+        var removeWriter: any HealthWriting = writer
+        if var gated = writer as? ForegroundOnlyWriter {
+            gated.isKindEnabled = { _ in true }
+            removeWriter = gated
+        }
+        let result = await HealthExporter.removeAll(ledger: ledger, writer: removeWriter, window: window)
         return HealthRemoval(removed: result.removed, failed: result.failed)
     }
 }
