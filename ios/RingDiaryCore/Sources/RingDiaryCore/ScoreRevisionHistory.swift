@@ -17,6 +17,9 @@ public struct ScoreRevisionSnapshot: Codable, Equatable, Sendable {
     public let inBedMinutes: Int?
     /// 24-hour local wall time ("HH:mm") when this snapshot was observed.
     public let recordedAt: String
+    /// The app build that worked the scores out. A score from another build is never compared: a new
+    /// build can score the same readings differently, and that is no "newer sync".
+    public let build: String?
 
     public init(
         day: String,
@@ -26,7 +29,8 @@ public struct ScoreRevisionSnapshot: Codable, Equatable, Sendable {
         remMinutes: Int?,
         deepMinutes: Int?,
         inBedMinutes: Int?,
-        recordedAt: String
+        recordedAt: String,
+        build: String? = nil
     ) {
         self.day = day
         self.sleepScore = sleepScore
@@ -36,6 +40,7 @@ public struct ScoreRevisionSnapshot: Codable, Equatable, Sendable {
         self.deepMinutes = deepMinutes
         self.inBedMinutes = inBedMinutes
         self.recordedAt = recordedAt
+        self.build = build
     }
 }
 
@@ -171,6 +176,13 @@ public struct ScoreRevisionLog: Equatable, Sendable {
         guard IsoDay.days(snapshot.day) != nil else { return (nil, false) }
         guard let prior = latest[snapshot.day] else {
             latest[snapshot.day] = snapshot
+            prune(relativeTo: snapshot.day)
+            return (nil, true)
+        }
+        if prior.build != snapshot.build {
+            // Another app build: start again from this snapshot, with no notice.
+            latest[snapshot.day] = snapshot
+            revisions.removeAll { $0.day == snapshot.day }
             prune(relativeTo: snapshot.day)
             return (nil, true)
         }

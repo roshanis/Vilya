@@ -306,7 +306,7 @@ struct TodayView: View {
                     nowMinute: DashboardDates.nowMinute(now),
                     wakeMinute: ring.wakeMinute,
                     batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery,
-                    isCharging: dash.index?.battery.label.lowercased().contains("charging") == true,
+                    isCharging: dash.index?.battery.label.lowercased().contains("charg") == true,
                     hoursLeft: dash.index?.battery.hoursLeft,
                     daysSinceLastSync: daysSinceSync
                 )
@@ -836,7 +836,10 @@ private struct DailyTimelineCard: View {
     let readsTags: Bool
     var onScrub: () -> Void = {}
 
-    @State private var scrubMinute: Int? = nil
+    /// The crosshair's hour (0 to 24), from the chart's own selection, as on the other day charts: a drag
+    /// that starts on the chart still scrolls the page.
+    @State private var scrubHour: Double? = nil
+    private var scrubMinute: Int? { scrubHour.map { Int((max(0.0, min(23.98, $0)) * 60.0).rounded()) } }
     @State private var tagsForDay: [TagKind] = []
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 110
 
@@ -935,25 +938,9 @@ private struct DailyTimelineCard: View {
                     .accessibilityValue(tl.events.isEmpty
                         ? "Readings recorded through the day."
                         : tl.events.map { "\($0.timeLabel) \($0.title)" }.joined(separator: ", "))
-                    .chartOverlay { proxy in
-                        GeometryReader { geo in
-                            Rectangle().fill(.clear).contentShape(Rectangle())
-                                .gesture(
-                                    DragGesture(minimumDistance: 0)
-                                        .onChanged { value in
-                                            onScrub()
-                                            let origin = proxy.plotFrame.map { geo[$0].origin.x } ?? 0
-                                            let x = value.location.x - origin
-                                            if let hour: Double = proxy.value(atX: x) {
-                                                let clamped = max(0.0, min(23.98, hour))
-                                                scrubMinute = Int((clamped * 60.0).rounded())
-                                            }
-                                        }
-                                        .onEnded { _ in
-                                            scrubMinute = nil
-                                        }
-                                )
-                        }
+                    .chartXSelection(value: $scrubHour)
+                    .onChange(of: scrubHour) { _, new in
+                        if new != nil { onScrub() }
                     }
 
                     ChartCaption("Heart rate, hourly steps and stress from midnight to midnight.")
@@ -992,7 +979,10 @@ private struct DailyTimelineCard: View {
                 }
             }
             .onAppear { loadTags() }
-            .onChange(of: page.iso) { _, _ in loadTags() }
+            .onChange(of: page.iso) { _, _ in
+                scrubHour = nil
+                loadTags()
+            }
         }
     }
 

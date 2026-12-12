@@ -129,8 +129,16 @@ final class DashboardModel: ObservableObject {
     var shownPage: DayPage? {
         guard let page, page.iso == selected else { return nil }
         return page
-        // Clean end of DashboardModel
     }
+
+    /// Which install of the app worked a score out: the app binary's date, since every build carries the
+    /// same CFBundleVersion. A revision is only noticed within one install (`ScoreRevisionSnapshot.build`).
+    private static let installedBuild: String? = {
+        guard let url = Bundle.main.executableURL,
+              let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        else { return nil }
+        return String(Int(date.timeIntervalSince1970))
+    }()
 
     private static func revisionFileURL() throws -> URL {
         let fm = FileManager.default
@@ -162,7 +170,8 @@ final class DashboardModel: ObservableObject {
             remMinutes: page.night?.totals["rem"],
             deepMinutes: page.night?.totals["deep"],
             inBedMinutes: page.night.map { Int($0.end.timeIntervalSince($0.start) / 60) },
-            recordedAt: RingWording.hourMinute(Date())
+            recordedAt: RingWording.hourMinute(Date()),
+            build: Self.installedBuild
         )
         let result = log.record(snap)
         guard result.changed else { return }

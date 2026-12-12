@@ -109,3 +109,21 @@ final class ScoreRevisionHistoryTests: XCTestCase {
         XCTAssertTrue(projShort[0].message.contains("5 days"))
     }
 }
+
+final class ScoreRevisionBuildTests: XCTestCase {
+    private func snap(_ sleep: Int, build: String?) -> ScoreRevisionSnapshot {
+        ScoreRevisionSnapshot(day: "2026-12-10", sleepScore: sleep, readinessScore: 80, asleepMinutes: 420,
+                              remMinutes: 90, deepMinutes: 60, inBedMinutes: 480, recordedAt: "08:00", build: build)
+    }
+
+    func testANewBuildScoringTheSameNightDifferentlyIsNoRevision() {
+        var log = ScoreRevisionLog()
+        log.record(snap(80, build: "1"))
+        let after = log.record(snap(84, build: "2"))
+        XCTAssertNil(after.revision)
+        XCTAssertTrue(after.changed)
+        XCTAssertNil(log.revision(for: "2026-12-10"))
+        // Within the new build a change is noticed again.
+        XCTAssertNotNil(log.record(snap(86, build: "2")).revision)
+    }
+}
