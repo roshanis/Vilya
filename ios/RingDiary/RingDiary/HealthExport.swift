@@ -24,11 +24,16 @@ final class HealthExportModel: ObservableObject {
     enum Key {
         static let healthSwitch = "health.switch"
         static let lastReport = "health.last-report"
+        static let exportSleep = "health.export-sleep"
+        static let exportSteps = "health.export-steps"
     }
 
     /// Whether this device has Apple Health. Without it the card shows only that, and nothing runs.
     let available: Bool
     @Published private(set) var healthSwitch: HealthSwitch
+    /// Independent per-kind export switches (both default on when Apple Health is enabled).
+    @Published private(set) var exportSleep: Bool
+    @Published private(set) var exportSteps: Bool
     @Published private(set) var lastRun: HealthLastRun?
     @Published private(set) var sleepShare: HealthShare = .notAsked
     @Published private(set) var stepsShare: HealthShare = .notAsked
@@ -49,6 +54,8 @@ final class HealthExportModel: ObservableObject {
         available = HealthKitWriter.isAvailable
         writer = available ? HealthKitWriter() : nil
         healthSwitch = HealthSwitch.stored(UserDefaults.standard.data(forKey: Key.healthSwitch))
+        exportSleep = (UserDefaults.standard.object(forKey: Key.exportSleep) as? Bool) ?? true
+        exportSteps = (UserDefaults.standard.object(forKey: Key.exportSteps) as? Bool) ?? true
         lastRun = HealthLastRun.stored(UserDefaults.standard.data(forKey: Key.lastReport))
         refreshStatuses()
     }
@@ -75,6 +82,31 @@ final class HealthExportModel: ObservableObject {
     }
 
     // MARK: the switch
+
+    /// Thread-safe read of the per-kind export preference for `ForegroundOnlyWriter`.
+    nonisolated static func isKindEnabled(_ kind: HealthKind) -> Bool {
+        let d = UserDefaults.standard
+        switch kind {
+        case .sleep: return (d.object(forKey: Key.exportSleep) as? Bool) ?? true
+        case .steps: return (d.object(forKey: Key.exportSteps) as? Bool) ?? true
+        }
+    }
+
+    /// Toggles whether Sleep records are included when Apple Health export is on.
+    func setExportSleep(_ on: Bool) {
+        guard on != exportSleep else { return }
+        exportSleep = on
+        defaults.set(on, forKey: Key.exportSleep)
+        if on && healthSwitch.on { trigger(.switchedOn) }
+    }
+
+    /// Toggles whether Step records are included when Apple Health export is on.
+    func setExportSteps(_ on: Bool) {
+        guard on != exportSteps else { return }
+        exportSteps = on
+        defaults.set(on, forKey: Key.exportSteps)
+        if on && healthSwitch.on { trigger(.switchedOn) }
+    }
 
     /// The switch was flipped on the card.
     func setSwitch(_ on: Bool) {
@@ -161,7 +193,8 @@ final class HealthExportModel: ObservableObject {
         return HealthExportPolicy.mayRun(trigger, switchOn: healthSwitch.on, healthAvailable: available,
                                          appActive: app.applicationState == .active,
                                          protectedDataAvailable: app.isProtectedDataAvailable,
-                                         anyTypeAllowed: sleepShare == .allowed || stepsShare == .allowed,
+                                         anyTypeAllowed: (sleepShare == .allowed && exportSleep)
+                                             || (stepsShare == .allowed && exportSteps),
                                          storeBusy: ring.isSyncing || ring.dashboardStore == nil,
                                          lastRunAt: lastRun?.startedAt, lastRunFailed: lastRun?.failed ?? false,
                                          now: Date())
