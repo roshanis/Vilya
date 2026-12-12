@@ -11,7 +11,10 @@ struct BackupSection: View {
     @ObservedObject var backups: PhoneBackupModel
     /// Opens the Ring tab's folder picker for this section.
     @Binding var choosing: Bool
+    /// Opens the Ring tab's file picker to restore from an existing phone backup.
+    @Binding var restoring: Bool
     @State private var explaining = false
+    @State private var confirmingRestore = false
     @State private var confirmingStop = false
     @State private var databaseBytes: Int64 = 0
 
@@ -34,6 +37,8 @@ struct BackupSection: View {
                 }
                 .disabled(busy || !ring.phoneHasData)
                 chooseButton(PhoneBackupWording.chooseAnother, symbol: "folder")
+                restoreButton
+                restoreStatusRows
                 Button {
                     confirmingStop = true
                 } label: {
@@ -49,6 +54,8 @@ struct BackupSection: View {
             } else {
                 chooseButton(PhoneBackupWording.chooseFolder, symbol: "folder.badge.plus")
                     .id("backups")
+                restoreButton
+                restoreStatusRows
                 savingRow
                 problemRow
             }
@@ -107,6 +114,37 @@ struct BackupSection: View {
             HStack(spacing: Space.s) {
                 ProgressView()
                 Text(PhoneBackupWording.saving).foregroundStyle(Ink.secondary)
+            }
+        }
+    }
+
+    private var restoreButton: some View {
+        Button {
+            confirmingRestore = true
+        } label: {
+            Label(PhoneBackupRestoreWording.buttonTitle, systemImage: "arrow.counterclockwise")
+        }
+        .disabled(busy)
+        .alert(PhoneBackupRestoreWording.confirmTitle, isPresented: $confirmingRestore) {
+            Button(PhoneBackupRestoreWording.confirmChoose) { restoring = true }
+            Button(PhoneBackupRestoreWording.confirmCancel, role: .cancel) {}
+        } message: {
+            Text(PhoneBackupRestoreWording.confirmMessage)
+        }
+    }
+
+    @ViewBuilder private var restoreStatusRows: some View {
+        if ring.isImporting {
+            HStack(spacing: Space.s) {
+                ProgressView()
+                Text(PhoneBackupRestoreWording.restoring).foregroundStyle(Ink.secondary)
+            }
+        } else if let summary = ring.restoreSummary {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(summary.title).font(.footnote).foregroundStyle(Ink.secondary)
+                ForEach(summary.lines, id: \.self) { line in
+                    Text(line).font(.footnote).foregroundStyle(Ink.secondary)
+                }
             }
         }
     }
