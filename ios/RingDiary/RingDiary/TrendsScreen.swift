@@ -160,6 +160,148 @@ struct TrendsScreen: View {
                 StepsTrend(days: shown, inProgress: stepsInProgress)
             }
             .id("trends-day")
+            WeekendSleepCard(trends: index.trends)
+            DataCoverageCard(trends: index.trends, throughISO: index.today)
+        }
+    }
+}
+
+// MARK: - Weekend vs weekday sleep
+
+struct WeekendSleepCard: View {
+    let trends: [TrendDay]
+
+    private var summary: WeekendSleepSummary? {
+        let timing: [SleepTimingDay] = trends.compactMap { d in
+            guard let bed = d.bedtimeMinute, let wake = d.wakeMinute, let mins = d.nightMinutes else { return nil }
+            return SleepTimingDay(iso: d.iso, bedtimeMinute: bed, wakeMinute: wake,
+                                  inBedMinutes: mins, asleepMinutes: d.asleepMinutes)
+        }
+        return WeekendSleepComparison.compute(days: timing)
+    }
+
+    var body: some View {
+        if let s = summary {
+            DashCard(title: "Weekdays vs weekends") {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    Text(s.summaryLine)
+                        .font(DashFont.body)
+                        .foregroundStyle(Ink.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Grid(alignment: .leading, horizontalSpacing: Space.m, verticalSpacing: Space.xs) {
+                        GridRow {
+                            Text("")
+                            Text("Weekdays").font(DashFont.caption.weight(.semibold)).foregroundStyle(Ink.secondary)
+                            Text("Weekends").font(DashFont.caption.weight(.semibold)).foregroundStyle(Ink.secondary)
+                        }
+                        GridRow {
+                            Text("Bedtime").font(DashFont.body).foregroundStyle(Ink.secondary)
+                            Text(s.weekdayBedtime).font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.primary)
+                            Text(s.weekendBedtime).font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.primary)
+                        }
+                        GridRow {
+                            Text("Wake time").font(DashFont.body).foregroundStyle(Ink.secondary)
+                            Text(s.weekdayWake).font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.primary)
+                            Text(s.weekendWake).font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.primary)
+                        }
+                        GridRow {
+                            Text(s.usesAsleepMinutes ? "Time asleep" : "Time in bed")
+                                .font(DashFont.body).foregroundStyle(Ink.secondary)
+                            Text(Wording.duration(minutes: s.weekdayDurationMinutes) ?? "")
+                                .font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.primary)
+                            Text(Wording.duration(minutes: s.weekendDurationMinutes) ?? "")
+                                .font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.primary)
+                        }
+                    }
+                    ChartCaption("From \(s.weekdayNights) weekday nights and \(s.weekendNights) weekend nights in the last 30 days.")
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Data coverage calendar
+
+struct DataCoverageCard: View {
+    let trends: [TrendDay]
+    let throughISO: String
+    @State private var selectedCell: CoverageCell? = nil
+
+    private var grid: CoverageGrid {
+        let inputs = trends.map { d in
+            CoverageDayInput(
+                iso: d.iso,
+                sleepMinutes: d.nightMinutes,
+                hasSleepScore: d.sleep != nil,
+                restingHR: d.restingHR,
+                hrv: d.hrv,
+                steps: d.steps,
+                temperature: d.temp
+            )
+        }
+        return DataCoverageCalendar.build(days: inputs, throughISO: throughISO, windowDays: 7)
+    }
+
+    private func dotColor(_ state: CoverageState) -> Color {
+        switch state {
+        case .recorded: return Status.goodInk
+        case .partial: return Status.fairInk
+        case .missing: return Ink.secondary.opacity(0.35)
+        }
+    }
+
+    var body: some View {
+        let g = grid
+        DashCard(title: "Data coverage") {
+            VStack(alignment: .leading, spacing: Space.m) {
+                Text(g.summaryLine)
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Grid(alignment: .center, horizontalSpacing: Space.s, verticalSpacing: Space.xs) {
+                    GridRow {
+                        Text("").gridColumnAlignment(.leading)
+                        ForEach(g.dayHeaders, id: \.iso) { header in
+                            Text(header.weekdayShort)
+                                .font(DashFont.caption)
+                                .foregroundStyle(Ink.secondary)
+                        }
+                    }
+                    ForEach(g.rows) { row in
+                        GridRow {
+                            Text(row.metric.label)
+                                .font(DashFont.caption)
+                                .foregroundStyle(Ink.secondary)
+                                .gridColumnAlignment(.leading)
+                            ForEach(row.cells) { cell in
+                                Button {
+                                    selectedCell = (selectedCell?.id == cell.id) ? nil : cell
+                                } label: {
+                                    Circle()
+                                        .fill(dotColor(cell.state))
+                                        .frame(width: 14, height: 14)
+                                        .overlay {
+                                            if selectedCell?.id == cell.id {
+                                                Circle().stroke(Ink.primary, lineWidth: 1.5)
+                                            }
+                                        }
+                                        .padding(4)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(cell.metric.fullLabel), \(cell.weekdayShort), \(cell.state.label)")
+                            }
+                        }
+                    }
+                }
+                if let cell = selectedCell {
+                    Text(cell.explanation)
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ChartCaption("Tap any dot to see what was recorded on that day.")
+                }
+            }
         }
     }
 }

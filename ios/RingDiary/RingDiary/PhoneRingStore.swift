@@ -433,6 +433,21 @@ actor PhoneRingStore {
         let entry = try cachedEntry ?? store.dashboardDay(for: day)
         var page = DayPage(entry, intraday: try store.intraday(for: day))
         page.balance = try? store.sleepBalance(for: day)
+        let nowMinute = PhoneRingStore.wallNow().minute
+        if day == nowMinute.ringDay, let todayHourly = page.hourly {
+            var history: [HourlyStepDay] = []
+            for back in 1...14 {
+                guard let prior = day.adding(days: -back),
+                      let priorHourly = try? store.intraday(for: prior).stepsHourly else { continue }
+                history.append(HourlyStepDay(iso: prior.iso, hourly: priorHourly))
+            }
+            page.stepPace = StepPaceComparison.compute(
+                todayISO: day.iso,
+                todayHourly: todayHourly,
+                throughHour: nowMinute.hour,
+                history: history
+            )
+        }
         if !syncing { pageCache[iso] = page }
         return page
     }

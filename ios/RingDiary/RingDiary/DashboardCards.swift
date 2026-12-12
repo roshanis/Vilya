@@ -1122,6 +1122,11 @@ struct ActivityCard: View {
                                                           activeHours: page.activeHours))
                         .font(.footnote).foregroundStyle(Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if isToday, let pace = page.stepPace {
+                        Text(pace.summaryLine)
+                            .font(.footnote).foregroundStyle(Ink.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let strainLine = cardioStrainLine {
                         Text(strainLine)
                             .font(.footnote).foregroundStyle(Ink.secondary)
