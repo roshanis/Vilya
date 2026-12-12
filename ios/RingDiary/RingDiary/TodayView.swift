@@ -55,20 +55,22 @@ struct MainTabs: View {
         .onOpenURL { url in
             guard WidgetShare.opensToday(url) else { return }
             tab = .today
+            if ring.phoneHasData { ring.preferredSource = .ring }
             dash.open(day: WidgetShare.requestedDay(url), store: ring.dashboardStore)
         }
     }
 }
 
 /// Pull down to sync, the same on Today, Trends and the Ring tab: the Mac's summary and this phone's days
-/// are read again (also the retry after a failed read), and with a ring chosen "Sync now" starts, the
-/// one the Ring tab's button starts (`RingSyncModel.syncNow`). It asks the ring nothing else.
+/// are read again (also the retry after a failed read), and with a ring chosen "Sync now" starts and is
+/// awaited until finished, the one the Ring tab's button starts (`RingSyncModel.syncNowAndWait`). It asks
+/// the ring nothing else.
 @MainActor
 enum PullToSync {
-    static func run(summary: SummaryModel, dash: DashboardModel, ring: RingSyncModel) {
+    static func run(summary: SummaryModel, dash: DashboardModel, ring: RingSyncModel) async {
         summary.reload()
         dash.reload(store: ring.dashboardStore)
-        if ring.hasRing { ring.syncNow() }
+        if ring.hasRing { await ring.syncNowAndWait() }
     }
 }
 
@@ -91,11 +93,18 @@ struct TodayView: View {
 
     var source: TodaySource { ring.source(macSummary: model.summary) }
 
-    /// The day the cards show: "Today", "Yesterday" or "Sat 14 Nov". The Mac's summary is always
-    /// "Today". It is the large header at the top, and the bar's title once that has scrolled away.
+    /// The day the cards show: "Today", "Yesterday" or "Sat 14 Nov". For the Mac's summary, uses the
+    /// same `macTitle` calculation as the page header so scrolling never relabels "Yesterday" as "Today".
     var screenTitle: String {
-        guard source == .ring, let day = dash.selected, let today = dash.today else { return "Today" }
-        return DashboardWording.dayTitle(day, today: today)
+        switch source {
+        case .ring:
+            guard let day = dash.selected, let today = dash.today else { return "Today" }
+            return DashboardWording.dayTitle(day, today: today)
+        case .mac:
+            return model.summary.map(macTitle) ?? "Today"
+        case .none:
+            return "Today"
+        }
     }
 
     var body: some View {
@@ -122,7 +131,7 @@ struct TodayView: View {
                     scrolled = isScrolled
                 }
                 .refreshable {
-                    PullToSync.run(summary: model, dash: dash, ring: ring)
+                    await PullToSync.run(summary: model, dash: dash, ring: ring)
                 }
                 .task { await demoScroll(proxy) }
             }

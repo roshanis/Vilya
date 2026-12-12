@@ -165,10 +165,8 @@ async def sync(db, started: datetime) -> dict:
     tap = Tap(client)
     async with client:
         print(f"[{ts()}] connected to {dev.name}")
-        # Local wall clock, written as if UTC so the library doesn't convert it.
-        await client.set_time(datetime.now().replace(tzinfo=timezone.utc))
         bat = await _battery(client, db, "sync-start")
-        print(f"[{ts()}] clock set to local time; battery {bat.battery_level}%"
+        print(f"[{ts()}] battery {bat.battery_level}%"
               + (" (charging)" if bat.charging else ""))
         if bat.battery_level < LOW_BATTERY and not bat.charging:
             print(f"\n  BATTERY LOW ({bat.battery_level}%): put the ring on its charger now.\n")
@@ -217,6 +215,11 @@ async def sync(db, started: datetime) -> dict:
                         await asyncio.sleep(0.5)
                         break
             _keep(db, counts, errors, f"big:{name}", P.reassemble_bigdata(chunks) or list(chunks))
+        # Set the ring's clock ONLY after pulling history so stepping the clock backward
+        # (traveling west or DST fall-back) never discards today's unsynced activity data.
+        # Local wall clock, written as if UTC so the library doesn't convert it.
+        await client.set_time(datetime.now().replace(tzinfo=timezone.utc))
+        print(f"[{ts()}] clock set to local time")
         bat_end = await _battery(client, db, "sync-end")
     store.record_run(db, started, "ok", bat_end.battery_level, {**counts, "errors": errors})
     if errors:

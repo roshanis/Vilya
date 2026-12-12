@@ -189,6 +189,15 @@ public struct RingPin: Hashable, Sendable, Codable {
         return peripheralID == id
     }
 
+    /// Whether `other` can be shown to be the same physical ring as `self`: matching address when both
+    /// pins carry one, otherwise matching `peripheralID`. Used to decide whether choosing a ring switches
+    /// to a different physical device (resetting device-specific sync state) or re-selects the same one.
+    public func isSameRing(as other: RingPin) -> Bool {
+        if let a = address, let b = other.address { return a == b }
+        if let a = peripheralID, let b = other.peripheralID { return a == b }
+        return false
+    }
+
     /// What picking `candidate` from the list does, given the pin kept now.
     ///
     /// - Choosing the ring that is already pinned, now paired to this phone (no address seen), keeps the
