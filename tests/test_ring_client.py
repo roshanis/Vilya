@@ -133,3 +133,17 @@ def test_no_python_file_imports_colmi_r02_client():
             elif isinstance(node, ast.ImportFrom):
                 assert not (node.module or "").startswith("colmi_r02_client"), path
     assert "colmi_r02_client" not in (REPO / "requirements.txt").read_text(encoding="utf-8")
+
+
+def test_set_time_does_not_wait_for_a_reply():
+    """As colmi_r02_client did: a ring that does not answer set-time must not fail the sync."""
+    fake = _FakeBleak({})          # answers nothing
+    client = C.Client(SimpleNamespace(address="00:00:00:00:00:00"))
+    client.bleak_client = fake
+
+    async def run():
+        async with client:
+            await asyncio.wait_for(client.set_time(datetime(2026, 11, 18, 7, 30, 45)), 0.5)
+
+    asyncio.run(run())
+    assert fake.written == [(C.UART_RX_UUID, bytes(C.set_time_packet(datetime(2026, 11, 18, 7, 30, 45))))]

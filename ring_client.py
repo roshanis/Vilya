@@ -147,8 +147,10 @@ class Client:
         reply = await self._request_one(0x03, BATTERY_PACKET, timeout=timeout)
         return BatteryInfo(battery_level=int(reply[1]), charging=bool(reply[2]))
 
-    async def set_time(self, target: datetime, timeout: float = 5.0) -> None:
-        await self._request_one(0x01, set_time_packet(target), timeout=timeout)
+    async def set_time(self, target: datetime) -> None:
+        """Sends the set-time packet without waiting for a reply, as colmi_r02_client did: a ring
+        that does not answer it must not fail a sync whose history is already stored."""
+        await self.send_packet(set_time_packet(target))
 
     async def get_device_info(self) -> dict[str, str]:
         info: dict[str, str] = {}

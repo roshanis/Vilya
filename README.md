@@ -26,7 +26,7 @@ python build_dashboard.py --demo
 open demo-dashboard.html
 ```
 
-The `colmi_r02_client` dependency does not install on Python 3.13. With Python 3.11, write `python3.11` instead of `python3.12`. Name the virtual environment `.venv` as above: the sync scripts call `.venv/bin/python` directly. To run the tests: `pip install -r requirements-dev.txt`, then `python -m pytest`. The tests that run the dashboard page's own script need `node` on the PATH and are skipped without it.
+Python 3.11, 3.12 and 3.13 work (with 3.11, write `python3.11` instead of `python3.12`). Name the virtual environment `.venv` as above: the sync scripts call `.venv/bin/python` directly. To run the tests: `pip install -r requirements-dev.txt`, then `python -m pytest`. The tests that run the dashboard page's own script need `node` on the PATH and are skipped without it.
 
 ## What it does today
 
@@ -127,14 +127,13 @@ Shipped on `main`:
 Planned / in progress:
 - Encrypted phone backups sealed with an iCloud Keychain key.
 - In-app restore screen for phone backups (`RingHistory.importPhoneBackup` is already built and tested in `RingKit`).
-- Python 3.13+ support (removing the `colmi_r02_client` dependency ceiling).
 - One unified CLI command instead of separate scripts, plus a Mac importer for phone backups.
 - On the Mac dashboard: sleep debt and regularity and daily tags (the iPhone app has them), plus monthly reports.
 - The ring's logging settings written from the phone without a sync (the phone already sets the clock), and simple motion gestures.
 
 ## Credits
 
-- [colmi_r02_client](https://github.com/tahnok/colmi_r02_client) by Wesley Ellis (MIT), used as a dependency for the connection layer.
+- [colmi_r02_client](https://github.com/tahnok/colmi_r02_client) by Wesley Ellis (MIT): the connection layer until 2026-12; `ring_client.py` now sends the same packets itself.
 - The [Gadgetbridge](https://gadgetbridge.org/) project (AGPL-3.0-or-later): its support code for Colmi and Yawell rings was read to learn the protocol, see [docs/PROVENANCE.md](docs/PROVENANCE.md).
 
 The code and documents were written with AI coding agents and tested with one ring. See [docs/PROVENANCE.md](docs/PROVENANCE.md).
