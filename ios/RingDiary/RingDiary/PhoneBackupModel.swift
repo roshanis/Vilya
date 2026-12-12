@@ -247,7 +247,10 @@ final class PhoneBackupModel: ObservableObject {
             case .success(let s):
                 let entry = PhoneBackupState.Copy(folder: s.written.folder, day: s.written.day,
                                                   bytes: s.written.bytes, contentSHA256: s.written.contentSHA256)
-                keep(state.recordingSuccess(at: Date(), day: s.written.day, copy: entry))
+                let prunedDays = Set(s.pruned.compactMap { PhoneBackupName($0)?.day.iso })
+                    .subtracting([s.written.day])
+                keep(state.recordingSuccess(at: Date(), day: s.written.day, copy: entry)
+                    .removingPruned(folder: s.written.folder, days: prunedDays))
                 isSaving = false
             case .failure(let p):
                 finish(failed: p)

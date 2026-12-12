@@ -1361,26 +1361,35 @@ def test_backup_code_never_talks_to_the_ring():
 def test_backup_code_changes_files_only_through_its_rules():
     # In the app, each file change has one place: the marker and the copy are created only under a new
     # name, a rename never goes over an existing name, the swap is only `replace` (which RingStore calls
-    # for this install's own copy only), and the only removal is the snapshot's own temporary folder.
+    # for this install's own copy only), and removals exist only for the snapshot's temporary folder and
+    # guarded GFS pruning (`removeOwnBackup`, which validates `PhoneBackupName` and uses `.forDeleting`).
     code = _code(APP / "PhoneBackupFiles.swift")
     for call, owner in (("contents.write(", "create"), ("copyItem(", "copy"), ("moveItem(", "rename"),
-                        ("replaceItemAt(", "replace"), ("removeItem(", "removeSnapshot")):
+                        ("replaceItemAt(", "replace")):
         assert len(re.findall(r"(?<!\w)" + re.escape(call), code)) == 1, call
         assert re.search(r"(?<!\w)" + re.escape(call), _function(code, owner)), (call, owner)
+    assert len(re.findall(r"(?<!\w)removeItem\(", code)) == 2
+    assert "removeItem(" in _function(code, "removeSnapshot")
+    remove_own = _function(code, "removeOwnBackup")
+    assert "removeItem(" in remove_own
+    assert ".forDeleting" in remove_own
+    assert "PhoneBackupName(name)" in remove_own
     assert ".withoutOverwriting" in _function(code, "create")
-    assert ".forDeleting" not in code
     assert "removeItem(" not in _code(APP / "PhoneBackupModel.swift")
     assert "removeItem(" not in _code(APP / "BackupSection.swift")
-    # RingStore's folder access has no call that removes a file, and the save never writes the real name
-    # directly: it copies to the temporary name and renames, or swaps only after `isOwnCopy`.
+    # RingStore's folder access exposes only `removeOwnBackup` for removal, invoked solely from `prune`
+    # after `PhoneBackupRetention.pruneCandidates` (which checks `isOwnCopy` and GFS retention).
     save = _code(RINGSTORE / "PhoneBackupSave.swift")
     protocol = save[save.index("public protocol PhoneBackupFolderAccess"):save.index("public enum PhoneBackupProblem")]
-    assert not re.search(r"(?i)func (remove|delete)", protocol)
+    assert re.findall(r"(?i)func\s+\w*(?:remove|delete)\w*\s*\(", protocol) == ["func removeOwnBackup("]
     body = _function(save, "save")
     assert "access.copy(localFile: copy.path, to: temp)" in body
     assert "access.rename(temp, to: plan.name.fileName)" in body
     assert "access.replace(plan.name.fileName, with: temp)" in body
     assert "isOwnCopy" in _function(save, "plan")
+    prune_body = _function(save, "prune")
+    assert "PhoneBackupRetention.pruneCandidates(" in prune_body
+    assert "access.removeOwnBackup(" in prune_body
 
 
 def test_backup_is_never_a_plain_file_copy():

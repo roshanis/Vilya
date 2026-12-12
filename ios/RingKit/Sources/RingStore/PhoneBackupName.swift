@@ -167,4 +167,42 @@ public enum PhoneBackupRetention {
         return isOwnCopy(name: PhoneBackupName(day: day, compressed: false), listing: listing, written: written,
                          folder: folder)
     }
+
+    /// Own downloaded backup file names in `listing` that may safely be pruned under guarded GFS
+    /// retention (oldest first). Never selects:
+    /// - any file that does not pass `isOwnCopy` (other installs, wrong size, placeholders, non-backups);
+    /// - `protectedDay` (the newly verified backup) or the newest own backup day;
+    /// - any day kept by `GFSRetention.keepDays` (always keeping at least `minKeep` = 7 distinct days).
+    public static func pruneCandidates(listing: [ListedBackup], written: [WrittenCopy], folder: String,
+                                       protectedDay: RingDay,
+                                       daily: Int = GFSRetention.defaultDaily,
+                                       weekly: Int = GFSRetention.defaultWeekly,
+                                       monthly: Int = GFSRetention.defaultMonthly,
+                                       minKeep: Int = GFSRetention.defaultMinKeep) -> [String] {
+        guard !folder.isEmpty else { return [] }
+        let ownCopies = listing.compactMap { item -> PhoneBackupName? in
+            guard let parsed = PhoneBackupName(item.name), !parsed.isCloudPlaceholder else { return nil }
+            guard isOwnCopy(name: parsed, listing: listing, written: written, folder: folder) else { return nil }
+            return parsed
+        }
+        let ownDays = Array(Set(ownCopies.map(\.day)))
+        guard let newestOwnDay = ownDays.max() else { return [] }
+        var kept = GFSRetention.keepDays(ownDays, daily: daily, weekly: weekly, monthly: monthly, minKeep: minKeep)
+        kept.insert(protectedDay)
+        kept.insert(newestOwnDay)
+
+        let daysWithCompressed = Set(ownCopies.filter(\.isCompressed).map(\.day))
+        var candidates: [PhoneBackupName] = []
+        for copy in ownCopies.sorted() {
+            if kept.contains(copy.day) {
+                // On a kept day, if both an own compressed .db.gz and an own legacy .db exist, prune the legacy .db.
+                if !copy.isCompressed && daysWithCompressed.contains(copy.day) {
+                    candidates.append(copy)
+                }
+                continue
+            }
+            candidates.append(copy)
+        }
+        return candidates.map(\.fileName)
+    }
 }
