@@ -334,6 +334,18 @@ struct ScoreDetailCard: View {
         let parts = split
         VStack(alignment: .leading, spacing: Space.l) {
             ScoreHeader(title: title, score: block.score, ink: ink, label: label)
+            if let confidence = block.breakdown?.confidence, confidence.level != .high, !inProgress {
+                Label {
+                    Text(confidence.summaryLine)
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "info.circle")
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.secondary)
+                }
+            }
             Text(block.insight)
                 .font(DashFont.body)
                 .foregroundStyle(Ink.primary)
@@ -341,8 +353,10 @@ struct ScoreDetailCard: View {
             if !parts.weakest.isEmpty {
                 VStack(alignment: .leading, spacing: Space.m) {
                     ForEach(parts.weakest) { part in
+                        let contrib = inProgress ? nil : block.breakdown?.contributor(named: part.name)
                         ContributorRow(name: DashboardWording.partLabel(part.name), value: part.value, color: color,
-                                       inProgress: inProgress, note: block.notes[part.name])
+                                       inProgress: inProgress, note: block.notes[part.name],
+                                       delta: contrib?.delta)
                     }
                 }
             }
@@ -350,8 +364,15 @@ struct ScoreDetailCard: View {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: Space.m) {
                         ForEach(parts.rest) { part in
+                            let contrib = inProgress ? nil : block.breakdown?.contributor(named: part.name)
                             ContributorRow(name: DashboardWording.partLabel(part.name), value: part.value,
-                                           color: color, inProgress: inProgress, note: block.notes[part.name])
+                                           color: color, inProgress: inProgress, note: block.notes[part.name],
+                                           delta: contrib?.delta)
+                        }
+                        if let breakdown = block.breakdown, !inProgress {
+                            Text("Baseline \(breakdown.baseline) + contributors = \(breakdown.score)")
+                                .font(DashFont.caption)
+                                .foregroundStyle(Ink.secondary)
                         }
                     }
                     .padding(.top, Space.m)
@@ -438,6 +459,8 @@ struct ContributorRow: View {
     let color: Color
     var inProgress = false
     var note: String?
+    /// Exact signed delta relative to the neutral baseline (85), shown when available.
+    var delta: Int? = nil
     @Environment(\.colorScheme) var colorScheme
 
     private var barColor: Color {
@@ -449,11 +472,35 @@ struct ContributorRow: View {
         }
     }
 
+    private var deltaText: String? {
+        guard let delta else { return nil }
+        if delta > 0 { return "+\(delta)" }
+        if delta < 0 { return "\u{2212}\(-delta)" }
+        return "0"
+    }
+
+    private var spokenValue: String {
+        let base = "\(value) out of 100"
+        let withDelta: String
+        if let delta {
+            let word = delta > 0 ? "plus \(delta)" : (delta < 0 ? "minus \(-delta)" : "0")
+            withDelta = "\(base), \(word) points"
+        } else {
+            withDelta = base
+        }
+        return note.map { "\(withDelta). \($0)" } ?? withDelta
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Text(name).font(DashFont.body).foregroundStyle(Ink.primary)
                 Spacer(minLength: Space.s)
+                if let deltaText {
+                    Text(deltaText)
+                        .font(DashFont.caption.monospacedDigit())
+                        .foregroundStyle(Ink.secondary)
+                }
                 Text("\(value)").font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.secondary)
             }
             PercentBar(value: value, color: barColor)
@@ -466,7 +513,7 @@ struct ContributorRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue(note.map { "\(value) out of 100. \($0)" } ?? "\(value) out of 100")
+        .accessibilityValue(spokenValue)
     }
 }
 

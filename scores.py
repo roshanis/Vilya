@@ -358,3 +358,144 @@ def insights(day: dict, body_signals: bool = False) -> dict:
         left = max(0, 10000 - steps)
         out["activity"] = f"{steps:,} steps" + (f", {left:,} to go for 10,000." if left else ", goal reached.")
     return out
+
+
+# ---------------------------------------------------------------- exact numerical breakdown & data confidence
+# Canonical contributor weights (single source of truth matching sleep_score, readiness_score, activity_score).
+SCORE_WEIGHTS: dict[str, list[tuple[str, int]]] = {
+    "sleep": [("total", 35), ("efficiency", 15), ("deep", 15), ("rem", 15), ("restfulness", 10), ("timing", 10)],
+    "readiness": [("resting_hr", 25), ("hrv", 25), ("temperature", 15), ("sleep", 25), ("activity_balance", 10)],
+    "activity": [("steps", 60), ("movement", 40)],
+}
+NEUTRAL_BASELINE = 85
+
+_PART_PLAIN_NAMES: dict[str, str] = {
+    "total": "sleep duration",
+    "efficiency": "sleep efficiency",
+    "deep": "deep sleep",
+    "rem": "REM sleep",
+    "restfulness": "restfulness",
+    "timing": "sleep timing",
+    "resting_hr": "resting heart rate",
+    "hrv": "HRV balance",
+    "temperature": "body temperature",
+    "sleep": "previous night's sleep",
+    "activity_balance": "activity balance",
+    "steps": "steps",
+    "movement": "active hours",
+}
+
+
+def _apportion(exact: list[float], target_sum: int) -> list[int]:
+    """Deterministic largest-remainder (Hamilton) integer rounding whose sum equals `target_sum`."""
+    if not exact:
+        return []
+    floors = [math.floor(x) for x in exact]
+    remainder = target_sum - sum(floors)
+    if remainder == 0:
+        return floors
+    fracs = [(exact[i] - floors[i], -i, i) for i in range(len(exact))]
+    if remainder > 0:
+        fracs.sort(reverse=True)
+        for k in range(remainder):
+            floors[fracs[k % len(fracs)][2]] += 1
+    else:
+        fracs.sort()
+        for k in range(-remainder):
+            floors[fracs[k % len(fracs)][2]] -= 1
+    return floors
+
+
+def _join_names(names: list[str]) -> str:
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]}"
+    return ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def score_breakdown(kind: str, result: dict) -> dict | None:
+    """Exact numerical contributor breakdown and data-confidence indicator for one score dict.
+
+    Returns None when the score has no value or no available contributors.
+    Guarantees:
+      - sum(c["max_points"]) == 100
+      - sum(c["points"]) == result["score"]
+      - NEUTRAL_BASELINE + sum(c["delta"]) == result["score"]
+    """
+    if kind not in SCORE_WEIGHTS:
+        raise ValueError(f"unknown score kind: {kind!r}")
+    score = result.get("score")
+    parts = result.get("parts") or {}
+    if score is None or not parts:
+        return None
+
+    weights = SCORE_WEIGHTS[kind]
+    total_possible = sum(w for _, w in weights)
+    avail = [(name, int(parts[name]), w) for name, w in weights if name in parts]
+    if not avail:
+        return None
+    missing = [name for name, _ in weights if name not in parts]
+    tw = sum(w for _, _, w in avail)
+    coverage_pct = round(tw / total_possible * 100)
+
+    exact_max = [w / tw * 100.0 for _, _, w in avail]
+    exact_pts = [(w / tw) * v for _, v, w in avail]
+    exact_delta = [(w / tw) * (v - NEUTRAL_BASELINE) for _, v, w in avail]
+
+    max_pts = _apportion(exact_max, 100)
+    pts = _apportion(exact_pts, int(score))
+    deltas = _apportion(exact_delta, int(score) - NEUTRAL_BASELINE)
+
+    contributors = [
+        {
+            "name": name,
+            "value": val,
+            "weight": w,
+            "max_points": mp,
+            "points": p,
+            "delta": d,
+        }
+        for (name, val, w), mp, p, d in zip(avail, max_pts, pts, deltas)
+    ]
+
+    calibrating = bool(result.get("calibrating", False)) if kind == "readiness" else False
+    nights = int(result.get("nights", 0)) if kind == "readiness" else 0
+    missing_words = _join_names([_PART_PLAIN_NAMES.get(m, m) for m in missing])
+
+    if calibrating:
+        level = "learning"
+        label = "Learning"
+        detail = f"Calibrating your baseline ({min(nights, MIN_BASELINE_NIGHTS)} of {MIN_BASELINE_NIGHTS} nights so far)."
+    elif coverage_pct >= 85:
+        level = "high"
+        label = "High confidence"
+        detail = None
+    elif coverage_pct >= 50:
+        level = "moderate"
+        label = "Moderate confidence"
+        detail = f"Missing {missing_words}." if missing_words else "Some readings were missing."
+    else:
+        level = "low"
+        label = "Limited data"
+        detail = (
+            f"Only part of the data was recorded (missing {missing_words})."
+            if missing_words
+            else "Only part of the data was recorded."
+        )
+
+    return {
+        "kind": kind,
+        "score": int(score),
+        "baseline": NEUTRAL_BASELINE,
+        "coverage_pct": coverage_pct,
+        "missing": missing,
+        "contributors": contributors,
+        "confidence": {
+            "level": level,
+            "label": label,
+            "detail": detail,
+        },
+    }
