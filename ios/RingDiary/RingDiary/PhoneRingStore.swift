@@ -163,12 +163,20 @@ actor PhoneRingStore {
     /// with `settingsWrites: false`.
     static let buildMode: GuardMode = .owner
 
-    /// What overnight logging asks the ring for: heart rate every 30 minutes, SpO2, stress, HRV and
-    /// temperature on. The same as the Mac's profile (read_connected.py PREFS, HR_INTERVAL_MIN = 30).
-    static let loggingProfile: SettingsProfile = try! SettingsProfile([
-        .heartRate(enabled: true, intervalMinutes: 30), .spo2(enabled: true), .stress(enabled: true),
-        .hrv(enabled: true), .temperature(enabled: true),
-    ])
+    /// What overnight logging asks the ring for by default: heart rate every 30 minutes, SpO2, stress,
+    /// HRV and temperature on. The same as the Mac's profile (read_connected.py PREFS, HR_INTERVAL_MIN = 30).
+    static let loggingProfile: SettingsProfile = loggingProfile(for: .standard)
+
+    /// Builds a PacketGuard-validated `SettingsProfile` from the user's Ring tab sensor preferences.
+    static func loggingProfile(for prefs: RingLoggingPreferences) -> SettingsProfile {
+        try! SettingsProfile([
+            .heartRate(enabled: true, intervalMinutes: prefs.hrIntervalMinutes),
+            .spo2(enabled: prefs.spo2Enabled),
+            .stress(enabled: prefs.stressEnabled),
+            .hrv(enabled: true),
+            .temperature(enabled: true),
+        ])
+    }
 
     /// UserDefaults key of the owner's marker. Missing means the build mode. The effective mode is
     /// min(build mode, marker), so a marker can only lower what this build may send.

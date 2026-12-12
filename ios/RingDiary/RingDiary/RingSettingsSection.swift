@@ -10,6 +10,7 @@ import SwiftUI
 struct RingSettingsSection: View {
     @EnvironmentObject var ring: RingSyncModel
     @State var showDetails = false
+    @State var showLoggingPrefs = false
     @State var confirmLogging = false
 
     var body: some View {
@@ -111,17 +112,58 @@ struct RingSettingsSection: View {
                     Button {
                         confirmLogging = true
                     } label: {
-                        Label("Turn on overnight logging", systemImage: "waveform.path.ecg")
+                        Label(ring.loggingPrefs == .standard ? "Turn on overnight logging" : "Apply logging settings to ring",
+                              systemImage: "waveform.path.ecg")
                     }
                     .disabled(ring.isFinding || ring.isSyncing)
-                    .confirmationDialog("Turn on overnight logging?", isPresented: $confirmLogging,
+                    .confirmationDialog("Update ring logging settings?", isPresented: $confirmLogging,
                                         titleVisibility: .visible) {
-                        Button("Turn on") { ring.turnOnLogging() }
+                        Button("Apply") { ring.turnOnLogging() }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("Your ring will record heart rate every 30 minutes, plus SpO2, stress, HRV and temperature, so last night shows up in the morning. Roshi Ring also does this at the next sync on its own. It uses some more battery.")
+                        Text(ring.loggingPrefs.confirmationMessage)
                     }
                 }
+                DisclosureGroup("Sensor logging settings", isExpanded: $showLoggingPrefs) {
+                    Picker("Heart rate interval", selection: Binding(
+                        get: { ring.loggingPrefs.hrIntervalMinutes },
+                        set: { minutes in
+                            var next = ring.loggingPrefs
+                            next.hrIntervalMinutes = minutes
+                            ring.setLoggingPreferences(next)
+                        }
+                    )) {
+                        ForEach(RingLoggingPreferences.hrIntervalChoices, id: \.self) { minutes in
+                            Text(RingLoggingPreferences.intervalShortLabel(minutes)).tag(minutes)
+                        }
+                    }
+                    .tint(Ink.secondary)
+                    Text(RingLoggingPreferences.intervalDescription(ring.loggingPrefs.hrIntervalMinutes))
+                        .font(.footnote)
+                        .foregroundStyle(Ink.secondary)
+                    Toggle("Blood oxygen (SpO2)", isOn: Binding(
+                        get: { ring.loggingPrefs.spo2Enabled },
+                        set: { on in
+                            var next = ring.loggingPrefs
+                            next.spo2Enabled = on
+                            ring.setLoggingPreferences(next)
+                        }
+                    ))
+                    .tint(Status.good)
+                    Toggle("Daytime stress", isOn: Binding(
+                        get: { ring.loggingPrefs.stressEnabled },
+                        set: { on in
+                            var next = ring.loggingPrefs
+                            next.stressEnabled = on
+                            ring.setLoggingPreferences(next)
+                        }
+                    ))
+                    .tint(Status.good)
+                    Text("HRV and skin temperature stay on for overnight Readiness. Changes are written to the ring and verified by read-back when you tap Apply or at the next full sync.")
+                        .font(.footnote)
+                        .foregroundStyle(Ink.secondary)
+                }
+                .tint(Ink.secondary)
             }
             DisclosureGroup("Last sync details", isExpanded: $showDetails) {
                 ValueRow("Readings received", value: ring.lastSync.flatMap { Wording.steps($0.rows) } ?? "–")

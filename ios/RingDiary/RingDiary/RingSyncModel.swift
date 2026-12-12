@@ -139,6 +139,8 @@ final class RingSyncModel: ObservableObject {
     /// and whether they match "Turn on overnight logging". Nil before a sync has read them.
     @Published private(set) var loggingSummary: String?
     @Published private(set) var loggingIsOn: Bool?
+    /// User-configurable sensor logging profile (defaults to 30-min HR + SpO2 + stress + HRV + temperature).
+    @Published private(set) var loggingPrefs: RingLoggingPreferences
 
     /// Sample mode for Simulator screenshots (RING_DIARY_DEMO_FILE): made-up values, no Bluetooth.
     private(set) var isDemo = false
@@ -190,6 +192,7 @@ final class RingSyncModel: ObservableObject {
         static let startedWithRing = "ringsync.started-with-ring"
         static let loggingSummary = "ringsync.logging-summary"
         static let loggingIsOn = "ringsync.logging-is-on"
+        static let loggingPrefs = "ringsync.logging-prefs"
         /// The last week end ("2026-11-15") whose summary was ready, and the last one the card showed.
         static let weekSettled = "ringsync.week-settled"
         static let weekSeen = "ringsync.week-seen"
@@ -218,6 +221,12 @@ final class RingSyncModel: ObservableObject {
         startedWithRing = defaults.bool(forKey: Key.startedWithRing)
         loggingSummary = defaults.string(forKey: Key.loggingSummary)
         loggingIsOn = defaults.object(forKey: Key.loggingIsOn) as? Bool
+        if let data = defaults.data(forKey: Key.loggingPrefs),
+           let saved = try? JSONDecoder().decode(RingLoggingPreferences.self, from: data) {
+            loggingPrefs = saved
+        } else {
+            loggingPrefs = .standard
+        }
         // The properties below have starting values, so they are set once everything else is.
         lastSync = defaults.data(forKey: Key.lastSync).flatMap { try? JSONDecoder().decode(LastSync.self, from: $0) }
         stepsReadAt = loaded.stepsReadAt
@@ -521,10 +530,25 @@ final class RingSyncModel: ObservableObject {
         await task.value
     }
 
-    /// "Turn on overnight logging" (Ring tab): one sync that also writes the ring's logging settings where
-    /// they differ from `PhoneRingStore.loggingProfile` (heart rate every 30 minutes; SpO2, stress, HRV and
-    /// temperature on) and reads each one back, and says how it went. Whole syncs do the same on their own
-    /// while logging isn't confirmed on (`runSync`); the button is for trying again at once.
+    /// The SettingsProfile matching the user's current Ring tab logging preferences.
+    var desiredLoggingProfile: SettingsProfile {
+        PhoneRingStore.loggingProfile(for: loggingPrefs)
+    }
+
+    /// Saves updated sensor logging preferences (HR interval, SpO2, stress) and marks the ring as needing
+    /// confirmation on the next sync or when the user taps "Apply settings to ring".
+    func setLoggingPreferences(_ next: RingLoggingPreferences) {
+        guard next != loggingPrefs else { return }
+        loggingPrefs = next
+        if let data = try? JSONEncoder().encode(next) {
+            defaults.set(data, forKey: Key.loggingPrefs)
+        }
+        loggingIsOn = false
+        defaults.set(false, forKey: Key.loggingIsOn)
+    }
+
+    /// "Turn on overnight logging" / "Apply settings to ring" (Ring tab): one sync that writes the ring's
+    /// logging settings where they differ from `desiredLoggingProfile` and reads each one back.
     func turnOnLogging() {
         guard !isDemo else { return }
         start()
@@ -532,7 +556,7 @@ final class RingSyncModel: ObservableObject {
             message = "Close Ring nearby first, then try again."
             return
         }
-        if !runSync(userActive: true, profile: PhoneRingStore.loggingProfile) {
+        if !runSync(userActive: true, profile: desiredLoggingProfile) {
             message = message ?? "Roshi Ring couldn't start. Wait for the sync to finish, then try again."
         }
     }
@@ -611,7 +635,7 @@ final class RingSyncModel: ObservableObject {
         // and again once a read finds them changed. The engine reads the settings first and writes only the
         // ones that differ, then reads each back (`SyncEngine.applyProfile`). Steps-only syncs never write.
         let writeProfile: SettingsProfile? = stepsOnly ? nil
-            : (profile ?? (loggingIsOn == true ? nil : PhoneRingStore.loggingProfile))
+            : (profile ?? (loggingIsOn == true ? nil : desiredLoggingProfile))
         syncFraction = 0
         syncProblem = nil
         message = nil
@@ -727,7 +751,7 @@ final class RingSyncModel: ObservableObject {
         syncProblem = problem
         // The logging settings the ring reported (after any writes the sync made).
         if !result.settings.isEmpty {
-            let isOn = PhoneRingStore.loggingProfile.unconfirmed(by: result.settings).isEmpty
+            let isOn = desiredLoggingProfile.unconfirmed(by: result.settings).isEmpty
             loggingSummary = Self.loggingWords(result.settings)
             loggingIsOn = isOn
             defaults.set(loggingSummary, forKey: Key.loggingSummary)
@@ -737,7 +761,7 @@ final class RingSyncModel: ObservableObject {
             if result.settings.isEmpty {
                 message = "Roshi Ring couldn't read the ring's settings. Keep the ring close to the phone and try again."
             } else if loggingIsOn == true {
-                message = "Overnight logging is on: heart rate every 30 minutes, plus SpO2, stress, HRV and temperature. Tonight's readings will show tomorrow morning."
+                message = loggingPrefs.appliedMessage
             } else {
                 message = "The ring didn't confirm every setting. Keep the ring close to the phone and try again."
             }
