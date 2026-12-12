@@ -370,6 +370,10 @@ struct PersonalExperimentsCard: View {
             saveFailed = false
         } catch {
             saveFailed = true
+        }
+    }
+}
+
 // MARK: - Weekend vs weekday sleep
 
 struct WeekendSleepCard: View {
