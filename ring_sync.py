@@ -21,7 +21,7 @@ import json
 import ingest
 import parsers as P
 import store
-from colmi_r02_client.packet import make_packet
+from ring_client import make_packet
 from read_connected import HR_INTERVALS_OK, PREFS, Tap, connected_ring, make_client, read_prefs, ts, write_prefs
 
 # Logging profile (2026-11-14). HR every 30 min still gives ~12 overnight readings for
