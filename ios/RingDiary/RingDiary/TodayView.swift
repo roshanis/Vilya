@@ -90,6 +90,8 @@ struct TodayView: View {
     @State var picking = false
     @State var scrolled = false
     @State var scrubClock = ScrubClock()
+    /// Score revision detail sheet when the user taps a "score changed" notice.
+    @State var shownRevision: ScoreRevision? = nil
 
     var source: TodaySource { ring.source(macSummary: model.summary) }
 
@@ -137,6 +139,9 @@ struct TodayView: View {
             }
             .navigationTitle(scrolled ? screenTitle : "")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $shownRevision) { rev in
+                ScoreRevisionSheet(revision: rev)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     sourceMenu
@@ -289,6 +294,26 @@ struct TodayView: View {
                       vitals: page.stripVitals,
                       calibratingNights: page.calibrating ? page.nights : nil,
                       demoExplainer: live ? demoExplainer : nil)
+            if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
+                ScoreRevisionNoticeCard(revision: rev) {
+                    shownRevision = rev
+                }
+            }
+            if live, isToday, !ring.isDemo {
+                let now = DashboardDates.fixedNow ?? Date()
+                let daysSinceSync: Int? = ring.lastSync.map { Int(now.timeIntervalSince($0.at) / 86_400) }
+                let nudges = SmartNudgePolicy.evaluate(
+                    nowMinute: DashboardDates.nowMinute(now),
+                    wakeMinute: ring.wakeMinute,
+                    batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery,
+                    isCharging: dash.index?.battery.label.lowercased().contains("charging") == true,
+                    hoursLeft: dash.index?.battery.hoursLeft,
+                    daysSinceLastSync: daysSinceSync
+                )
+                ForEach(nudges) { nudge in
+                    SmartNudgeRow(nudge: nudge)
+                }
+            }
             if let drift = page.drift { BodyDriftCard(drift: drift).id("drift") }
             ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
                             ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
@@ -700,5 +725,105 @@ struct WeekStrip: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Score revision notice & smart nudges
+
+private struct ScoreRevisionNoticeCard: View {
+    let revision: ScoreRevision
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(alignment: .top, spacing: Space.s) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(DashFont.body)
+                    .foregroundStyle(Metric.sleepInk)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(revision.headline)
+                        .font(DashFont.body.weight(.semibold))
+                        .foregroundStyle(Ink.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(revision.reasonLine)
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Space.xs)
+                Image(systemName: "chevron.right")
+                    .font(DashFont.caption)
+                    .foregroundStyle(Ink.secondary)
+                    .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dashCard()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows what changed between syncs.")
+    }
+}
+
+private struct ScoreRevisionSheet: View {
+    let revision: ScoreRevision
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.l) {
+                    Text(revision.headline)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Ink.primary)
+                    Text(revision.reasonLine)
+                        .font(DashFont.body)
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Grid(alignment: .leading, horizontalSpacing: Space.l, verticalSpacing: Space.s) {
+                        GridRow {
+                            Text("Measurement").font(DashFont.caption.weight(.semibold)).foregroundStyle(Ink.secondary)
+                            Text("Previous").font(DashFont.caption.weight(.semibold)).foregroundStyle(Ink.secondary)
+                            Text("Updated").font(DashFont.caption.weight(.semibold)).foregroundStyle(Ink.secondary)
+                        }
+                        ForEach(revision.rows) { row in
+                            GridRow {
+                                Text(row.label).font(DashFont.body).foregroundStyle(Ink.secondary)
+                                Text(row.previousValue).font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.primary)
+                                Text(row.updatedValue).font(DashFont.body.monospacedDigit().weight(.semibold)).foregroundStyle(Ink.primary)
+                            }
+                        }
+                    }
+                    .dashCard()
+                    ChartCaption("Recorded at \(revision.previous.recordedAt), updated at \(revision.updatedAt). Stored only on this iPhone.")
+                }
+                .padding(Space.l)
+            }
+            .dashPage()
+            .navigationTitle("Why this score changed")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct SmartNudgeRow: View {
+    let nudge: SmartNudge
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Space.s) {
+            Image(systemName: nudge.symbol)
+                .font(DashFont.body)
+                .foregroundStyle(Status.fairInk)
+            Text(nudge.message)
+                .font(DashFont.caption)
+                .foregroundStyle(Ink.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dashCard()
     }
 }
