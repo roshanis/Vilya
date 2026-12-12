@@ -1,6 +1,10 @@
-# Roshi Ring
+# Roshi Ring (Vilya)
 
-A small set of Python scripts for macOS that copy the history from a Colmi smart ring into a local SQLite database and show it as daily scores on a local HTML page.
+[![tests](https://github.com/roshanis/Vilya/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/Vilya/actions/workflows/ci.yml)
+
+Local-first macOS toolkit and native iPhone app for Colmi smart rings: no account, no cloud server, raw BLE replies stored before decoding in SQLite, daily Sleep / Readiness / Activity scores, Apple Health export, and verified backups.
+
+*Naming note:* **Vilya** is this repository; **Roshi Ring** is the app and companion name (the Xcode project folders still say `RingDiary`).
 
 ![Dashboard built from synthetic demo data](docs/img/dashboard-demo.png)
 
@@ -26,16 +30,17 @@ The `colmi_r02_client` dependency does not install on Python 3.13. With Python 3
 
 ## What it does today
 
-- Reads up to 7 days of history from the ring over Bluetooth: steps, calories and distance, heart rate, HRV, SpO2, sleep stages and skin temperature, plus today's stress values.
-- Stores every reply from the ring unchanged before decoding it. `ring_sync.py --reparse` rebuilds all decoded data from those stored replies, with no Bluetooth.
-- Sets the ring's clock to the Mac's local time on every sync, and puts the ring's logging settings back to the profile in `ring_sync.py` if they have changed. The previous settings are saved to a file first.
-- Passes every packet it writes to the ring with a GATT write through an allow-list (`ring_guard.py`) and logs it. [SECURITY.md](SECURITY.md) says what the guard does not check.
-- Computes a daily Sleep, Readiness and Activity score (0 to 100) with a one-line explanation for each.
-- Builds `dashboard.html`: the scores for the last 30 days, trends, the selected day's charts, and the ring's battery history.
-- Makes a daily backup copy of the database. It checks the database first and the copy afterwards, and keeps the copy only if both pass.
-- Can run the sync every morning by itself, with retries and a macOS notification when the battery is low or the ring could not be reached.
-- Shows a short morning note at the top of the dashboard: a few plain sentences about last night and yesterday, worked out by fixed rules on your Mac. It compares nothing with your usual before 7 nights and settles after 14. Optionally, and only if you switch it on, Claude puts the same facts into friendlier words each morning; see step 9.
-- Exports the readings, sleep, battery history and daily scores to CSV files.
+- **Native iPhone app (`ios/RingDiary`) & home-screen widget (`RingWidget`)**: syncs directly with the ring over CoreBluetooth via `RingKit` (Swift), computes the exact same scores as the Mac (checked by cross-language golden tests, see docs/ARCHITECTURE.md), displays Today / Trends / Weekly Review / Daily Tags / Early-Warning Nudge / Setup Check, optionally writes sleep and 15-minute steps to Apple Health, imports Mac backups, and saves verified phone backups to a chosen folder. See [docs/IPHONE.md](docs/IPHONE.md).
+- **Reads up to 7 days of history** from the ring over Bluetooth: steps, calories and distance, heart rate, HRV, SpO2, sleep stages and skin temperature, plus today's stress values.
+- **Raw-first storage**: stores every reply from the ring unchanged before decoding it. `ring_sync.py --reparse` (and `RingHistory.reparse()` on iPhone) rebuilds all decoded data from those stored replies, with no Bluetooth.
+- **Clock & settings management**: sets the ring's clock to local time on Mac sync, and puts the ring's logging settings back to the profile in `ring_sync.py` if they have changed (saving previous settings to a file first).
+- **Write allow-list (`ring_guard.py` / `RingGuard`)**: passes every packet written to the ring with a GATT write through an allow-list and logs it. [SECURITY.md](SECURITY.md) says what the guard does not check.
+- **Daily wellness scores & early-warning nudge**: computes Sleep, Readiness and Activity scores (0 to 100) with plain-language explanations, plus a multi-night body-drift nudge when resting readings shift away from your usual.
+- **Offline Mac dashboard (`dashboard.html`)**: 30-day scores, trends, selected day's charts, morning note, and ring battery history, with Chart.js bundled locally in `vendor/`.
+- **Verified, compacted backups**: checks `ring.db`, compacts via `VACUUM INTO`, checks the copy, compresses with gzip (`.db.gz`), checks the archive, and skips writing when nothing changed.
+- **Automatic morning sync & setup check (`doctor.py`)**: optional macOS launchd morning sync with retries and low-battery notifications, plus a read-only `doctor.py` check whose output contains no readings, ring names, or paths.
+- **Plain & optional AI morning note**: short morning summary worked out by fixed rules on your Mac (compares nothing with your usual before 7 nights and settles after 14). Optionally, and only if you switch it on, Claude words the same fixed facts each morning; see step 10.
+- **CSV export**: exports readings, sleep, battery history and daily scores to CSV files.
 
 ## Use it with your ring
 
@@ -87,7 +92,11 @@ Where things live (all inside the project folder unless noted, and all ignored b
 
 ## Supported rings
 
-Tested with exactly one ring: a Colmi R09, hardware `RT09_V3.1`, firmware `RT09_3.10.22`. The R02, R06, R10, R12 and rebranded versions of these rings use the same protocol family, but none of them has been tested here. Reports from owners of other models are welcome.
+| Model | Hardware / Firmware | Status | Notes |
+|---|---|---|---|
+| **Colmi R09** | `RT09_V3.1` / `RT09_3.10.22` | Tested | Daily Mac and iPhone sync, sleep, HR, HRV, SpO2, skin temp, stress, steps, battery |
+| **Colmi R02 / R06 / R10 / R12** | Protocol family | Untested | Uses the same Colmi UART/V2 protocol family; not yet verified on physical hardware |
+| **Rebranded Colmi/Yawell clones** | Protocol family | Untested | Reports from owners of other models are welcome (please strip ring names, MAC/UUIDs, and personal readings before sharing) |
 
 ## How it works
 
@@ -98,7 +107,7 @@ Tested with exactly one ring: a Colmi R09, hardware `RT09_V3.1`, firmware `RT09_
 5. After a sync, `backup_db.sh` checks the database, makes a compacted copy with SQLite's `VACUUM INTO`, checks the copy, compresses it with gzip and checks that, and only then puts it in `backups/daily/` (no new file when nothing changed since the last copy).
 6. `build_dashboard.py` computes the scores (`scores.py`) and writes an HTML page that opens without a network connection. The charting library is bundled in `vendor/`.
 
-More detail: [docs/PROTOCOL.md](docs/PROTOCOL.md) (the bytes on the wire), [docs/SCORES.md](docs/SCORES.md) (how the scores are computed), [docs/PROVENANCE.md](docs/PROVENANCE.md) (how the code was written).
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mac + Swift layout and cross-language golden tests), [docs/PROTOCOL.md](docs/PROTOCOL.md) (the bytes on the wire), [docs/SCORES.md](docs/SCORES.md) (how the scores are computed), [docs/IPHONE.md](docs/IPHONE.md) (the iPhone app), [docs/PROVENANCE.md](docs/PROVENANCE.md) (how the code was written).
 
 ## Privacy
 
@@ -110,17 +119,18 @@ This is not a medical device. It is a hobby project for personal wellness intere
 
 ## Roadmap
 
-These are plans. Only the first one has started.
+Shipped on `main`:
+- Native iPhone app (`RingDiary` + `RingKit` + `RingWidget`) with direct CoreBluetooth sync, Apple Health export, daily tags, weekly review, early-warning nudge, Mac history import, and verified phone backups ([docs/IPHONE.md](docs/IPHONE.md)).
+- Read-only setup check (`doctor.py` on Mac and Setup check in the iPhone app).
+- Compacted `ring.db` schema and gzipped `.db.gz` backups with unchanged-day skipping.
 
-- Started: an iPhone app, Roshi Ring (the project folders still say RingDiary). Step 1 shows the Mac's scores and morning note on the phone; later steps let the phone read the ring itself. See `docs/IPHONE.md`.
-- Plan: a reminder when no sync happened.
-- Plan: new scores that say "still learning" until enough nights exist.
-- Plan: sleep debt and sleep regularity.
-- Plan: a weekly review.
-- Plan: one `ring` command instead of several scripts.
-- Plan: a self-check command.
-- Plan: tags on the Mac's dashboard (the iPhone app has them), and monthly reports.
-- Plan: using the ring's motion sensor for simple gestures.
+Planned / in progress:
+- Encrypted phone backups sealed with an iCloud Keychain key.
+- In-app restore screen for phone backups (`RingHistory.importPhoneBackup` is already built and tested in `RingKit`).
+- Python 3.13+ support (removing the `colmi_r02_client` dependency ceiling).
+- One unified CLI command instead of separate scripts, plus a Mac importer for phone backups.
+- On the Mac dashboard: sleep debt and regularity and daily tags (the iPhone app has them), plus monthly reports.
+- The ring's logging settings written from the phone without a sync (the phone already sets the clock), and simple motion gestures.
 
 ## Credits
 
