@@ -346,6 +346,19 @@ def _mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
+def _robust_resting_hr(values: list[float]) -> float | None:
+    """Overnight resting heart rate: median of the lowest 3 valid readings (protects against a
+    single loose-fit low spike), falling back to the mean of 2 or the sole reading when fewer."""
+    valid = sorted(v for v in values if v > 0)
+    if not valid:
+        return None
+    if len(valid) >= 3:
+        return valid[1]
+    if len(valid) == 2:
+        return (valid[0] + valid[1]) / 2.0
+    return valid[0]
+
+
 def day_metrics(db, d: date) -> dict:
     day0 = datetime.combine(d, time())
     sl = sleep_for_day(db, d)
@@ -361,7 +374,7 @@ def day_metrics(db, d: date) -> dict:
         "steps": int(sum(v for _, v in steps)) if steps else None,
         "distance_m": int(sum(v for _, v in dist)) if dist else None,
         "active_hours": sum(1 for v in per_hour.values() if v >= 250) if steps else None,
-        "resting_hr": min(night_hr) if night_hr else None,
+        "resting_hr": _robust_resting_hr(night_hr),
         "hrv_night": _mean([v for _, v in series(db, "hrv", n0, n1)]),
         "temp_night": _mean([v for _, v in series(db, "temp", n0, n1)]),
         "spo2_night": _mean([v for _, v in series(db, "spo2", n0, n1)]),

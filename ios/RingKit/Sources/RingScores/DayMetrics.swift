@@ -55,7 +55,7 @@ public struct DayMetrics: Equatable, Sendable {
     public var distanceM: Int?
     /// Clock hours with at least 250 steps.
     public var activeHours: Int?
-    /// Lowest heart-rate reading in the night.
+    /// Median of the lowest 3 valid heart-rate readings in the night (protects against a single low spike).
     public var restingHR: Double?
     public var hrvNight: Double?
     public var tempNight: Double?
@@ -79,6 +79,16 @@ public struct DayMetrics: Equatable, Sendable {
         self.sleep = sleep
     }
 
+    /// `store._robust_resting_hr`: median of the lowest 3 valid (> 0) overnight heart-rate readings,
+    /// falling back to the mean of 2 or the sole reading when fewer exist.
+    public static func robustRestingHR(_ values: [Double]) -> Double? {
+        let valid = values.filter { $0.isFinite && $0 > 0 }.sorted()
+        guard !valid.isEmpty else { return nil }
+        if valid.count >= 3 { return valid[1] }
+        if valid.count == 2 { return (valid[0] + valid[1]) / 2.0 }
+        return valid[0]
+    }
+
     /// `store.day_metrics(db, day)`: the night is the sleep record's start to end, or 00:00 to 07:00
     /// of the day when there is none; steps, distance and stress use the whole day.
     public static func compute(day: RingDay, sleep: SleepRecord?, series: SeriesReader) -> DayMetrics {
@@ -99,7 +109,7 @@ public struct DayMetrics: Equatable, Sendable {
             steps: steps.isEmpty ? nil : Py.toInt(Py.sum(steps.map(\.value))),
             distanceM: dist.isEmpty ? nil : Py.toInt(Py.sum(dist)),
             activeHours: steps.isEmpty ? nil : perHour.values.filter { $0 >= 250 }.count,
-            restingHR: nightHR.min(),
+            restingHR: robustRestingHR(nightHR),
             hrvNight: Py.mean(series("hrv", n0, n1).map(\.value)),
             tempNight: Py.mean(series("temp", n0, n1).map(\.value)),
             spo2Night: Py.mean(series("spo2", n0, n1).map(\.value)),

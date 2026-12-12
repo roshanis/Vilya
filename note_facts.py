@@ -175,7 +175,7 @@ def _night_body(db, night):
     start, end = night[0], night[1]
     hr = [v for _, v in store.series(db, "hr", start, end)]
     temp = [v for _, v in store.series(db, "temp", start, end)]
-    return (min(hr) if hr else None), (sum(temp) / len(temp) if temp else None)
+    return store._robust_resting_hr(hr), (sum(temp) / len(temp) if temp else None)
 
 
 def _after_noon(t) -> int:
