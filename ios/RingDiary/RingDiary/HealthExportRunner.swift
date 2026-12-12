@@ -46,8 +46,17 @@ struct ForegroundOnlyWriter: HealthWriting {
     let base: any HealthWriting
     let mayCall: @Sendable () async -> Bool
     let mayWrite: @Sendable () async -> Bool
+    /// Per-kind opt-in filter (Sleep / Steps independent switches in the Health card).
+    /// Reads UserDefaults (`health.export-sleep`, `health.export-steps`), defaulting true when unset.
+    var isKindEnabled: @Sendable (HealthKind) -> Bool = { kind in
+        let key = kind == .sleep ? "health.export-sleep" : "health.export-steps"
+        return (UserDefaults.standard.object(forKey: key) as? Bool) ?? true
+    }
 
-    func status(_ kind: HealthKind) -> HealthShareStatus { base.status(kind) }
+    func status(_ kind: HealthKind) -> HealthShareStatus {
+        guard isKindEnabled(kind) else { return .refused }
+        return base.status(kind)
+    }
 
     func save(_ samples: [HealthSample]) async throws {
         guard await mayWrite() else { throw NotInForeground() }
