@@ -1,9 +1,9 @@
 import Foundation
 
-// MorningCheckIn: a 5-second subjective morning check-in ("How do you feel this morning?") stored
-// locally in morning-checkins.json beside ring.db (atomic writes + .damaged preservation), paired
-// with a simple local check of how often morning Readiness lined up with how the person felt.
-// Also provides PrivacyStatusSummary and a strictly sanitized SupportSnapshot for support reports.
+// MorningCheckIn: a 5-second morning check-in ("How do you feel this morning?") stored locally in
+// morning-checkins.json beside ring.db (atomic writes + .damaged preservation), paired with a simple
+// local count of how often morning Readiness lined up with how the person felt (docs/SCORES.md
+// "Morning check-in"). Never part of a score and never sent with the morning note.
 // Pure local wellness logic; no network, no Bluetooth, no score changes, no medical claims.
 
 public enum MorningFeeling: String, CaseIterable, Codable, Equatable, Identifiable, Sendable {
@@ -16,7 +16,7 @@ public enum MorningFeeling: String, CaseIterable, Codable, Equatable, Identifiab
 
     public var label: String {
         switch self {
-        case .low: return "Low"
+        case .low: return "Poor"
         case .okay: return "Okay"
         case .good: return "Good"
         case .great: return "Great"
@@ -153,7 +153,7 @@ public enum MorningCheckInFile {
 }
 
 public struct CheckInAgreement: Equatable, Sendable {
-    public static let minPairedDays = 7
+    public static let minPairedDays = 14
 
     public let matchedDays: Int
     public let totalPairedDays: Int
@@ -173,96 +173,5 @@ public struct CheckInAgreement: Equatable, Sendable {
             totalPairedDays: total,
             summaryLine: "Your Readiness lined up with how you felt on \(matched) of \(total) mornings."
         )
-    }
-}
-
-// MARK: - Privacy status & sanitized support summary
-
-public enum PrivacyStatusSummary {
-    public static func statement(backupsOn: Bool, healthOn: Bool) -> String {
-        let backupPart = backupsOn ? "Phone backups are on (saved only to your chosen folder)." : "Phone backups are off."
-        let healthPart = healthOn ? "Apple Health export is on." : "Apple Health export is off."
-        return "Your data stays on this iPhone. Internet access is off. \(backupPart) \(healthPart)"
-    }
-}
-
-public struct SupportSnapshot: Equatable, Sendable {
-    public let appVersion: String
-    public let scoringVersion: String
-    public let hasPairedRing: Bool
-    public let loggingConfirmed: Bool?
-    public let databaseSizeKB: Int?
-    public let backupsEnabled: Bool
-    public let appleHealthEnabled: Bool
-    public let daysWithData: Int
-    public let lastSyncState: String
-
-    public init(
-        appVersion: String,
-        scoringVersion: String = "2.1",
-        hasPairedRing: Bool,
-        loggingConfirmed: Bool?,
-        databaseSizeKB: Int?,
-        backupsEnabled: Bool,
-        appleHealthEnabled: Bool,
-        daysWithData: Int,
-        lastSyncState: String
-    ) {
-        self.appVersion = appVersion
-        self.scoringVersion = scoringVersion
-        self.hasPairedRing = hasPairedRing
-        self.loggingConfirmed = loggingConfirmed
-        self.databaseSizeKB = databaseSizeKB
-        self.backupsEnabled = backupsEnabled
-        self.appleHealthEnabled = appleHealthEnabled
-        self.daysWithData = daysWithData
-        self.lastSyncState = lastSyncState
-    }
-
-    /// Plain-text, strictly sanitized support summary safe to paste in a bug report.
-    public var sanitizedReport: String {
-        let dbText = databaseSizeKB.map { "\($0) KB" } ?? "unknown"
-        let logText: String = {
-            switch loggingConfirmed {
-            case true: return "confirmed"
-            case false: return "pending"
-            case nil: return "unread"
-            }
-        }()
-        let lines = [
-            "Vilya Anonymous Support Summary",
-            "App version: \(SupportSanitizer.sanitize(appVersion))",
-            "Scoring version: \(SupportSanitizer.sanitize(scoringVersion))",
-            "Ring paired: \(hasPairedRing ? "yes" : "no")",
-            "Overnight logging: \(logText)",
-            "Days with data: \(daysWithData)",
-            "Database size: \(dbText)",
-            "Phone backups: \(backupsEnabled ? "on" : "off")",
-            "Apple Health export: \(appleHealthEnabled ? "on" : "off")",
-            "Sync state: \(SupportSanitizer.sanitize(lastSyncState))",
-        ]
-        return lines.joined(separator: "\n")
-    }
-}
-
-public enum SupportSanitizer {
-    /// Strips MAC addresses, UUIDs, ring advertised names (e.g. R0X_XXXX), email addresses, and home paths.
-    public static func sanitize(_ raw: String) -> String {
-        let homePrefix = "/" + "Users/"
-        let patterns: [(String, String)] = [
-            (#"(?i)\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b"#, "<mac-redacted>"),
-            (#"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"#, "<uuid-redacted>"),
-            (#"\bR0\d_[0-9A-Fa-f]{4}\b"#, "<ring-redacted>"),
-            (#"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"#, "<email-redacted>"),
-            (homePrefix + #"[^\s/]+"#, homePrefix + "<redacted>"),
-        ]
-        var out = raw
-        for (pattern, replacement) in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                let range = NSRange(out.startIndex..<out.endIndex, in: out)
-                out = regex.stringByReplacingMatches(in: out, range: range, withTemplate: replacement)
-            }
-        }
-        return out
     }
 }

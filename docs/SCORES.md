@@ -173,6 +173,10 @@ Three phone-only summaries (`ios/RingDiaryCore/Sources/RingDiaryCore/WellnessIns
 - **Data coverage** (Trends). For each of the last 7 days: sleep (recorded with a scored night of 3 to 16 hours, partial for a shorter or unscored one), resting heart rate, HRV, temperature (recorded with a reading), steps (recorded above 0, partial at 0).
 - **Step pace** (Today's Activity card, today only). Today's steps up to the last whole hour before the steps were read, against the mean of the same hours on the 14 days before that have steps (weekdays or weekend days only when there are 3 of that kind, else all; at least 3 days). "Right on your usual pace" within 150 steps, else ahead or behind, and "on track for" today's steps plus the usual steps of the remaining hours, rounded to 100. Shown when the steps were read from 07:00 to 22:59.
 
+## Morning check-in
+
+Today's page on the phone asks "How did you feel this morning?" with four faces: Poor, Okay, Good, Great (`ios/RingDiaryCore/Sources/RingDiaryCore/MorningCheckIn.swift`). Once answered, the card folds to one line ("This morning: Good") with Change; tapping the chosen face again clears it. From 14 mornings that have both an answer and a Readiness score in the last 30 days, it says on how many they lined up: Poor with Readiness under 75, Okay with 65 to 84, Good with 75 and up, Great with 80 and up. It is never part of a score and is not sent with the morning note. Kept in `morning-checkins.json` next to `ring.db`.
+
 ## Early-warning nudge
 
 iPhone app only, not part of any score. Source of truth: `body_drift.py`; the phone's copy is `ios/RingKit/Sources/RingScores/BodyDrift.swift`, and both are checked against `ios/RingKit/Tests/RingScoresTests/Golden/body_drift.json`.

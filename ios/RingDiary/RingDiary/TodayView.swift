@@ -299,6 +299,12 @@ struct TodayView: View {
                     shownRevision = rev
                 }
             }
+            if isToday {
+                // Near the top, folded to one line once answered (docs/SCORES.md "Morning check-in").
+                MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
+                                   saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+                    .id("checkin")
+            }
             if live, isToday, !ring.isDemo {
                 let now = DashboardDates.fixedNow ?? Date()
                 let daysSinceSync: Int? = ring.lastSync.map { Int(now.timeIntervalSince($0.at) / 86_400) }
@@ -992,6 +998,9 @@ private struct DailyTimelineCard: View {
             tagsForDay = TagKind.allCases.filter { log.tags(on: page.iso).contains($0) }
         } else {
             tagsForDay = []
+        }
+    }
+}
 
 // MARK: - Morning check-in
 
@@ -1019,6 +1028,8 @@ private struct MorningCheckInCard: View {
 
     @State private var contents: MorningCheckInFile.Contents? = nil
     @State private var saveFailed = false
+    /// Open again after an answer, to change it.
+    @State private var changing = false
 
     private var readinessByDay: [String: Int] {
         var out: [String: Int] = [:]
@@ -1030,7 +1041,16 @@ private struct MorningCheckInCard: View {
 
     var body: some View {
         DashCard(title: "Morning check-in") {
-            if let contents, let log = contents.shownLog {
+            if let contents, let log = contents.shownLog, let answered = log.feeling(on: day), !changing {
+                HStack(alignment: .firstTextBaseline) {
+                    Label("This morning: \(answered.label)", systemImage: answered.symbol)
+                        .font(DashFont.body)
+                        .foregroundStyle(Ink.primary)
+                    Spacer(minLength: Space.s)
+                    Button("Change") { changing = true }
+                        .font(DashFont.caption.weight(.semibold))
+                }
+            } else if let contents, let log = contents.shownLog {
                 VStack(alignment: .leading, spacing: Space.m) {
                     ChartCaption("How did you feel this morning?")
                     HStack(spacing: Space.s) {
@@ -1086,6 +1106,7 @@ private struct MorningCheckInCard: View {
     private func pick(_ feeling: MorningFeeling) {
         guard let was = contents, var log = was.shownLog else { return }
         log.select(feeling, on: day)
+        changing = false
         guard saves else {
             contents = .log(log)
             saveFailed = false

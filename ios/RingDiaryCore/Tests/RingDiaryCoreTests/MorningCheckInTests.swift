@@ -17,14 +17,14 @@ final class MorningCheckInTests: XCTestCase {
         XCTAssertNil(log.feeling(on: "2026-11-10"))
 
         var scores: [String: Int] = [:]
-        for d in 10...19 {
+        for d in 10...23 {
             let iso = String(format: "2026-11-%02d", d)
-            if d < 18 {
+            if d < 22 {
                 log.select(.good, on: iso)
-                scores[iso] = 84 // aligns (8 of 10)
+                scores[iso] = 84 // aligns (12 of 14)
             } else {
                 log.select(.low, on: iso)
-                scores[iso] = 86 // disagrees (2 of 10)
+                scores[iso] = 86 // disagrees (2 of 14)
             }
         }
 
@@ -32,13 +32,13 @@ final class MorningCheckInTests: XCTestCase {
         XCTAssertEqual(MorningCheckInFile.read(file), .log(log))
 
         let agreement = try XCTUnwrap(CheckInAgreement.evaluate(log: log, readinessByDay: scores))
-        XCTAssertEqual(agreement.matchedDays, 8)
-        XCTAssertEqual(agreement.totalPairedDays, 10)
-        XCTAssertEqual(agreement.summaryLine, "Your Readiness lined up with how you felt on 8 of 10 mornings.")
+        XCTAssertEqual(agreement.matchedDays, 12)
+        XCTAssertEqual(agreement.totalPairedDays, 14)
+        XCTAssertEqual(agreement.summaryLine, "Your Readiness lined up with how you felt on 12 of 14 mornings.")
         XCTAssertFalse(agreement.summaryLine.lowercased().contains("accura"))
         XCTAssertFalse(agreement.summaryLine.contains("\u{2014}"))
 
-        // Under 7 paired days returns nil
+        // Under 14 paired days returns nil
         XCTAssertNil(CheckInAgreement.evaluate(log: log, readinessByDay: ["2026-11-10": 84]))
 
         // Corrupt file bytes are preserved in .damaged copy on next save
@@ -50,34 +50,7 @@ final class MorningCheckInTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: MorningCheckInFile.damagedCopyURL(for: file)), bad)
     }
 
-    func testSupportSanitizerRedactsAllPrivateIdentifiers() {
-        let dirty = "Synced " + "R0" + "9_1A2B"
-            + " at AA:BB:CC:DD:EE:FF uuid 12345678-1234-1234-1234-1234567890AB"
-            + " by user@example.com from " + "/Us" + "ers/alice/ring.db"
-        let clean = SupportSanitizer.sanitize(dirty)
-        XCTAssertFalse(clean.contains("1A2B"), clean)
-        XCTAssertFalse(clean.contains("AA:BB:CC"), clean)
-        XCTAssertFalse(clean.contains("12345678-1234"), clean)
-        XCTAssertFalse(clean.contains("user@example.com"), clean)
-        XCTAssertFalse(clean.contains("alice"), clean)
-
-        let snap = SupportSnapshot(
-            appVersion: "1.0",
-            hasPairedRing: true,
-            loggingConfirmed: true,
-            databaseSizeKB: 1240,
-            backupsEnabled: false,
-            appleHealthEnabled: false,
-            daysWithData: 30,
-            lastSyncState: dirty
-        )
-        let report = snap.sanitizedReport
-        XCTAssertTrue(report.contains("Vilya Anonymous Support Summary"))
-        XCTAssertTrue(report.contains("Database size: 1240 KB"))
-        XCTAssertFalse(report.contains("1A2B"))
-        XCTAssertFalse(report.contains("alice"))
-
-        let privacy = PrivacyStatusSummary.statement(backupsOn: false, healthOn: false)
-        XCTAssertEqual(privacy, "Your data stays on this iPhone. Internet access is off. Phone backups are off. Apple Health export is off.")
+    func testPoorIsTheLowestFace() {
+        XCTAssertEqual(MorningFeeling.allCases.map(\.label), ["Poor", "Okay", "Good", "Great"])
     }
 }

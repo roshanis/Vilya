@@ -17,10 +17,8 @@ def test_morning_checkin_and_diagnostics_wiring():
 
     assert "enum MorningCheckInFile" in core
     assert "struct CheckInAgreement" in core
-    assert "enum SupportSanitizer" in core
     assert "\u2014" not in core
 
     assert "MorningCheckInCard(" in today
-    assert "PrivacyStatusSummary.statement(" in ring
-    assert "SupportSnapshot(" in ring
+    assert "PrivacyStatusSummary" not in ring and "Internet access is off" not in core
     assert "morning-checkins.json" in privacy
