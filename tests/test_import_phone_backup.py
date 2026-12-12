@@ -133,3 +133,67 @@ def test_corrupt_fake_and_self_import_are_refused(tmp_path):
     _gzip_file(mac_db, src_gz)
     assert I.main([str(src_gz), "--db", str(out_db), "--json"]) == 0
     assert json.loads(sqlite3.connect(out_db).execute("SELECT counts FROM phone_imports").fetchone()[0])["samples"]["added"] == 1
+
+
+def test_dry_run_leaves_the_mac_database_exactly_as_it_was(tmp_path):
+    phone_db = tmp_path / "ring-phone-2026-11-18.db"
+    _make_sample_db(phone_db)
+    mac_db = tmp_path / "ring.db"
+    store.connect(str(mac_db)).close()
+    before = sqlite3.connect(mac_db).execute("SELECT name, sql FROM sqlite_master ORDER BY name").fetchall()
+    I.import_backup(mac_db, phone_db, dry_run=True)
+    con = sqlite3.connect(mac_db)
+    assert con.execute("SELECT name, sql FROM sqlite_master ORDER BY name").fetchall() == before
+    con.close()
+
+
+def test_a_locked_phone_backup_is_refused_by_name_and_by_header(tmp_path):
+    mac_db = tmp_path / "ring.db"
+    by_name = tmp_path / "ring-phone-2026-11-18.db.gz.locked"
+    by_name.write_bytes(b"\x00" * 64)
+    by_header = tmp_path / "ring-phone-2026-11-19.db.gz"
+    by_header.write_bytes(I.LOCKED_MAGIC + b"\x01" + b"\x00" * 64)
+    for path in (by_name, by_header):
+        before = path.read_bytes()
+        with pytest.raises(I.ImportErrorRefused) as refused:
+            I.import_backup(mac_db, path)
+        assert refused.value.code == "locked"
+        assert path.read_bytes() == before
+    assert not mac_db.exists() or sqlite3.connect(mac_db).execute(
+        "SELECT name FROM sqlite_master WHERE name='phone_imports'").fetchone() is None
+
+
+def _reference_tool():
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("make_import_golden", root / "tools" / "make_import_golden.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _all_rows(path):
+    con = sqlite3.connect(path)
+    out = {t: con.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in I.TABLES}
+    con.close()
+    return out
+
+
+def test_mac_import_follows_the_same_rules_as_the_phone_import_reference(tmp_path):
+    """One set of add-only rules: the Mac importer and the phone's reference importer agree row for row."""
+    tool = _reference_tool()
+    demo = tmp_path / "src" / "ring-phone-2026-11-10.db"
+    demo.parent.mkdir()
+    tool.make_demo(demo, tmp_path)
+    plus = tmp_path / "src" / "ring-phone-2026-11-11.db"
+    tool.make_demo_plus(plus, demo)
+    mine, theirs = tmp_path / "mac.db", tmp_path / "phone.db"
+    for target in (mine, theirs):
+        tool.make_phone_with_rows(target, demo)
+    for source in (demo, plus, demo):
+        got = I.import_backup(mine, source, now=datetime(2026, 11, 12, 7, 30))
+        want = tool.reference_import(theirs, source, "2026-11-12T07:30")
+        assert got["already_imported"] == want["already_imported"]
+        assert got["tables"] == want["counts"]
+        assert _all_rows(mine) == _all_rows(theirs)

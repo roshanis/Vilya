@@ -105,6 +105,17 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+LOCKED_MAGIC = b"RRBK"  # RingStore PhoneBackupLock: a backup locked with the phone's iCloud Keychain key
+
+
+def _is_locked_file(path: Path) -> bool:
+    try:
+        with path.open("rb") as fh:
+            return fh.read(4) == LOCKED_MAGIC
+    except OSError:
+        return False
+
+
 def _is_gzip_file(path: Path) -> bool:
     try:
         with path.open("rb") as fh:
@@ -387,6 +398,10 @@ def import_backup(
                 "rows_added": 0,
             }
 
+        if _is_locked_file(source_path) or source_path.name.endswith(".locked"):
+            raise ImportErrorRefused(
+                "locked", "This backup is locked with the iPhone's key; only the iPhone can open it.")
+
         with tempfile.TemporaryDirectory(prefix="vilya-import-") as tmpdir:
             if _is_gzip_file(source_path):
                 extracted = Path(tmpdir) / "backup.db"
@@ -408,7 +423,6 @@ def import_backup(
                 with store.no_deletes(db):
                     db.execute("BEGIN")
                     try:
-                        db.executescript("")  # keep transaction open
                         db.execute(PHONE_IMPORTS_DDL)
                         counts = _merge_tables(db, src, cols)
                         db.execute(
