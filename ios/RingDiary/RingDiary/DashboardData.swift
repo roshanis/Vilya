@@ -140,6 +140,8 @@ struct DayPage: Sendable, Equatable {
     /// Sleep debt and regularity over the 7 nights up to this day; set by the store after the page is
     /// built (nil in sample pages and when the read failed).
     var balance: SleepBalance? = nil
+    /// Today's step pace compared with recent days at the same hour; set by the store for today's page.
+    var stepPace: StepPaceSummary? = nil
     /// The morning note's body rule for this day (`DashboardDay.bodySignals`): no bedtime line then.
     let bodySignals: Bool
     /// What the morning note and the Sleep card say about tonight's bedtime (`DashboardDay.bedtimeHint`), for
@@ -233,6 +235,10 @@ struct TrendDay: Identifiable, Sendable, Equatable {
     let steps: Int?
     /// The length of the night that ended on this day, start to end of the sleep record (Daily tags).
     let nightMinutes: Int?
+    /// Sleep record start/end minutes of day (0..<1440) and asleep minutes (light + deep + REM), for weekend sleep comparison.
+    let bedtimeMinute: Int?
+    let wakeMinute: Int?
+    let asleepMinutes: Int?
     /// The 14-day range (mean ± 1 SD of the 14 days before), once there is a 14-day average.
     let restingBand: ClosedRange<Double>?
     let hrvBand: ClosedRange<Double>?
@@ -252,6 +258,11 @@ struct TrendDay: Identifiable, Sendable, Equatable {
         stress = m.stressDay
         steps = m.steps
         nightMinutes = d.night?.lengthMinutes
+        bedtimeMinute = d.night?.start.minuteOfDay
+        wakeMinute = d.night?.end.minuteOfDay
+        let stageMap = Dictionary(d.stageTotals.map { ($0.stage, $0.minutes) }, uniquingKeysWith: { _, last in last })
+        let asleepTotal = (stageMap["light"] ?? 0) + (stageMap["deep"] ?? 0) + (stageMap["rem"] ?? 0)
+        asleepMinutes = asleepTotal > 0 ? asleepTotal : nil
         restingBand = TrendDay.band(d.baseline.restingHR)
         hrvBand = TrendDay.band(d.baseline.hrvNight)
         tempBand = TrendDay.band(d.baseline.tempNight)
