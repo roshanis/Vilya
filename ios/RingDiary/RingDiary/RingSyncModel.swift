@@ -59,7 +59,18 @@ final class RingSyncModel: ObservableObject {
     struct LastSync: Codable, Equatable {
         var at: Date
         var battery: Int?
+        /// When `battery` was actually measured (nil for entries persisted before this field existed,
+        /// or when no battery reading has been stored). Stays unchanged if a later sync gets no battery
+        /// reply so an old percentage is never presented as newly measured.
+        var batteryAt: Date?
         var rows: Int
+
+        init(at: Date, battery: Int?, batteryAt: Date? = nil, rows: Int) {
+            self.at = at
+            self.battery = battery
+            self.batteryAt = batteryAt
+            self.rows = rows
+        }
     }
 
     struct ImportSummary: Equatable {
@@ -423,21 +434,42 @@ final class RingSyncModel: ObservableObject {
         }
         confirming = nil
         link.cancelPendingConnect()
-        guard case .pin = link.choose(candidate, confirmed: confirmed) else { return }
+        let previousPin = pinStore.load()
+        guard case .pin(let nextPin) = link.choose(candidate, confirmed: confirmed) else { return }
+        let switchedRing = previousPin.map { !$0.isSameRing(as: nextPin) } ?? (lastSync != nil || loggingIsOn != nil)
         pairedToThisPhone = false
         ringName = RingWording.candidateName(candidate.name)
         defaults.set(ringName, forKey: Key.ringName)
         candidates = []
         searched = false
-        log = PhoneSyncLog(lastGoodSync: log.lastGoodSync, lastFullSync: log.lastFullSync, stepsReadAt: log.stepsReadAt,
-                           yesterdaysStepsReadAt: log.yesterdaysStepsReadAt, nightRereads: log.nightRereads,
-                           nightTriedAt: log.nightTriedAt, nightEndBeforeReread: log.nightEndBeforeReread)
-        saveLog()
+        if switchedRing {
+            resetDeviceSyncState()
+        } else {
+            log = PhoneSyncLog(lastGoodSync: log.lastGoodSync, lastFullSync: log.lastFullSync, stepsReadAt: log.stepsReadAt,
+                               yesterdaysStepsReadAt: log.yesterdaysStepsReadAt, nightRereads: log.nightRereads,
+                               nightTriedAt: log.nightTriedAt, nightEndBeforeReread: log.nightEndBeforeReread)
+            saveLog()
+        }
         message = nil
         if syncProblem == .anotherRingPaired { syncProblem = nil }
         refreshPairing()
         planAutomaticSync()
         publishWidget()
+    }
+
+    /// Resets device-specific sync, battery and logging state when switching to a different physical ring
+    /// or forgetting the current ring. Historical wellness data in `ring.db` is untouched.
+    private func resetDeviceSyncState() {
+        log = PhoneSyncLog()
+        saveLog()
+        lastSync = nil
+        stepsReadAt = nil
+        loggingSummary = nil
+        loggingIsOn = nil
+        syncProblem = nil
+        defaults.removeObject(forKey: Key.lastSync)
+        defaults.removeObject(forKey: Key.loggingSummary)
+        defaults.removeObject(forKey: Key.loggingIsOn)
     }
 
     /// The person said no to the question before choosing a ring: the chosen ring stays.
@@ -460,6 +492,7 @@ final class RingSyncModel: ObservableObject {
         ringName = nil
         pairedToThisPhone = false
         defaults.removeObject(forKey: Key.ringName)
+        resetDeviceSyncState()
         planAutomaticSync()
         publishWidget()
     }
@@ -478,6 +511,14 @@ final class RingSyncModel: ObservableObject {
             return
         }
         runSync(userActive: true)
+    }
+
+    /// Starts "Sync now" and waits for the active sync task to complete (for pull-to-refresh). Awaiting an
+    /// unstructured Task does not cancel the sync if the pull-to-refresh gesture is dismissed.
+    func syncNowAndWait() async {
+        syncNow()
+        guard let task = syncTask else { return }
+        await task.value
     }
 
     /// "Turn on overnight logging" (Ring tab): one sync that also writes the ring's logging settings where
@@ -677,7 +718,10 @@ final class RingSyncModel: ObservableObject {
         // "Last synced" stays the last whole sync: a steps-only sync shows in the Activity card's "As of".
         if outcome != .failed && !stepsOnly {
             let rows = result.rows.values.reduce(0, +)
-            lastSync = LastSync(at: startedAt, battery: result.battery?.percent ?? lastSync?.battery, rows: rows)
+            let batteryPercent = result.battery?.percent ?? lastSync?.battery
+            let batteryAt: Date? = result.battery != nil ? startedAt : (lastSync?.batteryAt ?? lastSync?.at)
+            lastSync = LastSync(at: startedAt, battery: batteryPercent,
+                                batteryAt: batteryPercent == nil ? nil : batteryAt, rows: rows)
             if let data = try? JSONEncoder().encode(lastSync) { defaults.set(data, forKey: Key.lastSync) }
         }
         syncProblem = problem

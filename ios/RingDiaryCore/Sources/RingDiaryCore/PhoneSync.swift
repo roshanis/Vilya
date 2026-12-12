@@ -671,6 +671,50 @@ public enum RingWording {
         }
         return "Last synced " + when + (battery.map { " · ring \($0)%" } ?? "")
     }
+}
+
+/// Picks the freshest battery level between the last sync's reading and the battery log's last reading.
+/// When a sync returned no battery reading and carried forward an earlier percentage (`syncBatteryAt != syncAt`),
+/// keeps the original measurement minute so the UI never displays an hours-old reading as current.
+public struct BatteryReadingDisplay: Equatable, Sendable {
+    public let percent: Int
+    /// Wall-clock minute ("YYYY-MM-DDTHH:MM") to show beside "Level", or nil when measured at the latest sync.
+    public let at: String?
+
+    public init(percent: Int, at: String?) {
+        self.percent = percent
+        self.at = at
+    }
+
+    public static func choose(syncAt: Date?, syncBattery: Int?, syncBatteryAt: Date?,
+                              loggedPercent: Double?, loggedISO: String?,
+                              timeZone: TimeZone = .current) -> BatteryReadingDisplay? {
+        let synced: (percent: Int, iso: String, stale: Bool)? = syncAt.flatMap { at in
+            syncBattery.map { pct in
+                let measured = syncBatteryAt ?? at
+                let iso = WallClock.isoMinute(measured, timeZone: timeZone)
+                let stale = syncBatteryAt != nil && syncBatteryAt != at
+                return (pct, iso, stale)
+            }
+        }
+        let logged: BatteryReadingDisplay? = loggedPercent.flatMap { pct in
+            loggedISO.map { BatteryReadingDisplay(percent: Int(pct.rounded()), at: $0) }
+        }
+        switch (synced, logged) {
+        case let (s?, l?):
+            if (l.at ?? "") > s.iso { return l }
+            return BatteryReadingDisplay(percent: s.percent, at: s.stale ? s.iso : nil)
+        case let (s?, nil):
+            return BatteryReadingDisplay(percent: s.percent, at: s.stale ? s.iso : nil)
+        case let (nil, l?):
+            return l
+        case (nil, nil):
+            return nil
+        }
+    }
+}
+
+extension RingWording {
 
     /// The ring section's line for the chosen ring when iOS has it paired to this phone: the normal state
     /// once the ring has paired with the phone, as it did with the Mac.

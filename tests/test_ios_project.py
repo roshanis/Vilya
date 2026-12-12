@@ -590,6 +590,7 @@ def test_a_widget_tap_opens_today_on_its_day():
     assert (".onOpenURL { url in\n"
             "            guard WidgetShare.opensToday(url) else { return }\n"
             "            tab = .today\n"
+            "            if ring.phoneHasData { ring.preferredSource = .ring }\n"
             "            dash.open(day: WidgetShare.requestedDay(url), store: ring.dashboardStore)\n"
             "        }\n") in main
     dash = _code(APP / "DashboardModel.swift")
@@ -990,13 +991,13 @@ def test_pull_down_syncs_on_every_tab():
     today = (APP / "TodayView.swift").read_text(encoding="utf-8")
     body = re.search(r"enum PullToSync \{\n(.*?)\n\}\n", today, re.S).group(1)
     assert [line.strip() for line in body.splitlines()] == [
-        "static func run(summary: SummaryModel, dash: DashboardModel, ring: RingSyncModel) {",
+        "static func run(summary: SummaryModel, dash: DashboardModel, ring: RingSyncModel) async {",
         "summary.reload()",
         "dash.reload(store: ring.dashboardStore)",
-        "if ring.hasRing { ring.syncNow() }",
+        "if ring.hasRing { await ring.syncNowAndWait() }",
         "}",
     ]
-    pulled = ".refreshable {\n                    PullToSync.run(summary: model, dash: dash, ring: ring)\n                }"
+    pulled = ".refreshable {\n                    await PullToSync.run(summary: model, dash: dash, ring: ring)\n                }"
     for name in ["TodayView.swift", "TrendsScreen.swift", "RingScreen.swift"]:
         text = (APP / name).read_text(encoding="utf-8")
         assert text.count(".refreshable") == 1 and pulled in text, name

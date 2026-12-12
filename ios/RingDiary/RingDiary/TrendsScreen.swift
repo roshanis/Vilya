@@ -80,7 +80,7 @@ struct TrendsScreen: View {
                     scrolled = isScrolled
                 }
                 .refreshable {
-                    PullToSync.run(summary: model, dash: dash, ring: ring)
+                    await PullToSync.run(summary: model, dash: dash, ring: ring)
                 }
                 .task(id: WeekLoadKey(version: ring.phoneDataVersion, today: dash.index?.today,
                                       active: scenePhase == .active)) {
