@@ -1,0 +1,6 @@
+#!/bin/zsh
+# Unified launcher for Vilya (Roshi Ring) commands. Uses .venv/bin/python when present.
+HERE="${0:A:h}"
+PY="$HERE/.venv/bin/python"
+[[ -x "$PY" ]] || PY="python3"
+exec "$PY" "$HERE/vilya.py" "$@"
