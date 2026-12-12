@@ -321,19 +321,10 @@ public enum CardioStrainWording {
                 return "Cardio load \(scoreText) / 21 (\(strain.band), \(strain.cardioMinutes)\(Wording.unitGap)m aerobic+). \(targetSuffix)"
             }
             return "Cardio load \(scoreText) / 21 (\(strain.band)). \(targetSuffix)"
-        case .sparse:
-            let gap = strain.typicalIntervalMinutes ?? 30
-            let elevated = strain.elevatedReadingCount
-            let obs = elevated == 0
-                ? "no elevated readings"
-                : "\(elevated) elevated \(elevated == 1 ? "reading" : "readings")"
-            return "Cardio load needs 5\(Wording.unitGap)m heart rate logging (logged every ~\(gap)\(Wording.unitGap)m; \(obs)). \(targetSuffix)"
-        case .insufficient:
-            if strain.elevatedReadingCount > 0 {
-                let n = strain.elevatedReadingCount
-                return "Cardio load needs more heart rate readings today (\(n) elevated \(n == 1 ? "reading" : "readings") so far). \(targetSuffix)"
-            }
-            return "Cardio load needs more heart rate readings today. \(targetSuffix)"
+        case .sparse, .insufficient:
+            // Readings further apart than 10 minutes (the ring's usual 30) can't tell minutes of effort
+            // from a moment: no load is shown, only the target.
+            return targetOnlyLine(target: target)
         }
     }
 

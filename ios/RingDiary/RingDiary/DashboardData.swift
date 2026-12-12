@@ -38,12 +38,13 @@ struct ScoreBlock: Sendable, Equatable {
     /// Contributors the insight names as outside their normal range (`Scores.flaggedParts`): always
     /// among the rows shown above "All contributors".
     let flagged: [String]
-    /// Exact numerical breakdown and data-confidence indicator for this score (nil when no score).
-    let breakdown: ScoreBreakdown?
+    /// Readiness only: how much of the score rests on readings, when part of its weight had none
+    /// (`ScoreConfidence.readiness`).
+    let confidence: ScoreConfidence?
 
     init(score: Int?, parts: [ScorePart], insight: String, notes: [String: String] = [:],
          methodTitle: String? = nil, method: [String] = [], flagged: [String] = [],
-         breakdown: ScoreBreakdown? = nil) {
+         confidence: ScoreConfidence? = nil) {
         self.score = score
         self.parts = parts.map { Part(name: $0.name, value: $0.value) }
         // The reason arrives worded ("7h 05m asleep."): shown with the phone's own gap ("7 h 05 m").
@@ -52,7 +53,7 @@ struct ScoreBlock: Sendable, Equatable {
         self.methodTitle = methodTitle
         self.method = method
         self.flagged = flagged
-        self.breakdown = breakdown
+        self.confidence = confidence
     }
 }
 
@@ -140,8 +141,8 @@ struct DayPage: Sendable, Equatable {
     /// Sleep debt and regularity over the 7 nights up to this day; set by the store after the page is
     /// built (nil in sample pages and when the read failed).
     var balance: SleepBalance? = nil
-    /// Today's step pace compared with recent days at the same hour; set by the store for today's page.
-    var stepPace: StepPaceSummary? = nil
+    /// Today's page only: the hourly steps of the 14 days before, for the step pace line; set by the store.
+    var stepHistory: [HourlyStepDay]? = nil
     /// The morning note's body rule for this day (`DashboardDay.bodySignals`): no bedtime line then.
     let bodySignals: Bool
     /// What the morning note and the Sleep card say about tonight's bedtime (`DashboardDay.bedtimeHint`), for
@@ -154,19 +155,15 @@ struct DayPage: Sendable, Equatable {
         let s = d.scores
         let m = s.metrics
         iso = d.date.iso
-        sleep = ScoreBlock(score: s.sleep.score, parts: s.sleep.parts, insight: d.insights.sleep,
-                           breakdown: ScoreBreakdown.compute(kind: .sleep, score: s.sleep.score, parts: s.sleep.parts))
+        sleep = ScoreBlock(score: s.sleep.score, parts: s.sleep.parts, insight: d.insights.sleep)
         readiness = ScoreBlock(score: s.readiness.score, parts: s.readiness.parts, insight: d.insights.readiness,
                                notes: d.rangeText, methodTitle: DashboardWording.readinessMethodTitle,
                                method: DashboardWording.readinessMethod,
                                flagged: Scores.flaggedParts(s.readiness.ranges),
-                               breakdown: ScoreBreakdown.compute(kind: .readiness, score: s.readiness.score,
-                                                                 parts: s.readiness.parts,
-                                                                 calibrating: s.readiness.calibrating,
-                                                                 nights: s.readiness.nights))
-        activity = ScoreBlock(score: s.activity.score, parts: s.activity.parts, insight: d.insights.activity,
-                              breakdown: ScoreBreakdown.compute(kind: .activity, score: s.activity.score,
-                                                                parts: s.activity.parts))
+                               confidence: ScoreConfidence.readiness(score: s.readiness.score,
+                                                                     parts: s.readiness.parts,
+                                                                     calibrating: s.readiness.calibrating))
+        activity = ScoreBlock(score: s.activity.score, parts: s.activity.parts, insight: d.insights.activity)
         calibrating = s.readiness.calibrating
         nights = s.readiness.nights
         if let n = d.night, let start = DashboardDates.date(n.start), let end = DashboardDates.date(n.end) {

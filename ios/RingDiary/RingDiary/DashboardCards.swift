@@ -334,9 +334,9 @@ struct ScoreDetailCard: View {
         let parts = split
         VStack(alignment: .leading, spacing: Space.l) {
             ScoreHeader(title: title, score: block.score, ink: ink, label: label)
-            if let confidence = block.breakdown?.confidence, confidence.level != .high, !inProgress {
+            if let confidence = block.confidence, !inProgress {
                 Label {
-                    Text(confidence.summaryLine)
+                    Text(confidence.line)
                         .font(DashFont.caption)
                         .foregroundStyle(Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -353,10 +353,8 @@ struct ScoreDetailCard: View {
             if !parts.weakest.isEmpty {
                 VStack(alignment: .leading, spacing: Space.m) {
                     ForEach(parts.weakest) { part in
-                        let contrib = inProgress ? nil : block.breakdown?.contributor(named: part.name)
                         ContributorRow(name: DashboardWording.partLabel(part.name), value: part.value, color: color,
-                                       inProgress: inProgress, note: block.notes[part.name],
-                                       delta: contrib?.delta)
+                                       inProgress: inProgress, note: block.notes[part.name])
                     }
                 }
             }
@@ -364,15 +362,8 @@ struct ScoreDetailCard: View {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: Space.m) {
                         ForEach(parts.rest) { part in
-                            let contrib = inProgress ? nil : block.breakdown?.contributor(named: part.name)
                             ContributorRow(name: DashboardWording.partLabel(part.name), value: part.value,
-                                           color: color, inProgress: inProgress, note: block.notes[part.name],
-                                           delta: contrib?.delta)
-                        }
-                        if let breakdown = block.breakdown, !inProgress {
-                            Text("Baseline \(breakdown.baseline) + contributors = \(breakdown.score)")
-                                .font(DashFont.caption)
-                                .foregroundStyle(Ink.secondary)
+                                           color: color, inProgress: inProgress, note: block.notes[part.name])
                         }
                     }
                     .padding(.top, Space.m)
@@ -459,8 +450,6 @@ struct ContributorRow: View {
     let color: Color
     var inProgress = false
     var note: String?
-    /// Exact signed delta relative to the neutral baseline (85), shown when available.
-    var delta: Int? = nil
     @Environment(\.colorScheme) var colorScheme
 
     private var barColor: Color {
@@ -472,35 +461,11 @@ struct ContributorRow: View {
         }
     }
 
-    private var deltaText: String? {
-        guard let delta else { return nil }
-        if delta > 0 { return "+\(delta)" }
-        if delta < 0 { return "\u{2212}\(-delta)" }
-        return "0"
-    }
-
-    private var spokenValue: String {
-        let base = "\(value) out of 100"
-        let withDelta: String
-        if let delta {
-            let word = delta > 0 ? "plus \(delta)" : (delta < 0 ? "minus \(-delta)" : "0")
-            withDelta = "\(base), \(word) points"
-        } else {
-            withDelta = base
-        }
-        return note.map { "\(withDelta). \($0)" } ?? withDelta
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            HStack(alignment: .firstTextBaseline) {
                 Text(name).font(DashFont.body).foregroundStyle(Ink.primary)
                 Spacer(minLength: Space.s)
-                if let deltaText {
-                    Text(deltaText)
-                        .font(DashFont.caption.monospacedDigit())
-                        .foregroundStyle(Ink.secondary)
-                }
                 Text("\(value)").font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.secondary)
             }
             PercentBar(value: value, color: barColor)
@@ -513,7 +478,7 @@ struct ContributorRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue(spokenValue)
+        .accessibilityValue(note.map { "\(value) out of 100. \($0)" } ?? "\(value) out of 100")
     }
 }
 
@@ -1158,25 +1123,24 @@ struct ActivityCard: View {
         DashCard(title: "Activity") {
             if let steps = page.steps {
                 let target = dailyTarget
-                let goalSteps = max(1, target.stepGoal)
                 VStack(alignment: .leading, spacing: Space.s) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(Wording.steps(steps) ?? "0").font(DashFont.statNumber).foregroundStyle(Ink.primary)
                             .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)   // "10,000" never wraps
-                        Text("of \(Wording.steps(goalSteps) ?? "9,000") steps")
+                        Text("of \(Wording.steps(DashboardWording.stepGoal) ?? "10,000") steps")
                             .font(DashFont.body).foregroundStyle(Ink.secondary)
                     }
-                    PercentBar(value: min(steps * 100 / goalSteps, 100), color: Metric.activity, height: 8)
+                    PercentBar(value: min(steps * 100 / DashboardWording.stepGoal, 100), color: Metric.activity, height: 8)
                     Text(DashboardWording.activityDetails(distanceM: page.distanceM, kcal: page.kcal,
                                                           activeHours: page.activeHours))
                         .font(.footnote).foregroundStyle(Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if isToday, let pace = page.stepPace {
+                    if let pace = stepPace {
                         Text(pace.summaryLine)
                             .font(.footnote).foregroundStyle(Ink.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                                        Text(cardioOrTargetLine(target: target))
+                    Text(cardioOrTargetLine(target: target))
                         .font(.footnote).foregroundStyle(Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let asOf { asOfLine(asOf) }
@@ -1195,6 +1159,18 @@ struct ActivityCard: View {
                 if let asOf { asOfLine(asOf) }
             }
         }
+    }
+
+    /// Today's steps against the same hours of the 14 days before (`StepPaceComparison`), through the last
+    /// whole hour before the steps were read, so a morning read is never compared with a whole afternoon.
+    /// Nil before 07:00's read, after 22:00, or with fewer than 3 days to compare with.
+    private var stepPace: StepPaceSummary? {
+        guard isToday, let hourly = page.hourly, let history = page.stepHistory, let read = stepsReadAt,
+              let readAt = WallMinute(instant: read, timeZone: .current), readAt.ringDay.iso == page.iso
+        else { return nil }
+        let throughHour = readAt.hour - 1
+        return StepPaceComparison.compute(todayISO: page.iso, todayHourly: hourly, throughHour: throughHour,
+                                          history: history)
     }
 
     /// Daily step and load target aligned with Readiness, normal-range flags, and body signals (D9).

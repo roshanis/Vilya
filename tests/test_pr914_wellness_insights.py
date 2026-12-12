@@ -24,5 +24,5 @@ def test_wellness_insights_engine_and_ui_wiring():
     assert "DataCoverageCard(" in trends
     assert "\u2014" not in trends
 
-    assert "page.stepPace" in cards
-    assert "StepPaceComparison.compute(" in store
+    assert "page.stepHistory" in cards and "stepsReadAt" in cards
+    assert "StepPaceComparison.compute(" in cards and "page.stepHistory = history" in store

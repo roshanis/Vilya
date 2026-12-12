@@ -95,13 +95,7 @@ final class CardioStrainTests: XCTestCase {
         XCTAssertEqual(sparse.cardioMinutes, 0)
         XCTAssertEqual(sparse.elevatedReadingCount, 2)
         let sparseLine = CardioStrainWording.summaryLine(strain: sparse, target: .forDay(readiness: 94, flagged: true))
-        XCTAssertTrue(sparseLine.contains("5\u{00A0}m heart rate logging"), sparseLine)
-        XCTAssertTrue(sparseLine.contains("~30\u{00A0}m"), sparseLine)
-        XCTAssertTrue(sparseLine.contains("2 elevated readings"), sparseLine)
-        XCTAssertTrue(sparseLine.contains("Steady day target: 9,000 steps"), sparseLine)
-        XCTAssertFalse(sparseLine.contains("aerobic+"), sparseLine)
-        XCTAssertFalse(sparseLine.contains("(Rest"), sparseLine)
-        XCTAssertFalse(sparseLine.contains("\u{2014}"), sparseLine)
+        XCTAssertEqual(sparseLine, "Steady day target: 9,000 steps.")
     }
 
     func testSingleDefaultSnapshotIsInsufficientCoverage() {
@@ -110,8 +104,7 @@ final class CardioStrainTests: XCTestCase {
         XCTAssertFalse(one.hasMinuteCoverage)
         XCTAssertEqual(one.elevatedReadingCount, 1)
         let line = CardioStrainWording.summaryLine(strain: one, target: .forDay(readiness: 80))
-        XCTAssertTrue(line.contains("needs more heart rate readings today (1 elevated reading so far)"), line)
-        XCTAssertFalse(line.contains("aerobic+"), line)
+        XCTAssertEqual(line, CardioStrainWording.targetOnlyLine(target: .forDay(readiness: 80)))
     }
 
     func testTargetOnlyLineMatchesStepGoal() {

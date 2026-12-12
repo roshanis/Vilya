@@ -207,6 +207,8 @@ struct PersonalExperimentsCard: View {
     @State private var saveFailed = false
     @State private var showPicker = false
     @State private var chosenDays = 14
+    /// The experiment whose Remove was tapped, waiting for the confirmation.
+    @State private var removing: PersonalExperiment? = nil
 
     private var nights: [TagComparison.Night] {
         trends.map { TagComparison.Night(day: $0.iso, inBedMinutes: $0.nightMinutes, restingHR: $0.restingHR) }
@@ -279,6 +281,16 @@ struct PersonalExperimentsCard: View {
             }
         }
         .onAppear { load() }
+        .confirmationDialog("Remove this experiment?", isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                if let id = removing?.id { mutate { $0.remove(id: id) } }
+                removing = nil
+            }
+            Button("Cancel", role: .cancel) { removing = nil }
+        } message: {
+            Text("Your daily tags stay as they are.")
+        }
     }
 
     private func experimentRow(_ exp: PersonalExperiment) -> some View {
@@ -319,7 +331,7 @@ struct PersonalExperimentsCard: View {
                     .font(DashFont.caption.weight(.semibold))
                 }
                 Button("Remove", role: .destructive) {
-                    mutate { $0.remove(id: exp.id) }
+                    removing = exp
                 }
                 .font(DashFont.caption)
             }
