@@ -38,9 +38,12 @@ struct ScoreBlock: Sendable, Equatable {
     /// Contributors the insight names as outside their normal range (`Scores.flaggedParts`): always
     /// among the rows shown above "All contributors".
     let flagged: [String]
+    /// Exact numerical breakdown and data-confidence indicator for this score (nil when no score).
+    let breakdown: ScoreBreakdown?
 
     init(score: Int?, parts: [ScorePart], insight: String, notes: [String: String] = [:],
-         methodTitle: String? = nil, method: [String] = [], flagged: [String] = []) {
+         methodTitle: String? = nil, method: [String] = [], flagged: [String] = [],
+         breakdown: ScoreBreakdown? = nil) {
         self.score = score
         self.parts = parts.map { Part(name: $0.name, value: $0.value) }
         // The reason arrives worded ("7h 05m asleep."): shown with the phone's own gap ("7 h 05 m").
@@ -49,6 +52,7 @@ struct ScoreBlock: Sendable, Equatable {
         self.methodTitle = methodTitle
         self.method = method
         self.flagged = flagged
+        self.breakdown = breakdown
     }
 }
 
@@ -148,12 +152,19 @@ struct DayPage: Sendable, Equatable {
         let s = d.scores
         let m = s.metrics
         iso = d.date.iso
-        sleep = ScoreBlock(score: s.sleep.score, parts: s.sleep.parts, insight: d.insights.sleep)
+        sleep = ScoreBlock(score: s.sleep.score, parts: s.sleep.parts, insight: d.insights.sleep,
+                           breakdown: ScoreBreakdown.compute(kind: .sleep, score: s.sleep.score, parts: s.sleep.parts))
         readiness = ScoreBlock(score: s.readiness.score, parts: s.readiness.parts, insight: d.insights.readiness,
                                notes: d.rangeText, methodTitle: DashboardWording.readinessMethodTitle,
                                method: DashboardWording.readinessMethod,
-                               flagged: Scores.flaggedParts(s.readiness.ranges))
-        activity = ScoreBlock(score: s.activity.score, parts: s.activity.parts, insight: d.insights.activity)
+                               flagged: Scores.flaggedParts(s.readiness.ranges),
+                               breakdown: ScoreBreakdown.compute(kind: .readiness, score: s.readiness.score,
+                                                                 parts: s.readiness.parts,
+                                                                 calibrating: s.readiness.calibrating,
+                                                                 nights: s.readiness.nights))
+        activity = ScoreBlock(score: s.activity.score, parts: s.activity.parts, insight: d.insights.activity,
+                              breakdown: ScoreBreakdown.compute(kind: .activity, score: s.activity.score,
+                                                                parts: s.activity.parts))
         calibrating = s.readiness.calibrating
         nights = s.readiness.nights
         if let n = d.night, let start = DashboardDates.date(n.start), let end = DashboardDates.date(n.end) {
