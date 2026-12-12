@@ -329,6 +329,7 @@ struct TodayView: View {
             VitalsCard(page: page, isToday: isToday).id("vitals")
             ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf).id("activity")
             ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() }).id("day")
+            DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() }).id("timeline")
             // The card follows the clock, read again every minute: before the wake-up time, today's card is for
             // yesterday (an evening's tags tapped after midnight). Its day, its nights and whether last night is
             // in all come from that one moment, never from the day the day list was last read on, so a page
@@ -825,5 +826,182 @@ private struct SmartNudgeRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .dashCard()
+    }
+}
+
+// MARK: - Interactive daily timeline
+
+private struct DailyTimelineCard: View {
+    let page: DayPage
+    let readsTags: Bool
+    var onScrub: () -> Void = {}
+
+    @State private var scrubMinute: Int? = nil
+    @State private var tagsForDay: [TagKind] = []
+    @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 110
+
+    private var timeline: DailyTimeline {
+        let wakeMinute: Int? = page.night.map { n in
+            let c = DashboardDates.calendar.dateComponents([.hour, .minute], from: n.end)
+            return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        }
+        let hrPts = page.dayHR.map { p -> TimelinePoint in
+            let c = DashboardDates.calendar.dateComponents([.hour, .minute], from: p.time)
+            return TimelinePoint(minuteOfDay: (c.hour ?? 0) * 60 + (c.minute ?? 0), value: p.value)
+        }
+        let stressPts = page.stress.map { p -> TimelinePoint in
+            let c = DashboardDates.calendar.dateComponents([.hour, .minute], from: p.time)
+            return TimelinePoint(minuteOfDay: (c.hour ?? 0) * 60 + (c.minute ?? 0), value: p.value)
+        }
+        return DailyTimelineBuilder.build(
+            wakeMinute: wakeMinute,
+            asleepMinutes: page.night?.asleep,
+            hourlySteps: page.hourly,
+            dayHR: hrPts,
+            dayStress: stressPts,
+            tags: tagsForDay
+        )
+    }
+
+    var body: some View {
+        let tl = timeline
+        if tl.hasContent {
+            let maxStep = max(500.0, Double(tl.hourlySteps.max() ?? 0))
+            DashCard(title: "Daily timeline") {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    if let m = scrubMinute {
+                        Text(tl.reading(at: m).summaryLine)
+                            .font(DashFont.caption.monospacedDigit())
+                            .foregroundStyle(Ink.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        ChartCaption("Drag across the timeline to inspect heart rate, stress and steps.")
+                    }
+
+                    Chart {
+                        ForEach(0..<24, id: \.self) { h in
+                            if h < tl.hourlySteps.count, tl.hourlySteps[h] > 0 {
+                                let norm = min(100.0, Double(tl.hourlySteps[h]) / maxStep * 85.0)
+                                RectangleMark(
+                                    xStart: .value("Hour", Double(h) + 0.15),
+                                    xEnd: .value("Hour", Double(h) + 0.85),
+                                    yStart: .value("Level", 0.0),
+                                    yEnd: .value("Level", norm)
+                                )
+                                .foregroundStyle(Metric.activity.opacity(0.32))
+                                .cornerRadius(2)
+                            }
+                        }
+                        ForEach(Array(tl.stressPoints.enumerated()), id: \.offset) { _, p in
+                            PointMark(
+                                x: .value("Hour", Double(p.minuteOfDay) / 60.0),
+                                y: .value("Level", min(100.0, p.value))
+                            )
+                            .foregroundStyle(Metric.stress)
+                            .symbolSize(24)
+                        }
+                        ForEach(Array(tl.hrPoints.enumerated()), id: \.offset) { _, p in
+                            let normHR = max(0.0, min(100.0, (p.value - 40.0) / 140.0 * 100.0))
+                            LineMark(
+                                x: .value("Hour", Double(p.minuteOfDay) / 60.0),
+                                y: .value("Level", normHR)
+                            )
+                            .foregroundStyle(Metric.heartRate)
+                            .lineStyle(StrokeStyle(lineWidth: 2))
+                        }
+                        if let m = scrubMinute {
+                            RuleMark(x: .value("Selected", Double(m) / 60.0))
+                                .foregroundStyle(Ink.primary.opacity(0.65))
+                                .lineStyle(StrokeStyle(lineWidth: 1.5))
+                        }
+                    }
+                    .chartXScale(domain: 0.0...24.0)
+                    .chartYScale(domain: 0.0...100.0)
+                    .chartYAxis(.hidden)
+                    .chartXAxis {
+                        AxisMarks(values: [0, 6, 12, 18, 24]) { val in
+                            AxisValueLabel {
+                                if let h = val.as(Int.self) {
+                                    Text(String(format: "%02d:00", h == 24 ? 0 : h))
+                                        .font(DashFont.axis)
+                                        .foregroundStyle(Ink.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .frame(height: chartHeight)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Daily timeline of heart rate, steps and stress")
+                    .accessibilityValue(tl.events.isEmpty
+                        ? "Readings recorded through the day."
+                        : tl.events.map { "\($0.timeLabel) \($0.title)" }.joined(separator: ", "))
+                    .chartOverlay { proxy in
+                        GeometryReader { geo in
+                            Rectangle().fill(.clear).contentShape(Rectangle())
+                                .gesture(
+                                    DragGesture(minimumDistance: 0)
+                                        .onChanged { value in
+                                            onScrub()
+                                            let origin = proxy.plotFrame.map { geo[$0].origin.x } ?? 0
+                                            let x = value.location.x - origin
+                                            if let hour: Double = proxy.value(atX: x) {
+                                                let clamped = max(0.0, min(23.98, hour))
+                                                scrubMinute = Int((clamped * 60.0).rounded())
+                                            }
+                                        }
+                                        .onEnded { _ in
+                                            scrubMinute = nil
+                                        }
+                                )
+                        }
+                    }
+
+                    ChartCaption("Heart rate, hourly steps and stress from midnight to midnight.")
+
+                    HStack(spacing: Space.m) {
+                        Label("HR", systemImage: "heart.fill").foregroundStyle(Metric.heartRateInk)
+                        Label("Steps", systemImage: "figure.walk").foregroundStyle(Metric.activityInk)
+                        Label("Stress", systemImage: "waveform.path.ecg").foregroundStyle(Metric.stressInk)
+                    }
+                    .font(DashFont.caption)
+
+                    if !tl.events.isEmpty {
+                        VStack(alignment: .leading, spacing: Space.xs) {
+                            ForEach(tl.events) { ev in
+                                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                                    Text(ev.timeLabel)
+                                        .font(DashFont.caption.monospacedDigit())
+                                        .foregroundStyle(Ink.secondary)
+                                        .frame(width: 44, alignment: .leading)
+                                    Image(systemName: ev.kind.symbol)
+                                        .font(DashFont.caption)
+                                        .foregroundStyle(Ink.secondary)
+                                        .frame(width: 16)
+                                    Text(ev.detail.map { "\(ev.title) (\($0))" } ?? ev.title)
+                                        .font(DashFont.body)
+                                        .foregroundStyle(Ink.primary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+
+                    if !tl.loggedTags.isEmpty {
+                        ChartCaption("Logged tags: \(tl.loggedTags.map(\.label).joined(separator: ", ")).")
+                    }
+                }
+            }
+            .onAppear { loadTags() }
+            .onChange(of: page.iso) { _, _ in loadTags() }
+        }
+    }
+
+    private func loadTags() {
+        guard readsTags else { tagsForDay = []; return }
+        if let log = DayTagStore.read().shownLog {
+            tagsForDay = TagKind.allCases.filter { log.tags(on: page.iso).contains($0) }
+        } else {
+            tagsForDay = []
+        }
     }
 }
