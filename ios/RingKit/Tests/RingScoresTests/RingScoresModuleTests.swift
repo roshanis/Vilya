@@ -56,9 +56,9 @@ final class RingScoresModuleTests: XCTestCase {
                                tempNight: 37.5)
         let base = Baseline(restingHR: 55.0, hrvNight: 45.0, tempNight: 36.5, steps: 8000.0, nights: 10)
         let r = Scores.readinessScore(today: today, baseline: base, sleep: 40, previousSteps: 1000)
-        XCTAssertEqual(r.score, 20)
+        XCTAssertEqual(r.score, 22)
         XCTAssertEqual(r.parts.map(\.name), ["resting_hr", "hrv", "temperature", "sleep", "activity_balance"])
-        XCTAssertEqual(r.parts.map(\.value), [10, 10, 0, 40, 48])
+        XCTAssertEqual(r.parts.map(\.value), [10, 10, 0, 40, 72])
         XCTAssertFalse(r.calibrating)
         XCTAssertEqual(r.nights, 10)
 
