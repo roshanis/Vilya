@@ -45,7 +45,7 @@ def test_day_metrics(db):
     m = store.day_metrics(db, d)
     assert m["steps"] == 9000
     assert m["active_hours"] == 2
-    assert m["resting_hr"] == 50
+    assert m["resting_hr"] == 51.0
     assert m["hrv_night"] == 45
     assert m["temp_night"] == pytest.approx(35.2)
 

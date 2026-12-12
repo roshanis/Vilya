@@ -14,7 +14,7 @@ All times are the ring's own clock, which every sync sets to the Mac's local tim
 |---|---|---|
 | Steps, calories, distance | The ring's activity history (command 0x43), computed by the firmware. | One value per 15-minute slot with activity. |
 | Heart rate | The ring's heart-rate log (0x15). | Every 30 minutes with the profile in `ring_sync.py`. Companion apps offer 5 to 60 minutes in steps of 5; only 10 and 30 minutes have been used with the ring tested. |
-| Resting heart rate | Computed here: the lowest heart-rate reading during the night (see [SCORES.md](SCORES.md)). | Once per night. With a 30-minute interval this is the lowest of a small number of readings. |
+| Resting heart rate | Computed here: the median of the lowest 3 valid heart-rate readings during the night (see [SCORES.md](SCORES.md)). | Once per night. Protects against a single loose-fit low reading. |
 | HRV | The ring's HRV history (0x39), in milliseconds. How the firmware computes it is not documented. | 30-minute slots. |
 | Stress | The ring's stress history (0x37), a value from 1 to 100. Its meaning is not documented. | 30-minute slots. The sync asks for the current day only, so days without a sync have no stress data. Whether this firmware answers for earlier days has not been tested. |
 | SpO2 | The ring's SpO2 history (big-data type 0x2A). The ring sends a minimum and a maximum per hour; this project shows their mean. | Hourly. |
