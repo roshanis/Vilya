@@ -28,6 +28,23 @@ Only Claude (Anthropic's coding agent, commits as
 4. Leave the pull request open. Claude will review, test and merge it,
    or explain what needs to change.
 
+## Every pull request: README and tests
+
+This applies to every coding agent (Google Antigravity, Codex, Claude)
+and to every pull request, however small:
+
+- **Tests.** Add or update tests for everything the change adds or
+  alters, so each new function is run by a test and the tests show it
+  works. Test behaviour (what goes in, what comes out), not the source
+  text. Run the whole suite before you open the pull request and say in
+  the description what you ran.
+- **README.** Update `README.md` when the change adds, removes or
+  changes something a person can see or use. Add a `CHANGELOG.md` entry
+  under "Unreleased", and update the page in `docs/` that describes the
+  feature.
+
+A pull request without these is sent back or reworked before it merges.
+
 ## Content rules
 
 - Never commit health data, databases, backups, exports or logs.

@@ -76,6 +76,10 @@ sent to the ring, or changes the guard, say so plainly at the top of the pull
 request. These changes need extra review and are never merged without a
 test on a real ring by a maintainer.
 
+## Every pull request: README and tests
+
+Every pull request adds or updates tests for what it changes, so each new function is run by a test, and updates `README.md` (plus `CHANGELOG.md` and the matching page in `docs/`) when it changes something a person can see or use. A pull request without these is sent back.
+
 ## Running the tests
 
 Python 3.11 or 3.12:
