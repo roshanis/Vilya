@@ -70,7 +70,7 @@ vendor/               Locally bundled Chart.js for the offline Mac dashboard
 
 These steps are for macOS. They come from the scripts in this repository (you can also use `./vilya <command>` as a shorthand for the common steps).
 
-1. **Install.** Clone and set up `.venv` as in the demo section above.
+1. **Install.** Clone and set up `.venv` as in the demo section above. The scripts use zsh and the `sqlite3` tool, which come with every Mac. A script started with `sh` or `bash` restarts itself with zsh, and when `.venv` or `sqlite3` is missing it says what to run instead of stopping with a shell error.
 2. **Free the ring.** The ring talks to one device at a time. Close the ring's phone app, or turn off Bluetooth on the phone.
 3. **Pin your ring, once, by hand.** With the ring next to the Mac and not connected to a phone, run `./vilya pin` (or `.venv/bin/python mac/read_connected.py --pin`) in Terminal and type the last 4 characters of the ring's name.
 4. **First sync, from Terminal.app.** Wear the ring near the Mac and run `./vilya sync` (or `./scripts/ring_sync.sh`). The first time, macOS asks whether Terminal may use Bluetooth. Allow it, then run the script again if it gave up. The script:
@@ -119,13 +119,12 @@ For example `./vilya settings heart-rate 15`, `./vilya settings spo2 off` or `./
 
 ### Known rough edges
 
-- The scripts assume zsh, the `.venv` folder and the macOS `sqlite3` tool.
 - The sync connects only to the ring pinned on this Mac (`ring-pin.local.json`). Without a pin it connects to none. The hand-run tools in `tools/` still choose a ring by its name.
 - The helper app and the launchd jobs contain the full path of the project folder. If you move the folder, run `./scripts/autosync_install.sh --rebuild-app`. A rebuilt app is a new app to macOS, so it asks again whether "Ring Sync" may use Bluetooth. Without `--rebuild-app` the installer keeps an existing app for that reason.
 - If you installed the automatic morning sync before the programs moved into `mac/` and `scripts/`, its helper app still points at the old place of `auto_sync.sh` and the morning sync does nothing. Run `./scripts/autosync_install.sh --rebuild-app` once and allow Bluetooth for "Ring Sync" again. Your data (`ring.db`, `backups/`, `logs/`) stays where it is.
 - macOS can pair with the ring as if it were a mouse and then keep it connected. What triggers this is not established. `tools/probe.py`, which reads every Bluetooth characteristic of the ring, may be one cause. `tools/unpair_ring.py` removes that pairing (dry run by default). It uses an undocumented macOS interface.
 - The ring's clock is set to local time. Moving it backwards, for example after travelling west, was seen to discard that day's activity data.
-- `scripts/ring_check.sh` and the scripts in `tools/` are diagnostics from development. `scripts/ring_check.sh` also needs two extra Python packages and the macOS Input Monitoring permission. Install the packages in the same command as the others, so that pip picks matching versions: `.venv/bin/pip install -r requirements.txt hidapi pyobjc-framework-Quartz`.
+- `scripts/ring_check.sh` and the scripts in `tools/` are diagnostics from development. To also record the Mac's keyboard, mouse and media-key events during its window, `scripts/ring_check.sh` needs two extra Python packages and the macOS Input Monitoring permission (macOS asks the first time). Install the packages with `.venv/bin/pip install -r requirements-diagnostics.txt`, which installs them together with the others so that pip picks matching versions. Without them the check still runs and says that the Mac's input events are left out.
 
 ## Supported rings
 

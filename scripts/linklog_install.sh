@@ -1,4 +1,6 @@
 #!/bin/zsh
+# Needs zsh (every Mac has /bin/zsh). Started with sh or bash by mistake: run again with zsh.
+[ -n "$ZSH_VERSION" ] || { [ -x /bin/zsh ] && exec /bin/zsh "$0" "$@"; echo "This script needs zsh, which comes with macOS (/bin/zsh)." >&2; exit 1; }
 # Installs ONLY the 5-minute link logger (never touches the morning-sync schedule).
 # Safe to run more than once. Run from the project folder: ./scripts/linklog_install.sh
 SCRIPT_DIR="${0:A:h}"

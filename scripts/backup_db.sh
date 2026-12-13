@@ -1,4 +1,6 @@
 #!/bin/zsh
+# Needs zsh (every Mac has /bin/zsh). Started with sh or bash by mistake: run again with zsh.
+[ -n "$ZSH_VERSION" ] || { [ -x /bin/zsh ] && exec /bin/zsh "$0" "$@"; echo "This script needs zsh, which comes with macOS (/bin/zsh)." >&2; exit 1; }
 # Consistent daily copy of ring.db: local (backups/daily/) + iCloud Drive (off-Mac), gzip-compressed
 # as ring-YYYY-MM-DD.db.gz. Skips writing a new copy when ring.db is unchanged since the newest
 # verified local backup (still syncing to iCloud if iCloud lacks that file).
@@ -9,6 +11,10 @@
 #   ./scripts/backup_db.sh --today-only  only today.json (after the morning note changed it)
 #   ./scripts/backup_db.sh --no-today    only the ring.db backups (today.json is not rebuilt yet)
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
+if ! command -v sqlite3 >/dev/null 2>&1; then
+  echo "The sqlite3 tool is missing. It comes with macOS (/usr/bin/sqlite3); elsewhere install the sqlite3 package."
+  exit 1
+fi
 ICLOUD="${RING_ICLOUD_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs}"
 DEST="$ICLOUD/Colmi Ring Backups"
 # The iCloud copy can be turned off: ./vilya settings icloud off (settings.local.json, mac/settings.py).

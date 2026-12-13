@@ -89,7 +89,7 @@ def test_each_script_works_from_the_project_folder(name, tmp_path):
     (proj / "scripts").mkdir(parents=True)
     head = []
     for ln in text.splitlines():
-        if ln.startswith("#") or ln.strip() in ("", "set -e"):
+        if ln.startswith("#") or ln.strip() in ("", "set -e") or "ZSH_VERSION" in ln:  # the restart-with-zsh line
             continue
         head.append(ln)
         if "cd " in ln:

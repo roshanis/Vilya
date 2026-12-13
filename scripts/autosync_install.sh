@@ -1,4 +1,6 @@
 #!/bin/zsh
+# Needs zsh (every Mac has /bin/zsh). Started with sh or bash by mistake: run again with zsh.
+[ -n "$ZSH_VERSION" ] || { [ -x /bin/zsh ] && exec /bin/zsh "$0" "$@"; echo "This script needs zsh, which comes with macOS (/bin/zsh)." >&2; exit 1; }
 # Installs the morning ring auto-sync. Undo with ./scripts/autosync_uninstall.sh
 set -e
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"; DIR="$PWD"
