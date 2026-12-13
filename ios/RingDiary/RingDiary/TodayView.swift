@@ -620,11 +620,6 @@ struct BarDayTitle: View {
                 .tint(Ink.primary)
                 .accessibilityLabel("Day shown")
                 .accessibilityValue(title)
-                .onTapGesture(count: 2) {
-                    if let today = dash.today, dash.selected != today, dash.days.contains(today) {
-                        dash.choose(today, store: store)
-                    }
-                }
             } else {
                 Text(title)
                     .font(.headline)

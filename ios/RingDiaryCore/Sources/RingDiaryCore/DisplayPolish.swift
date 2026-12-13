@@ -190,7 +190,7 @@ public enum SyncStageKind: String, CaseIterable, Equatable, Sendable {
     public var label: String {
         switch self {
         case .connecting: return "Connecting…"
-        case .discovering: return "Finding ring services…"
+        case .discovering: return "Getting ready…"
         case .battery: return "Reading battery…"
         case .sleep: return "Reading sleep…"
         case .heartRate: return "Reading heart rate…"

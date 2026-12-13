@@ -35,7 +35,8 @@ def test_today_trends_and_ring_polish_controls_are_wired():
     cards = (APP / "DashboardCards.swift").read_text(encoding="utf-8")
     assert ".contextMenu" in cards
     assert "ScoreComparison.compute(" in cards
-    assert ".onTapGesture(count: 2)" in cards
+    # No hidden double-tap on the day title: it sits on the day menu and could keep it from opening.
+    assert ".onTapGesture(count: 2)" not in cards
     assert "Return to today" in cards
     assert "UnitFormatting.activityDetails(" in cards
     assert "undoLog" in cards

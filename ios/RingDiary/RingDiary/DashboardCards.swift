@@ -80,8 +80,6 @@ struct DayHeader: View {
             }
             SubtitleLine(text: subtitle, updating: updating)
         }
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { jumpToToday() }
         .padding(.leading, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
