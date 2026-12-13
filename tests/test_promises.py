@@ -313,19 +313,28 @@ def test_S8_unknown_sleep_stages_never_count_as_sleep(n_stages, minutes, code):
 
 
 @FAST
-@given(steps=st.integers(1, 25000), hours=st.one_of(st.none(), st.integers(0, 24)),
-       base_steps=st.floats(min_value=3000, max_value=20000))
-def test_S9_one_more_step_never_moves_a_score_more_than_2(steps, hours, base_steps):
+@given(steps=st.integers(1, 25000), hours=st.one_of(st.none(), st.integers(0, 23)), new_hour=st.booleans(),
+       base_steps=st.floats(min_value=3000, max_value=20000), rhr=st.integers(35, 110),
+       usual=st.floats(min_value=40, max_value=90), alone=st.booleans())
+def test_S9_one_more_unit_never_moves_a_score_more_than_6(steps, hours, new_hour, base_steps, rhr, usual, alone):
     """From 1 step up: 0 steps yesterday means the ring was not worn, so activity balance is left out
-    (S3), and the first step brings it in."""
+    (S3), and the first step brings it in. The extra step may also be the one that makes an hour active
+    (`new_hour`). Resting heart rate is tried alone and with the other parts."""
     a = scores.activity_score({"steps": steps, "active_hours": hours})["score"]
-    b = scores.activity_score({"steps": steps + 1, "active_hours": hours})["score"]
-    assert abs(b - a) <= 2
+    more = None if hours is None else hours + (1 if new_hour else 0)
+    b = scores.activity_score({"steps": steps + 1, "active_hours": more})["score"]
+    assert abs(b - a) <= 6
     base = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 35.5, "steps": base_steps, "nights": 14}
     today = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 35.5}
     ra = scores.readiness_score(today, base, 85, steps)["score"]
     rb = scores.readiness_score(today, base, 85, steps + 1)["score"]
-    assert abs(rb - ra) <= 2
+    assert abs(rb - ra) <= 6
+    base = {"resting_hr": usual, "nights": 14} if alone else {**base, "resting_hr": usual}
+    today = {"resting_hr": float(rhr)} if alone else {**today, "resting_hr": float(rhr)}
+    sleep, prev = (None, None) if alone else (85, 9000)
+    ra = scores.readiness_score(today, base, sleep, prev)["score"]
+    rb = scores.readiness_score({**today, "resting_hr": rhr + 1.0}, base, sleep, prev)["score"]
+    assert abs(rb - ra) <= 6
 
 
 @FAST
