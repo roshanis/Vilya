@@ -16,7 +16,9 @@ Every expected output comes from running parsers.py. The inputs are synthetic on
 Real ring data (ring.db, backups, exports, logs, tests/vectors-private/) is never read.
 """
 import argparse
+import ast
 import json
+import operator
 import random
 import re
 import sys
@@ -133,6 +135,64 @@ def vector_cases():
     return cases
 
 
+_SAFE_BINOPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+}
+_SAFE_UNARYOPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+def _safe_eval_expr(expr: str, namespace: dict):
+    """Evaluate a small allowlisted AST subset for DECODER-NOTES.md inputs (never calls eval())."""
+    tree = ast.parse(expr, mode="eval")
+
+    def walk(node):
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            if node.id not in namespace:
+                raise RuntimeError(f"disallowed name in DECODER-NOTES expression: {node.id!r}")
+            return namespace[node.id]
+        if isinstance(node, ast.List):
+            return [walk(e) for e in node.elts]
+        if isinstance(node, ast.Tuple):
+            return tuple(walk(e) for e in node.elts)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _SAFE_UNARYOPS:
+            return _SAFE_UNARYOPS[type(node.op)](walk(node.operand))
+        if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_BINOPS:
+            return _SAFE_BINOPS[type(node.op)](walk(node.left), walk(node.right))
+        if isinstance(node, ast.Subscript):
+            target = walk(node.value)
+            if isinstance(node.slice, ast.Slice):
+                lo = None if node.slice.lower is None else walk(node.slice.lower)
+                hi = None if node.slice.upper is None else walk(node.slice.upper)
+                st = None if node.slice.step is None else walk(node.slice.step)
+                return target[slice(lo, hi, st)]
+            return target[walk(node.slice)]
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and node.value.id == "bytes" and node.attr == "fromhex":
+                return bytes.fromhex
+            raise RuntimeError(f"disallowed attribute access: {ast.dump(node)}")
+        if isinstance(node, ast.Call):
+            if node.keywords:
+                raise RuntimeError(f"keyword arguments not allowed: {expr!r}")
+            fn = walk(node.func)
+            if not callable(fn):
+                raise RuntimeError(f"non-callable in DECODER-NOTES expression: {expr!r}")
+            return fn(*(walk(a) for a in node.args))
+        raise RuntimeError(f"disallowed AST node {type(node).__name__} in: {expr!r}")
+
+    return walk(tree)
+
+
 def note_cases():
     """Evaluate every distinguishing input of docs/DECODER-NOTES.md and record each decoder call."""
     cases = []
@@ -161,7 +221,7 @@ def note_cases():
                 continue
             found += 1
             try:
-                eval(span, {"__builtins__": {}}, namespace)  # the project's own documentation
+                _safe_eval_expr(span, namespace)
             except ValueError:
                 pass  # parse_pref raising is recorded below as "raises"
         if not found:

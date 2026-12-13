@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:;">
 <title>Ring Dashboard</title>
 <script>__CHARTJS__</script>
 <style>
@@ -121,7 +122,7 @@ const draw = (id,cfg) => { charts[id]?.destroy(); delete charts[id]; if(cfg && w
 (function meta(){
   const b = DATA.last_battery, P = DATA.battery_proj || {};
   const bc = b==null?'var(--faint)': (P.warn || b<=5)?'var(--bad)': b<40?'var(--warn)':'var(--good)';
-  const left = P.hours_left!=null ? (P.hours_left<48 ? ` · ~${Math.round(P.hours_left)} h left` : ` · ~${P.days_left} days left`) : '';
+  const left = P.hours_left!=null ? (P.hours_left<48 ? ` · ~${Math.round(P.hours_left)} h left` : ` · ~${esc(P.days_left)} days left`) : '';
   $('meta').innerHTML =
     `<span class="pill"><span class="dot" style="background:${bc}"></span>Battery <b>${esc(DATA.battery_label||'–')}</b>${left}</span>`+
     `<span class="pill">Last sync <b>${esc(DATA.last_sync||'never')}</b></span>`+
@@ -139,8 +140,8 @@ function baseline(idx, key){
 
 /* ---------- score cards ---------- */
 function gauge(score,color){
-  const r=38,c=2*Math.PI*r,p=score==null?0:Math.max(0,Math.min(1,score/100));
-  return `<svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="score ${score??'none'}">
+  const r=38,c=2*Math.PI*r,p=score==null?0:Math.max(0,Math.min(1,Number(score)/100||0));
+  return `<svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="score ${esc(score??'none')}">
    <circle cx="46" cy="46" r="${r}" fill="none" stroke="${C('chip')}" stroke-width="9"/>
    <circle cx="46" cy="46" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
      stroke-dasharray="${c*p} ${c}" transform="rotate(-90 46 46)"/></svg>`;
@@ -169,9 +170,10 @@ function scoreCard(key,title,color,d){
   if(key==='activity' && activityInProgress(d.date,localDay,DATA.last_sync)){lbl='In progress';lc='var(--mute)';}
   const parts=Object.entries(s.parts||{});
   const bars = parts.length ? `<div class="bars">${parts.map(([k,v])=>{
-      const col = v>=80?color:v>=60?C('warn'):C('bad');
+      const nv = Math.max(0, Math.min(100, Number(v) || 0));
+      const col = nv>=80?color:nv>=60?C('warn'):C('bad');
       const line = key==='readiness' ? d.range_text?.[k] : null;   // the normal-range status (docs/SCORES.md)
-      return `<div class="bar"><span>${esc(PART[k]||k)}</span><span class="t"><i style="width:${v}%;background:${col}"></i></span><b>${v}</b></div>`
+      return `<div class="bar"><span>${esc(PART[k]||k)}</span><span class="t"><i style="width:${nv}%;background:${col}"></i></span><b>${esc(v)}</b></div>`
         + (line!=null ? `<div class="rangeline">${esc(line)}</div>` : '')}).join('')}</div>` : '';
   return `<section class="card s4"><h2>${title}</h2>
     <div class="score">${gauge(s.score,color)}<div><div class="big">${fmt(s.score)}</div><div class="lbl" style="color:${lc}">${lbl}</div></div></div>
@@ -259,10 +261,12 @@ function activity(d){
   const m=d.metrics, steps=m.steps, h=d.intraday.steps_hourly;
   if(steps==null){ $('act').innerHTML='<div class="empty">No step data for this day.</div>'; draw('cSteps',null); $('cSteps').style.display='none'; return; }
   $('cSteps').style.display='';
-  const pct=Math.min(100,steps/10000*100);
-  const actMeta=[m.distance_m!=null?(m.distance_m/1000).toFixed(2)+' km':null,d.intraday.kcal!=null?fmt(d.intraday.kcal)+' kcal':null,`${m.active_hours??0} active h`].filter(Boolean).join(' · ');
-  $('act').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:baseline"><div><span style="font-size:26px;font-weight:700">${steps.toLocaleString()}</span> <span style="color:var(--mute)">/ 10,000 steps</span></div>
-    <div style="color:var(--mute);font-size:13px">${actMeta}</div></div>
+  const nSteps = Number(steps);
+  const pct = Number.isFinite(nSteps) ? Math.max(0, Math.min(100, nSteps/10000*100)) : 0;
+  const distKm = m.distance_m!=null && Number.isFinite(Number(m.distance_m)) ? (Number(m.distance_m)/1000).toFixed(2)+' km' : null;
+  const actMeta=[distKm,d.intraday.kcal!=null?fmt(d.intraday.kcal)+' kcal':null,`${m.active_hours??0} active h`].filter(Boolean).join(' · ');
+  $('act').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:baseline"><div><span style="font-size:26px;font-weight:700">${esc(steps.toLocaleString())}</span> <span style="color:var(--mute)">/ 10,000 steps</span></div>
+    <div style="color:var(--mute);font-size:13px">${esc(actMeta)}</div></div>
     <div class="goal"><i style="width:${pct}%"></i></div>`;
   draw('cSteps',{type:'bar',data:{labels:[...Array(24).keys()].map(i=>String(i).padStart(2,'0')),datasets:[{data:h||[],backgroundColor:C('act'),borderRadius:4,maxBarThickness:18}]},
     options:opts({scales:{x:{ticks:{color:C('faint'),maxTicksLimit:8,maxRotation:0},grid:{display:false}},y:{ticks:{color:C('faint')},grid:{color:C('line')}}}})});

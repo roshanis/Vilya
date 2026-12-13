@@ -25,6 +25,7 @@ SYNC_STALE = timedelta(days=3)
 BACKUP_LATE = timedelta(days=2)
 LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
 AUTOSYNC_LABEL = "local.colmi-ring.autosync"
+LAUNCHER_MARK = b"/RingSync.app/Contents/MacOS/RingSync"  # in scripts/ringsync_launcher.c (APP_TAIL)
 
 
 def ago(then: datetime, now: datetime) -> str:
@@ -149,8 +150,9 @@ def check_phone_summary(path: Path, now: datetime):
 
 
 def check_autosync(agents: Path, home: Path | None = None):
-    """Installed or not, and whether the launchd job still starts the RingSync.app in this folder (after
-    the project folder was moved it starts one that is no longer there). Prints no path."""
+    """Installed or not, and whether it starts the morning sync in this folder. Two ways it can't:
+    the launchd job starts the RingSync.app of another folder (the project folder was moved), or the app
+    is one built before the scripts moved into scripts/, which starts a file that is gone. Prints no path."""
     plist = agents / f"{AUTOSYNC_LABEL}.plist"
     if not plist.is_file():
         return [(CHECK, "Auto sync", "not installed (./scripts/autosync_install.sh)")]
@@ -163,6 +165,16 @@ def check_autosync(agents: Path, home: Path | None = None):
         if not args or str(args[-1]).rstrip("/") != str(home / "RingSync.app"):
             return [(PROBLEM, "Auto sync", "installed for another folder (moved?): run ./scripts/autosync_install.sh "
                      "in this folder")]
+        launcher = home / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
+        try:
+            binary = launcher.read_bytes()
+        except OSError:
+            binary = None  # no helper app to read: nothing to say about it here
+        # Today's launcher finds the script beside itself (no path in it); an older one holds a full path.
+        if binary is not None and LAUNCHER_MARK not in binary \
+                and str(home / "scripts" / "auto_sync.sh").encode() not in binary:
+            return [(PROBLEM, "Auto sync", "the helper app points at an old place, so the morning sync does nothing "
+                                           "(./scripts/autosync_install.sh --rebuild-app)")]
     return [(OK, "Auto sync", "installed")]
 
 

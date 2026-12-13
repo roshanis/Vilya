@@ -11,6 +11,7 @@
 #   ./scripts/backup_db.sh --today-only  only today.json (after the morning note changed it)
 #   ./scripts/backup_db.sh --no-today    only the ring.db backups (today.json is not rebuilt yet)
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
+umask 077
 if ! command -v sqlite3 >/dev/null 2>&1; then
   echo "The sqlite3 tool is missing. It comes with macOS (/usr/bin/sqlite3); elsewhere install the sqlite3 package."
   exit 1
@@ -26,6 +27,9 @@ ICLOUD_MSG=$("$PY" mac/settings.py icloud-check 2>&1); case $? in
   1) USE_ICLOUD=0; ICLOUD_WHY="turned off (./vilya settings icloud on turns it back on)" ;;
   *) USE_ICLOUD=0; ICLOUD_WHY="skipped: the settings could not be read (${ICLOUD_MSG:-no message})" ;;
 esac
+if [[ "${RING_DISABLE_ICLOUD:-0}" == "1" ]]; then  # the same switch for one run, from the environment
+  USE_ICLOUD=0; ICLOUD_WHY="turned off for this run (RING_DISABLE_ICLOUD=1)"
+fi
 icloud_ok() { [[ $USE_ICLOUD -eq 1 && -d "$ICLOUD" ]]; }
 
 file_sha256() {

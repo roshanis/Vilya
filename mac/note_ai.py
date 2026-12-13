@@ -122,12 +122,24 @@ def child_env(claude: Path) -> dict[str, str]:
     }
 
 
-def _own_private_dir(path: Path) -> bool:
+def _secure_own_private_dir(path: Path) -> bool:
+    """Open `path` without following symlinks, verify it is an owner-owned directory, and tighten
+    its permissions via fchmod on the open FD (no lstat-to-chmod TOCTOU symlink race)."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        st = os.lstat(path)
+        fd = os.open(path, flags)
     except OSError:
         return False
-    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid()
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+            return False
+        os.fchmod(fd, 0o700)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
 
 
 def _empty(folder: Path) -> None:
@@ -147,9 +159,7 @@ def prepare_workdir() -> tuple[Path, bool]:
         os.mkdir(folder, 0o700)
     except OSError:
         pass                               # exists already, or cannot be made: checked next
-    if _own_private_dir(folder):
-        os.chmod(folder, 0o700)
-    else:
+    if not _secure_own_private_dir(folder):
         folder, temporary = Path(tempfile.mkdtemp(prefix="colmi-ring-note-", dir="/tmp")), True
     try:
         _empty(folder)

@@ -96,8 +96,9 @@ def test_an_app_built_before_this_change_for_another_place_is_reported(tmp_path)
     old.parent.mkdir(parents=True)
     old.write_bytes(b"\x00old launcher\x00/somewhere/else/scripts/auto_sync.sh\x00")  # the old kind held the path
     r = _install(proj, env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "PROBLEM" in r.stdout and "--rebuild-app" in r.stdout
+    assert r.returncode == 1  # stops: that app would make the morning sync do nothing
+    assert "PROBLEM" in r.stderr and "--rebuild-app" in r.stderr
+    assert not (Path(env["HOME"]) / "Library" / "LaunchAgents" / f"{LABEL}.plist").exists()
     assert old.read_bytes().startswith(b"\x00old launcher")  # never rebuilt without --rebuild-app
 
 

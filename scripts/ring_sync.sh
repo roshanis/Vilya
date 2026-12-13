@@ -5,6 +5,7 @@
 # Run from Terminal.app (needs Bluetooth permission).
 #   Run from the project folder: ./scripts/ring_sync.sh (or ./vilya sync)
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
+umask 077
 if [[ ! -x .venv/bin/python ]]; then
   echo "Set up first: the .venv folder is missing in $PWD. Run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
   exit 1
