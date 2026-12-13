@@ -15,6 +15,10 @@ final class PhoneBackupRestoreWordingTests: XCTestCase {
             PhoneBackupRestoreWording.stillDownloading,
             PhoneBackupRestoreWording.copyFailed,
             PhoneBackupRestoreWording.restoreFailed,
+            PhoneBackupRestoreWording.noKey,
+            PhoneBackupRestoreWording.newerVersion,
+            PhoneBackupRestoreWording.damaged,
+            PhoneBackupRestoreWording.notABackup,
         ]
         var refused: [String] = []
         refused.append("diag" + "nos\\w*")
@@ -39,5 +43,11 @@ final class PhoneBackupRestoreWordingTests: XCTestCase {
             XCTAssertFalse(text.contains(" AM") || text.contains(" PM"), text)
         }
         XCTAssertTrue(PhoneBackupRestoreWording.confirmMessage.contains("overwritten or deleted"))
+        // Every refusal says that nothing changed.
+        for text in [PhoneBackupRestoreWording.noKey, PhoneBackupRestoreWording.newerVersion,
+                     PhoneBackupRestoreWording.damaged, PhoneBackupRestoreWording.notABackup,
+                     PhoneBackupRestoreWording.restoreFailed] {
+            XCTAssertTrue(text.lowercased().contains("nothing was changed"), text)
+        }
     }
 }

@@ -18,6 +18,8 @@ struct RingScreen: View {
     /// Which folder the open picker is for, kept apart from the two flags above, which the picker's own
     /// dismissal clears (possibly before its completion runs).
     @State var pickerIsForBackups = false
+    /// The open picker is for one backup file to restore from, not for a folder.
+    @State var pickerIsForRestore = false
     @State var scrolled = false
 
     var body: some View {
@@ -141,36 +143,36 @@ struct RingScreen: View {
                     }
                     proxy.scrollTo(target, anchor: .top)
                 }
-                .fileImporter(isPresented: $pickingRestoreFile, allowedContentTypes: [.data, .gzip]) { result in
-                    pickingRestoreFile = false
-                    if case .success(let url) = result {
-                        ring.restorePhoneBackup(from: url)
-                    }
-                }
             }
             .navigationTitle(scrolled ? "Ring" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Surface.page, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            // One folder picker for the tab (Your Mac's folder, or this phone's backups folder), so two
-            // pickers never compete in one view.
-            .fileImporter(isPresented: Binding(get: { picking || pickingBackups },
-                                               set: { if !$0 { picking = false; pickingBackups = false } }),
-                          allowedContentTypes: [.folder]) { result in
+            // One picker for the tab (Your Mac's folder, this phone's backups folder, or one backup file to
+            // restore from), so two pickers never compete in one view.
+            .fileImporter(isPresented: Binding(get: { picking || pickingBackups || pickingRestoreFile },
+                                               set: { if !$0 { picking = false; pickingBackups = false; pickingRestoreFile = false } }),
+                          allowedContentTypes: pickingRestoreFile ? [.data] : [.folder]) { result in
                 picking = false
                 pickingBackups = false
+                pickingRestoreFile = false
                 guard case .success(let url) = result else { return }
-                if pickerIsForBackups {
+                if pickerIsForRestore {
+                    ring.restorePhoneBackup(from: url)
+                } else if pickerIsForBackups {
                     ring.chooseBackupFolder(url)
                 } else {
                     model.usePickedFolder(url)
                 }
             }
             .onChange(of: picking) { _, open in
-                if open { pickerIsForBackups = false }
+                if open { pickerIsForBackups = false; pickerIsForRestore = false }
             }
             .onChange(of: pickingBackups) { _, open in
-                if open { pickerIsForBackups = true }
+                if open { pickerIsForBackups = true; pickerIsForRestore = false }
+            }
+            .onChange(of: pickingRestoreFile) { _, open in
+                if open { pickerIsForRestore = true }
             }
         }
     }

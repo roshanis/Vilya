@@ -324,16 +324,18 @@ actor PhoneRingStore {
         return try history.importMacBackup(atPath: path, now: minute)
     }
 
-    /// Imports a private copy of one of the phone's own backups (`.db.gz` or legacy `.db`) under the
-    /// same add-only, `withNoDeletes` rules as `importBackup`, recording it as `phone-backup`.
-    func importPhoneBackup(atPath path: String, now: Date) throws -> HistoryImportReport {
+    /// Imports a private copy of one of the phone's own backups under the same add-only, `withNoDeletes`
+    /// rules as `importBackup`, recording it as `phone-backup`. A locked copy (#128) is opened with
+    /// whichever of `keys` locked it; a plain copy from before locking (`.db.gz` or `.db`) is read as it is.
+    func importPhoneBackup(atPath path: String, keys: [Data], sealer: BackupSealer,
+                           now: Date) throws -> HistoryImportReport {
         guard !syncing else { throw StoreError.busy }
         let minute = WallMinute(instant: now, timeZone: .current) ?? PhoneRingStore.wallNow().minute
         defer {
             if reader?.database.connection.inTransaction != true { try? history.database.checkpointWAL() }
             dataChanged()
         }
-        return try history.importPhoneBackup(atPath: path, now: minute)
+        return try history.importPhoneBackup(atPath: path, keys: keys, sealer: sealer, now: minute)
     }
 
     // MARK: the phone's own backups

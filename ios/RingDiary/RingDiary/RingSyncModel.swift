@@ -1171,8 +1171,9 @@ final class RingSyncModel: ObservableObject {
 
     // MARK: the phone's own backups
 
-    /// Restores history from a chosen phone backup file (`.db.gz` or legacy `.db`) using the same
-    /// add-only, `withNoDeletes` import path as `importFromMac`.
+    /// Restores history from a chosen phone backup file (locked, or a plain `.db.gz` / `.db` from before
+    /// locking) using the same add-only, `withNoDeletes` import path as `importFromMac`. A locked copy is
+    /// opened with the keys in this phone's keychain (`BackupKeychain.all()`).
     func restorePhoneBackup(from url: URL) {
         guard !isDemo, !isImporting, syncTask == nil, !backups.isSaving else { return }
         start()
@@ -1189,13 +1190,17 @@ final class RingSyncModel: ObservableObject {
                 restoreSummary = ImportSummary(title: problem.text, lines: [])
             case .success(let copy):
                 do {
-                    let report = try await store.importPhoneBackup(atPath: copy.path, now: Date())
+                    let keys = BackupKeychain.all()
+                    let report = try await store.importPhoneBackup(atPath: copy.path, keys: keys,
+                                                                   sealer: AESGCMBackupSealer(), now: Date())
                     restoreSummary = Self.summary(of: report)
                     imported = true
                 } catch PhoneRingStore.StoreError.busy {
                     restoreSummary = ImportSummary(title: "A ring sync is running. Try again when it's done.", lines: [])
+                } catch let error as BackupLockError {
+                    restoreSummary = ImportSummary(title: Self.restoreText(for: error), lines: [])
                 } catch let error as HistoryImportError {
-                    restoreSummary = ImportSummary(title: Self.text(for: error), lines: [])
+                    restoreSummary = ImportSummary(title: Self.restoreText(for: error), lines: [])
                 } catch {
                     restoreSummary = ImportSummary(title: PhoneBackupRestoreWording.restoreFailed, lines: [])
                 }
@@ -1204,6 +1209,23 @@ final class RingSyncModel: ObservableObject {
             isImporting = false
             await refreshPhoneSummary()
             if imported { HealthExportModel.shared.trigger(.importEnded) }
+        }
+    }
+
+    static func restoreText(for error: BackupLockError) -> String {
+        switch error {
+        case .wrongKey: return PhoneBackupRestoreWording.noKey
+        case .newerVersion: return PhoneBackupRestoreWording.newerVersion
+        case .damaged, .notLocked: return PhoneBackupRestoreWording.damaged
+        }
+    }
+
+    static func restoreText(for error: HistoryImportError) -> String {
+        switch error {
+        case .notSQLite, .notRingDatabase: return PhoneBackupRestoreWording.notABackup
+        case .damaged: return PhoneBackupRestoreWording.damaged
+        case .cannotRead: return PhoneBackupRestoreWording.copyFailed
+        case .sameDatabase: return text(for: error)
         }
     }
 

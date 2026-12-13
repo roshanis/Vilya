@@ -7,13 +7,21 @@ public enum PhoneBackupRestoreWording {
     public static let restoring = "Restoring backup\u{2026}"
     public static let confirmTitle = "Restore from a backup?"
     public static let confirmMessage =
-        "Choose a backup file (ring-phone-YYYY-MM-DD.db.gz or .db) to add any history this phone doesn't have yet. Nothing already on this phone is overwritten or deleted, and the backup file isn't changed."
+        "Choose a backup file (its name starts with ring-phone-) to add any history this phone doesn't have yet. A locked backup opens with its key from iCloud Keychain. Nothing already on this phone is overwritten or deleted, and the backup file isn't changed."
     public static let confirmChoose = "Choose a backup file"
     public static let confirmCancel = "Cancel"
     public static let stillDownloading =
         "That backup is still downloading from iCloud. Try again in a minute, with the phone online."
     public static let copyFailed =
-        "Roshi Ring couldn't read that backup file. Try again in a minute, with the phone online."
+        "The app couldn't read that backup file. Try again in a minute, with the phone online."
+    public static let noKey =
+        "This phone doesn't have the key that locked that backup, so nothing was changed. The key comes with iCloud Keychain on the Apple account that made the backup."
+    public static let newerVersion =
+        "That backup was made by a newer version of the app. Update the app, then try again. Nothing was changed."
+    public static let damaged =
+        "That backup file didn't pass its check. Nothing was changed. Try another backup."
+    public static let notABackup =
+        "That file isn't a ring backup. Nothing was changed."
     public static let restoreFailed =
         "The restore didn't work, and nothing was changed. Try again later."
 }

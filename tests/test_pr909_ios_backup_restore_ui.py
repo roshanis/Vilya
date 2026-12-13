@@ -19,8 +19,8 @@ def test_phone_backup_restore_uses_coordinated_read_and_no_deletes():
     assert "options: [.withoutChanges]" in mac_copy
 
     # Store delegates to RingHistory.importPhoneBackup (which enforces withNoDeletes).
-    assert "func importPhoneBackup(atPath path: String, now: Date)" in store
-    assert "history.importPhoneBackup(atPath: path, now: minute)" in store
+    assert "func importPhoneBackup(atPath path: String, keys: [Data], sealer: BackupSealer," in store
+    assert "history.importPhoneBackup(atPath: path, keys: keys, sealer: sealer, now: minute)" in store
 
     # Model imports off-thread, always cleans up temp copy, and refreshes summary.
     assert "func restorePhoneBackup(from url: URL)" in model
@@ -31,4 +31,7 @@ def test_phone_backup_restore_uses_coordinated_read_and_no_deletes():
     assert section.count("restoreButton") >= 3  # both branches + definition
     assert "PhoneBackupRestoreWording.buttonTitle" in section
     assert "pickingRestoreFile" in screen
+    # One picker for the whole tab; a locked copy is opened with the phone's own keys.
+    assert screen.count(".fileImporter(") == 1
+    assert "BackupKeychain.all()" in model and "AESGCMBackupSealer()" in model
     assert "ring.restorePhoneBackup(from: url)" in screen
