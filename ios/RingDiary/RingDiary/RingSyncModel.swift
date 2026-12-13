@@ -990,7 +990,8 @@ final class RingSyncModel: ObservableObject {
     /// After a read of the phone's data: one notification when the nudge (`BodyDrift`) is on Today and
     /// `DriftNotice.shouldNotify` says so (switch on, a waking hour, once per run of nights). It is delivered at
     /// once and shows no numbers. Never in sample mode. One at a time (`DriftNotice.Sending`), and the day is
-    /// saved only after iOS has taken the notice, so a refused one is tried again at a later read.
+    /// saved only after iOS has taken the notice with notifications allowed, so a refused one (or one while
+    /// notifications are off in Settings) is tried again at a later read.
     private func postDriftNoticeIfDue(_ snap: PhoneRingStore.Snapshot) {
         guard !isDemo, let today = WallMinute(instant: Date(), timeZone: .current) else { return }
         let day = today.ringDay.iso
@@ -1005,12 +1006,16 @@ final class RingSyncModel: ObservableObject {
         content.categoryIdentifier = DriftNotice.category
         let request = UNNotificationRequest(identifier: DriftNotice.id(day: day), content: content, trigger: nil)
         Task {
-            let added: Bool
-            do {
-                try await UNUserNotificationCenter.current().add(request)
-                added = true
-            } catch {
-                added = false
+            let center = UNUserNotificationCenter.current()
+            let status = await center.notificationSettings().authorizationStatus
+            var added = false
+            if status == .authorized || status == .provisional {
+                do {
+                    try await center.add(request)
+                    added = true
+                } catch {
+                    added = false
+                }
             }
             if let sent = driftSending.finish(added: added) {
                 defaults.set(sent, forKey: Key.driftNotified)
