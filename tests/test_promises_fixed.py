@@ -283,8 +283,8 @@ def test_promises_doc_lists_every_promise_tested():
     waiting_line = next((l for l in doc.splitlines() if l.startswith("Waiting for their tests:")), "")
     waiting = _ids(waiting_line.split(":", 1)[1]) if waiting_line else set()
     tested = set()
-    paths = [ROOT / "tests" / "test_promises.py", Path(__file__)]
-    paths += sorted((ROOT / "ios").glob("*/Tests/*/Promise*Tests.swift"))
+    paths = sorted((ROOT / "tests").glob("test_promises*.py"))
+    paths += sorted((ROOT / "ios").glob("*/Tests/*/*.swift"))
     for path in paths:
         for name in re.findall(r"(?:def|func) test_(\w+)", path.read_text(encoding="utf-8")):
             tested |= {p for p in name.split("_") if re.fullmatch(r"[SNRDPVW]\d+", p)}
