@@ -34,14 +34,15 @@ final class BedtimeHintTests: XCTestCase {
         }
     }
 
-    /// Last night from 00:45 to 08:45, after weeks of going to bed at 00:30. The note finds bedtime and length
-    /// about the same as usual and suggests nothing; the Sleep line is held back by the late bedtime only (its
-    /// timing part is 78), with no "Aim for an earlier bedtime tonight.". The hint is still `.earlier`, so the
-    /// bedtime line never shows a time later than the 00:45 the Sleep card calls late.
+    /// Last night from 00:45 to 08:45, after 10 nights of going to bed at 00:30 (while personal timing
+    /// is still learning its 14-night window and uses the 00:00-04:00 fallback). The note finds bedtime
+    /// and length about the same as usual and suggests nothing; the Sleep line is held back by the late
+    /// bedtime only (its timing part is 78), with no "Aim for an earlier bedtime tonight.". The hint is
+    /// still `.earlier`, so the bedtime line never shows a time later than the 00:45 the Sleep card calls
+    /// late.
     func testALateBedtimeOnTheSleepCard() {
         var nights = [0: night(0, bed: 0, 45, inBed: 480)]
-        for back in 1...14 { nights[back] = night(back, bed: 0, 30, inBed: 480) }
-        for back in 15...34 { nights[back] = night(back, bed: 0, 30, inBed: 465) }
+        for back in 1...10 { nights[back] = night(back, bed: 0, 30, inBed: 480) }
         let p = page(nights)
         XCTAssertEqual(p.scores.sleep.parts.map(\.name),
                        ["total", "efficiency", "deep", "rem", "restfulness", "timing"])

@@ -11,9 +11,9 @@ Local-first macOS toolkit and native iPhone app for Colmi smart rings: no accoun
 How that works today ([docs/SCORES.md](docs/SCORES.md)):
 
 - **Resting heart rate and HRV:** your last 7 nights against your own normal range, built from the 28 nights before them.
-- **Skin temperature:** last night against your own 14-day average.
-- **Sleep patterns:** sleep need, sleep debt and regularity come from your own nights of the last weeks; the weekly summary, daily tags, experiments and the early-warning nudge all compare your nights with your other nights.
-- **Not there yet:** the Sleep score still uses fixed targets (7 to 9 hours asleep, a midpoint between 00:00 and 04:00, fixed shares of deep and REM), and Activity uses 10,000 steps. Moving these to your own history is on the roadmap.
+- **Skin temperature:** last night against your own 14-day average, using your own 28-night variability (kept between 0.15 °C and 0.50 °C) once 14 nights exist.
+- **Sleep patterns:** sleep timing in the Sleep score compares against your own 28-night circular midpoint once 14 steady nights exist; sleep need, sleep debt and regularity come from your own nights of the last weeks; the weekly summary, daily tags, experiments and the early-warning nudge all compare your nights with your other nights.
+- **Not there yet:** the Sleep score still uses fixed targets for duration (7 to 9 hours asleep) and stage shares (deep and REM), and Activity uses 10,000 steps. Moving these to your own history is on the roadmap.
 
 *Naming note:* **Vilya** is this repository; **Roshi Ring** is the app and companion name (the Xcode project folders still say `RingDiary`).
 

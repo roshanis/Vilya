@@ -32,7 +32,80 @@ def _ramp(x, zero, full):
     return _clamp((x - zero) / (full - zero) * 100)
 
 
-def sleep_score(sl: dict | None) -> dict:
+# Personal sleep timing: circular median midpoint over the 28 nights before the day (fallback: 00:00-04:00).
+SLEEP_TIMING_WINDOW_DAYS = 28
+SLEEP_TIMING_MIN_NIGHTS = 14
+SLEEP_TIMING_MIN_LEN = 180        # 3 h (matches SleepBalance.shortestNight)
+SLEEP_TIMING_MAX_LEN = 16 * 60    # 16 h (matches SleepBalance)
+SLEEP_TIMING_MAX_SD_MIN = 180.0   # maximum unwrapped sample SD (3 h); above = scattered schedule -> fallback
+SLEEP_TIMING_GRACE_MIN = 45.0     # full marks within +/- 45 min of usual midpoint
+SLEEP_TIMING_SLOPE = 30.0         # points lost per hour past the grace window
+
+# Personal skin temperature variability: sample SD over the 28 nights before the day (fallback: 0.20 C).
+TEMP_RANGE_WINDOW_DAYS = 28
+TEMP_RANGE_MIN_NIGHTS = 14
+TEMP_TOL_MIN = 0.15               # smallest full-marks half-width (deg C)
+TEMP_TOL_MAX = 0.50               # largest full-marks half-width (deg C; guardrail against ignoring fever)
+TEMP_TOL_DEFAULT = 0.20           # fallback full-marks half-width while learning
+TEMP_RAMP_SPAN = 0.80             # deg C from full-marks edge to 0 (0.20 -> 1.00 when default)
+
+
+def _sleep_midpoint_minute(sl: dict) -> int:
+    """Whole minute of day (0..1439) of the midpoint between sleep start and end."""
+    mid = sl["start"] + (sl["end"] - sl["start"]) / 2
+    return mid.hour * 60 + mid.minute
+
+
+def usual_sleep_midpoint(sleeps: list) -> int | None:
+    """Circular median midpoint (0..1439 whole minutes) of usable nights in `sleeps` (up to 28 prior nights).
+    Cuts the 24-hour clock at the middle of the largest empty gap between recorded midpoints (using only
+    elementary arithmetic + sqrt, no C-library trigonometry), unwraps the midpoints onto a single linear arc,
+    and returns their median when sample SD <= SLEEP_TIMING_MAX_SD_MIN. Returns None while learning (< 14
+    nights) or when sleep times are scattered."""
+    mids: list[int] = []
+    for sl in sleeps[:SLEEP_TIMING_WINDOW_DAYS]:
+        if not sl or not sl.get("stages"):
+            continue
+        asleep = sum(m for _, stage, m in sl["stages"] if stage in ("light", "deep", "rem"))
+        if asleep <= 0:
+            continue
+        length_min = (sl["end"] - sl["start"]).total_seconds() / 60
+        if length_min < SLEEP_TIMING_MIN_LEN or length_min > SLEEP_TIMING_MAX_LEN:
+            continue
+        mids.append(_sleep_midpoint_minute(sl))
+    if len(mids) < SLEEP_TIMING_MIN_NIGHTS:
+        return None
+    ordered = sorted(mids)
+    best_gap = (1440 - ordered[-1]) + ordered[0]
+    cut = (ordered[-1] + best_gap / 2.0) % 1440.0
+    for i in range(len(ordered) - 1):
+        gap = ordered[i + 1] - ordered[i]
+        if gap > best_gap:
+            best_gap = gap
+            cut = ordered[i] + gap / 2.0
+    unwrapped = sorted((m - cut) % 1440.0 for m in ordered)
+    mean_u = sum(unwrapped) / len(unwrapped)
+    sd = math.sqrt(sum((x - mean_u) * (x - mean_u) for x in unwrapped) / (len(unwrapped) - 1))
+    if sd > SLEEP_TIMING_MAX_SD_MIN:
+        return None
+    n = len(unwrapped)
+    med_u = unwrapped[n // 2] if n % 2 == 1 else (unwrapped[n // 2 - 1] + unwrapped[n // 2]) / 2.0
+    return round((cut + med_u) % 1440.0) % 1440
+
+
+def temp_tolerance(temps: list) -> float:
+    """Personal full-marks skin-temperature half-width (deg C) from up to 28 prior nights' sample SD,
+    clamped to [TEMP_TOL_MIN, TEMP_TOL_MAX]. Falls back to TEMP_TOL_DEFAULT until TEMP_RANGE_MIN_NIGHTS exist."""
+    xs = [float(v) for v in temps[:TEMP_RANGE_WINDOW_DAYS]
+          if v is not None and not isinstance(v, bool) and math.isfinite(float(v))]
+    if len(xs) < TEMP_RANGE_MIN_NIGHTS:
+        return TEMP_TOL_DEFAULT
+    mean = sum(xs) / len(xs)
+    sd = math.sqrt(sum((x - mean) * (x - mean) for x in xs) / (len(xs) - 1))
+    return min(TEMP_TOL_MAX, max(TEMP_TOL_MIN, sd))
+
+
+def sleep_score(sl: dict | None, usual_midpoint: int | None = None) -> dict:
     if not sl or not sl.get("stages"):
         return {"score": None, "parts": {}}
     mins = {}
@@ -43,9 +116,16 @@ def sleep_score(sl: dict | None) -> dict:
         return {"score": None, "parts": {}}
     in_bed = max((sl["end"] - sl["start"]).total_seconds() / 60, asleep + mins.get("awake", 0), 1)
     total = 100 if 420 <= asleep <= 540 else (_ramp(asleep, 240, 420) if asleep < 420 else _ramp(asleep, 720, 540))
-    mid = sl["start"] + (sl["end"] - sl["start"]) / 2
-    mid_h = (mid.hour + mid.minute / 60 + 12) % 24 - 12  # hours relative to midnight
-    timing = 100 if 0 <= mid_h <= 4 else _clamp(100 - min(abs(mid_h), abs(mid_h - 4)) * 30)
+    if usual_midpoint is not None:
+        mid_min = _sleep_midpoint_minute(sl)
+        raw_diff = abs(mid_min - usual_midpoint)
+        dist_min = min(raw_diff, 1440 - raw_diff)
+        timing = (100 if dist_min <= SLEEP_TIMING_GRACE_MIN
+                  else _clamp(100 - ((dist_min - SLEEP_TIMING_GRACE_MIN) / 60.0) * SLEEP_TIMING_SLOPE))
+    else:
+        mid = sl["start"] + (sl["end"] - sl["start"]) / 2
+        mid_h = (mid.hour + mid.minute / 60 + 12) % 24 - 12  # hours relative to midnight
+        timing = 100 if 0 <= mid_h <= 4 else _clamp(100 - min(abs(mid_h), abs(mid_h - 4)) * 30)
     return _combine({
         "total": (total, 35),
         "efficiency": (_ramp(asleep / in_bed, 0.70, 0.90), 15),
@@ -65,10 +145,11 @@ def activity_score(m: dict) -> dict:
 
 
 def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: int | None,
-                    ranges: dict | None = None) -> dict:
+                    ranges: dict | None = None, temp_tol: float | None = None) -> dict:
     """`ranges` is {"hrv": normal_range("hrv", ...), "resting_hr": normal_range("resting_hr", ...)}
     or None (version 1 only). A kind whose range is established (below, within or above) scores
-    its range points; otherwise its version 1 value is used, unchanged."""
+    its range points; otherwise its version 1 value is used, unchanged. `temp_tol` is the personal
+    full-marks skin-temperature half-width from `temp_tolerance`, or None to use TEMP_TOL_DEFAULT."""
     def rel(key, good_dir, span):
         v, b = today.get(key), baseline.get(key)
         if v is None or b is None:
@@ -78,7 +159,8 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
 
     temp = None
     if today.get("temp_night") is not None and baseline.get("temp_night") is not None:
-        temp = _ramp(abs(today["temp_night"] - baseline["temp_night"]), 1.0, 0.2)
+        tol = TEMP_TOL_DEFAULT if temp_tol is None else temp_tol
+        temp = _ramp(abs(today["temp_night"] - baseline["temp_night"]), tol + TEMP_RAMP_SPAN, tol)
     balance = None
     if prev_steps and baseline.get("steps"):  # 0 steps = ring not worn
         ratio = prev_steps / baseline["steps"]
@@ -287,12 +369,14 @@ def daily(db_metrics_fn, d, lookback=14) -> dict:
     hist = older[:lookback]                                   # the 14 days before (version 1)
     nights = [m] + older[:span - 1]
     ranges = {k: normal_range(k, [n.get(RANGE_KEYS[k]) for n in nights]) for k in ("hrv", "resting_hr")}
-    sl = sleep_score(m["sleep"])
+    usual_mid = usual_sleep_midpoint([n.get("sleep") for n in older[:SLEEP_TIMING_WINDOW_DAYS]])
+    t_tol = temp_tolerance([n.get("temp_night") for n in older[:TEMP_RANGE_WINDOW_DAYS]])
+    sl = sleep_score(m["sleep"], usual_midpoint=usual_mid)
     prev = hist[0]["steps"] if hist else None
     return {
         "date": m["date"], "metrics": {k: v for k, v in m.items() if k != "sleep"},
         "sleep": sl, "activity": activity_score(m),
-        "readiness": readiness_score(m, baseline(hist), sl["score"], prev, ranges),
+        "readiness": readiness_score(m, baseline(hist), sl["score"], prev, ranges, temp_tol=t_tol),
         "hypnogram": [(t.isoformat(timespec="minutes"), s, n) for t, s, n in (m["sleep"] or {}).get("stages", [])],
     }
 
