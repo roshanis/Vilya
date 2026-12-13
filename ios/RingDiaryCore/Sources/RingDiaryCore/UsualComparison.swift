@@ -65,6 +65,16 @@ public struct UsualComparison: Equatable, Sendable {
         return UsualComparison(usual: usual, delta: score - usual, days: earlier.count)
     }
 
+    /// Whether the caller holds every day of `day`'s window. Today's page reads a fixed number of calendar
+    /// days ending today (`loadedDays`), so only a day near today has all 28 days before it in hand; for
+    /// an older day the earlier scores exist on the phone but were not read, and a usual made from the
+    /// few that were would be a different number. Then nothing is shown, neither a usual nor "Learning".
+    public static func windowIsLoaded(day: String, today: String, loadedDays: Int) -> Bool {
+        guard let d = DayFormatters.parse(day), let t = DayFormatters.parse(today) else { return false }
+        let back = Int((t.timeIntervalSince(d) / 86_400).rounded())
+        return back >= 0 && back + windowDays < loadedDays
+    }
+
     /// While the usual is still being learned: "Learning your usual: 3 of 7 days". Nil once there are enough.
     public static func learningLine(day: String, points: [TrendScorePoint]) -> String? {
         guard let target = DayFormatters.parse(day) else { return nil }

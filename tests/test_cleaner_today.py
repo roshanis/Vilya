@@ -43,6 +43,10 @@ def test_the_hero_keeps_every_part_it_had():
     assert "scores.dropFirst()" in HERO and "smallColumn(item.element)" in HERO
     assert "ForEach(scores) { s in scoreButton(s) { column(s) } }" in HERO
     assert "ScoreRing(score: s.score" in _body(HERO, "func column(_ s: HeroScore)")
+    # The rows show what the columns show: steps so far for an Activity in progress, and the usual line.
+    row = _body(HERO, "func column(_ s: HeroScore)")
+    assert "TodayHeroWording.stepsSoFar(inProgress: s.inProgress, steps: s.stepsSoFar)" in row
+    assert "leadLine(s)" in row and "shortLine" in row
 
 
 def test_today_still_passes_three_scores_and_every_card():
@@ -60,6 +64,11 @@ def test_today_still_passes_three_scores_and_every_card():
 def test_the_usual_line_comes_from_the_core_rules_and_never_from_a_score_in_progress():
     usual = _body(HERO, "func usual(for s: HeroScore)")
     assert "!s.inProgress" in usual
+    # Only a day whose 28 earlier days were all read is compared (today and yesterday).
+    assert "usualWindowLoaded" in usual
+    assert "UsualComparison.windowIsLoaded(day: dayISO, today: todayISO, loadedDays: DashboardDay.defaultDays)" in HERO
+    assert "todayISO: today," in _code(APP / "TodayView.swift")
+    assert "static let defaultDays = 30" in (HERE / "ios/RingKit/Sources/RingScores/Dashboard.swift").read_text()
     assert "UsualComparison.compute(day: dayISO, score: s.score, points: points(for: s))" in usual
     lead = _body(HERO, "func leadLine(_ s: HeroScore)")
     assert "u.line" in lead and "UsualComparison.learningLine(" in lead

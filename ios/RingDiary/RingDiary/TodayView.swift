@@ -329,6 +329,7 @@ struct TodayView: View {
                       calibratingNights: page.calibrating ? page.nights : nil,
                       dayISO: page.iso,
                       trends: dash.index?.trends ?? [],
+                      todayISO: today,
                       demoExplainer: live ? demoExplainer : nil)
             if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                 ScoreRevisionNoticeCard(revision: rev) {
