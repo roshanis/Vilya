@@ -114,9 +114,16 @@ public final class SQLiteConnection {
     /// assumes nobody else changes it while it is open. For a private copy of someone else's file,
     /// such as a backup to import. A missing file fails here; a file that is not SQLite fails on the
     /// first statement (SQLITE_NOTADB).
+    ///
+    /// The file's own schema is not trusted (`PRAGMA trusted_schema = OFF`): a view, trigger or default
+    /// written into someone else's file cannot call SQL functions that have side effects. The pragma
+    /// only sets a flag on this connection and reads nothing from the file.
     public static func openReadOnly(path: String) throws -> SQLiteConnection {
         let uri = (path.hasPrefix("/") ? "file://" : "file:") + uriEscaped(path) + "?mode=ro&immutable=1"
-        return try SQLiteConnection(filename: uri, flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX)
+        let conn = try SQLiteConnection(filename: uri,
+                                        flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX)
+        try conn.execute("PRAGMA trusted_schema = OFF")
+        return conn
     }
 
     /// Opens the database file at `path` read-only while another connection writes to it; the file must be
