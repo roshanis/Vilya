@@ -105,3 +105,9 @@ def test_a_morning_activity_shows_steps_so_far_and_the_score_stays_in_its_card()
     assert 'ScoreDetailCard(title: "Activity", block: page.activity' in cards
     assert "1,240 steps so far" in (HERE / "docs" / "IPHONE.md").read_text()
     assert "1,240 steps so far" in (HERE / "CHANGELOG.md").read_text()
+
+
+def test_voiceover_reads_the_line_under_the_large_number_also_while_learning():
+    spoken = _body(HERO, "var spokenLabel: String")
+    assert "let line = leadLine(s)" in spoken and 'if line != " " { part += ". \\(line)" }' in spoken
+    assert "u.shortLine" in spoken

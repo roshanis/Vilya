@@ -92,6 +92,12 @@ final class UsualComparisonTests: XCTestCase {
         }
     }
 
+    func testThreeScoredDaysReadAsLearning() {
+        let three = points([80, 82, 84])
+        XCTAssertNil(UsualComparison.compute(day: "2026-11-29", score: 84, points: three))
+        XCTAssertEqual(UsualComparison.learningLine(day: "2026-11-29", points: three), "Learning your usual: 3 of 7 days")
+    }
+
     func testOnlyDaysWhoseWholeWindowWasReadAreCompared() {
         // 30 calendar days ending today are read: today and yesterday have their 28 earlier days in hand.
         XCTAssertTrue(UsualComparison.windowIsLoaded(day: "2026-11-29", today: "2026-11-29", loadedDays: 30))
