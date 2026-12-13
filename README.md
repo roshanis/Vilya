@@ -202,6 +202,7 @@ For example `./vilya settings heart-rate 15`, `./vilya settings spo2 off` or `./
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Python + Swift module layout and cross-language golden parity tests |
 | [docs/IPHONE.md](docs/IPHONE.md) | Building, installing, and using the native iPhone app and widget |
+| [docs/FAQ.md](docs/FAQ.md) | Common questions: 10-year storage growth, backups, raw packets, privacy, and supported rings |
 | [docs/SCORES.md](docs/SCORES.md) | Exact formulas for Sleep, Readiness, Activity, usual ranges, sleep debt, weekly review, daily tags, and check-ins |
 | [docs/PROMISES.md](docs/PROMISES.md) | The rules the scores and the early-warning nudge must always keep, and the random-input tests that check them |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Colmi R09 BLE GATT services, UART/V2 framing, and command bytes |
