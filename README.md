@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/roshanis/Vilya/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/Vilya/actions/workflows/ci.yml)
 
-Local-first macOS toolkit and native iPhone app for Colmi smart rings: no account, no cloud server, raw BLE replies stored before decoding in SQLite, daily Sleep / Readiness / Activity scores, Apple Health export, and verified backups.
+Local-first macOS toolkit and native iPhone app for smart rings: No Ads, no account, no cloud server, raw BLE replies stored before decoding in SQLite, daily Sleep / Readiness / Activity scores, Apple Health export, and verified backups.
 
 ## Guiding principle
 
@@ -97,7 +97,7 @@ Where things live (all inside the project folder unless noted, and all ignored b
 - The scripts assume zsh, the `.venv` folder and the macOS `sqlite3` tool.
 - The sync connects only to the ring pinned on this Mac (`ring-pin.local.json`). Without a pin it connects to none. The hand-run tools in `tools/` still choose a ring by its name.
 - The helper app and the launchd jobs contain the full path of the project folder. If you move the folder, run `./autosync_install.sh --rebuild-app`. A rebuilt app is a new app to macOS, so it asks again whether "Ring Sync" may use Bluetooth. Without `--rebuild-app` the installer keeps an existing app for that reason.
-- The copy into iCloud Drive happens whenever the iCloud Drive folder exists. The only way to turn it off is to edit `backup_db.sh`.
+- The copy into iCloud Drive happens whenever the iCloud Drive folder exists. Set `RING_DISABLE_ICLOUD=1` in the environment to keep backups local-only without editing `backup_db.sh`.
 - macOS can pair with the ring as if it were a mouse and then keep it connected. What triggers this is not established. `tools/probe.py`, which reads every Bluetooth characteristic of the ring, may be one cause. `tools/unpair_ring.py` removes that pairing (dry run by default). It uses an undocumented macOS interface.
 - The ring's clock is set to local time. Moving it backwards, for example after travelling west, was seen to discard that day's activity data.
 - `ring_check.sh` and the scripts in `tools/` are diagnostics from development. `ring_check.sh` also needs two extra Python packages and the macOS Input Monitoring permission. Install the packages in the same command as the others, so that pip picks matching versions: `.venv/bin/pip install -r requirements.txt hidapi pyobjc-framework-Quartz`.

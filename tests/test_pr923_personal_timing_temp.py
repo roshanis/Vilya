@@ -145,3 +145,48 @@ def test_daily_wires_personal_timing_and_temp_end_to_end():
     res = S.daily(metrics_for, start + timedelta(days=30))
     assert res["sleep"]["parts"]["timing"] == 100
     assert res["readiness"]["parts"]["temperature"] == 100
+
+
+def test_replay_scores_summarizes_legacy_and_current_sleep_separately():
+    from pathlib import Path
+    import sys
+
+    tools_dir = str(Path(__file__).resolve().parent.parent / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import replay_scores as R
+
+    days, seed = 365, 42
+    report = R.run_replay(days=days, seed=seed)
+
+    # Recompute legacy and personalized Sleep averages directly from the same history.
+    history = R.generate_synthetic_history(days=days, seed=seed)
+    by_day = {row["day_obj"]: row for row in history}
+    direct_legacy: list[int] = []
+    direct_current: list[int] = []
+    for row in history:
+        d = row["day_obj"]
+        older_sleeps = [
+            by_day[d - timedelta(days=k)]["sleep"] if (d - timedelta(days=k)) in by_day else None
+            for k in range(1, S.SLEEP_TIMING_WINDOW_DAYS + 1)
+        ]
+        sl_leg = S.sleep_score(row["sleep"])["score"]
+        sl_cur = S.sleep_score(row["sleep"], usual_midpoint=S.usual_sleep_midpoint(older_sleeps))["score"]
+        if sl_leg is not None:
+            direct_legacy.append(sl_leg)
+        if sl_cur is not None:
+            direct_current.append(sl_cur)
+
+    expected_legacy = round(sum(direct_legacy) / len(direct_legacy), 2)
+    expected_current = round(sum(direct_current) / len(direct_current), 2)
+
+    assert expected_legacy != expected_current
+    assert report["legacy_v2"]["avg_sleep"] == expected_legacy
+    assert report["current"]["avg_sleep"] == expected_current
+    assert report["rhr_median_low3"]["avg_sleep"] == expected_current
+
+    # Biphasic persona uses production's 14-day S.baseline() and 28-night S.temp_tolerance().
+    bi = report["persona_fairness"]["biphasic_temp_part"]
+    assert bi["fixed"] < 85
+    assert bi["personal"] == 100
+    assert 0.34 < bi["tolerance_c"] < 0.37

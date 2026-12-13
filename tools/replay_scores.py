@@ -178,6 +178,7 @@ def run_replay(days: int = 365, seed: int = 42) -> dict:
     legacy_r: list[int | None] = []
     current_r: list[int | None] = []
     med3_r: list[int | None] = []
+    legacy_sleep_s: list[int | None] = []
     sleep_s: list[int | None] = []
 
     span = S.RANGE_RECENT_DAYS + S.RANGE_BASELINE_DAYS
@@ -191,6 +192,7 @@ def run_replay(days: int = 365, seed: int = 42) -> dict:
         prev_steps = hist[0]["steps"] if hist else None
 
         sl_legacy = S.sleep_score(row["sleep"])
+        legacy_sleep_s.append(sl_legacy["score"])
         usual_mid = S.usual_sleep_midpoint([n.get("sleep") for n in older[:S.SLEEP_TIMING_WINDOW_DAYS]])
         t_tol = S.temp_tolerance([n.get("temp_night") for n in older[:S.TEMP_RANGE_WINDOW_DAYS]])
         sl = S.sleep_score(row["sleep"], usual_midpoint=usual_mid)
@@ -222,7 +224,7 @@ def run_replay(days: int = 365, seed: int = 42) -> dict:
         "days": days,
         "seed": seed,
         "elapsed_ms": elapsed_ms,
-        "legacy_v2": _summarize_series(legacy_r, sleep_s),
+        "legacy_v2": _summarize_series(legacy_r, legacy_sleep_s),
         "current": _summarize_series(current_r, sleep_s),
         "rhr_median_low3": _summarize_series(med3_r, sleep_s),
         "rhr_dropout_benchmark": {
@@ -270,10 +272,16 @@ def _persona_fairness_benchmark() -> dict:
     shift_fixed = S.sleep_score(shift_nights[28])["parts"]["timing"]
     shift_personal = S.sleep_score(shift_nights[28], usual_midpoint=shift_mid)["parts"]["timing"]
 
-    # 3. Biphasic skin-temp person (14 nights at 36.0 C, 14 nights at 36.7 C -> SD ~0.356 C; shift of +0.35 C)
-    biphasic_temps = [36.0 if i < 14 else 36.7 for i in range(28)]
-    bi_tol = S.temp_tolerance(biphasic_temps)
-    bi_base = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 36.35, "steps": 8000, "nights": 14}
+    # 3. Biphasic skin-temp person evaluated mid-transition (day 7 of the warmer phase):
+    #    previous 28 nights (newest first) = 7 at 36.7 C, 14 at 36.0 C, 7 at 36.7 C (SD ~0.356 C).
+    #    Production's 14-day baseline (older[:14]) has 7 nights at 36.7 C and 7 at 36.0 C -> mean 36.35 C,
+    #    so a 36.70 C night sits +0.35 C above the 14-day baseline.
+    older_biphasic = [
+        {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": t, "steps": 8000}
+        for t in ([36.7] * 7 + [36.0] * 14 + [36.7] * 7)
+    ]
+    bi_tol = S.temp_tolerance([n["temp_night"] for n in older_biphasic])
+    bi_base = S.baseline(older_biphasic[:14])
     bi_today = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 36.70}
     bi_fixed = S.readiness_score(bi_today, bi_base, 88, 8000)["parts"]["temperature"]
     bi_personal = S.readiness_score(bi_today, bi_base, 88, 8000, temp_tol=bi_tol)["parts"]["temperature"]

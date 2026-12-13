@@ -15,6 +15,19 @@ def test_the_rule_for_every_pull_request_is_in_both_rule_files():
         assert agent in agents
 
 
+def test_the_cross_review_rule_is_in_both_rule_files():
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    for text in (agents, contributing):
+        assert "## Cross-review before merge" in text
+        for tag in ("[Antigravity review]", "[Codex review]", "[Claude review]"):
+            assert tag in text, tag
+    assert "| Google Antigravity | Codex and Claude |" in agents
+    assert "| Codex | Google Antigravity and Claude |" in agents
+    assert "| Claude | Google Antigravity and Codex |" in agents
+    assert "only\n  the repository owner may waive a missing review" in agents or "waive a missing review" in agents
+
+
 def test_the_readme_names_what_the_ring_tab_offers():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     ring_screen = (ROOT / "ios" / "RingDiary" / "RingDiary" / "RingScreen.swift").read_text(encoding="utf-8")
