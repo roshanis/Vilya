@@ -55,4 +55,13 @@ final class DriftNoticeTests: XCTestCase {
         XCTAssertNil(DriftNotice.body.rangeOfCharacter(from: .decimalDigits))
         XCTAssertEqual(DriftNotice.id(day: "2026-12-13"), "drift-2026-12-13")
     }
+
+    func testALongRunIsNotNotifiedAgainOnceItsCountStops() {
+        // The nudge counts at most 14 nights: on day 17 of one run it still says 14. No repeat (Antigravity's note).
+        XCTAssertFalse(ok(day: "2026-12-27", nights: 14, last: "2026-12-13"))
+        XCTAssertFalse(ok(day: "2027-01-10", nights: 14, last: "2026-12-13"))
+        // Turned on during a long run: one notice.
+        XCTAssertTrue(ok(day: "2026-12-27", nights: 14, last: nil))
+        XCTAssertEqual(DriftNotice.maxCountedNights, 14)
+    }
 }

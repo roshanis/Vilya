@@ -999,6 +999,7 @@ final class RingSyncModel: ObservableObject {
         content.title = DriftNotice.title
         content.body = DriftNotice.body
         content.sound = .default
+        content.categoryIdentifier = DriftNotice.category
         let request = UNNotificationRequest(identifier: DriftNotice.id(day: day), content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { _ in }
     }

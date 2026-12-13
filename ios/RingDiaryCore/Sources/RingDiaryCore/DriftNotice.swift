@@ -6,6 +6,11 @@ import Foundation
 /// no reading, no number and no condition, so nothing personal shows on a locked screen.
 public enum DriftNotice {
     public static let idPrefix = "drift-"
+    /// The notification's category identifier: a tap opens Today, where the nudge's card is.
+    public static let category = "drift-notice"
+    /// The most nights the nudge counts (`BodyDrift.lookBackNights` in RingScores): a run that long may have
+    /// begun earlier than its count says.
+    public static let maxCountedNights = 14
     public static let title = "Roshi Ring"
     public static let body = "Your overnight numbers have been off your usual for a few nights. Open the app to see more."
     /// The Ring tab's switch and its footer.
@@ -28,6 +33,8 @@ public enum DriftNotice {
         guard on, let nights, nights >= 1, let today = IsoDay.days(day) else { return false }
         guard minuteOfDay >= wakeMinute, minuteOfDay < lastMinute else { return false }
         guard let last = lastNotifiedDay.flatMap({ IsoDay.days($0) }) else { return true }
+        // A run at the counted maximum may have begun before the count says, so it is the run already notified.
+        if nights >= maxCountedNights { return false }
         // Once per run: the run of nights that ends today began `nights - 1` days ago.
         let runStart = today - (nights - 1)
         return last < runStart
