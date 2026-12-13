@@ -321,14 +321,19 @@ struct ScoreHero: View {
                 CalibratingPill(nights: calibratingNights)
             }
         }
-        .dashCard()
-        // Ambient look: a faint tint and horizon over the card, decoration only (AmbientBackdrop).
-        .overlay {
-            if let mood {
-                AmbientBackdrop(mood: mood, glow: isBest)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        // The card style (DashCardStyle), written out so the Ambient look's backdrop sits between the
+        // card's fill and its text: the artwork is painted behind every label, never over one.
+        .padding(Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack {
+                Surface.card
+                if let mood { AmbientBackdrop(mood: mood, glow: isBest) }
             }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         }
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            .strokeBorder(Surface.hairline, lineWidth: 0.5))
         .accessibilityElement(children: .contain)
         .sheet(item: $explainer) { r in
             ExplainerCard(explainer: r.explainer, current: r.current)
@@ -525,6 +530,13 @@ struct ScoreHero: View {
                 }
                 if line != " " {
                     Text(line)
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if isLead, isBest {
+                    // The same sentence as at standard sizes, so large text loses nothing.
+                    Text(AmbientLook.bestLine)
                         .font(DashFont.caption)
                         .foregroundStyle(Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)

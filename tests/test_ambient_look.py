@@ -13,9 +13,17 @@ def test_the_backdrop_is_decoration_only():
         assert line in BACKDROP, line
     for word in ["withAnimation", ".animation(", "TimelineView", "Text("]:
         assert word not in BACKDROP, word
-    # Over the card, clipped to it, and only when the Core rule gives a mood.
-    assert "AmbientBackdrop(mood: mood, glow: isBest)" in HERO
-    assert HERO.index(".dashCard()") < HERO.index("AmbientBackdrop(")
+    # Behind the text: inside the card's own background, between its fill and its content, clipped to the
+    # card, and only when the Core rule gives a mood. Never an overlay over the labels.
+    body = _body(HERO, "var body: some View")
+    back = _body(body, ".background ")
+    assert "Surface.card" in back and "if let mood { AmbientBackdrop(mood: mood, glow: isBest) }" in back
+    assert ".clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))" in back
+    assert HERO.count("AmbientBackdrop(") == 1 and ".overlay {" not in body
+    # The hero keeps the card style's padding and hairline.
+    style = _code(APP / "DesignSystem.swift")
+    for line in [".padding(Space.xl)", ".strokeBorder(Surface.hairline, lineWidth: 0.5)"]:
+        assert line in style and line in body, line
     assert HERO.count("AmbientLook.mood(") == 1
 
 
@@ -37,7 +45,20 @@ def test_the_day_sentence_keeps_one_slot_and_plain_is_one_choice_away():
     assert "Picker(AmbientLook.pickerTitle, selection: $lookRaw)" in ring
     assert "ForEach(AmbientLook.Look.allCases" in ring
     today = _code(APP / "TodayView.swift")
-    assert "minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? Date()) : nil" in today
+    # The clock is read again every minute, so 17:59 becomes 18:00 with the page open; a past day has none.
+    cards = _body(today, "func dayCards(")
+    clock = _body(cards, "TimelineView(.everyMinute) {")
+    assert "ScoreHero(heading: screenTitle," in clock
+    assert "minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? context.date) : nil" in clock
+    assert "nowMinute(DashboardDates.fixedNow ?? Date()) : nil" not in cards
+
+
+def test_large_text_shows_the_personal_best_sentence_too():
+    column = _body(HERO, "private func column(_ s: HeroScore)")
+    lead = _body(HERO, "private func leadColumn(_ s: HeroScore)")
+    for body in (column, lead):
+        assert "Text(AmbientLook.bestLine)" in body
+    assert "if isLead, isBest {" in column
     core = _code(CORE / "AmbientLook.swift")
     for word in ["import SQLite", "RingKit", "FileManager", "URLSession", "SwiftUI"]:
         assert word not in core, word

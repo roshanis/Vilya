@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The Ambient look's backdrop for the top of Today (`AmbientLook`, RingDiaryCore): a faint tint that
 /// fades down the card and a low horizon with a sun (a moon in the evening). It sits over the card at a
-/// few percent, takes no taps and is hidden from VoiceOver: decoration only, and every state it shows is
+/// few percent between the card's fill and its text (never over a label), takes no taps and is hidden
+/// from VoiceOver: decoration only, and every state it shows is
 /// also in the words on the card. `glow` adds a soft halo behind the large number on a personal-best day.
 /// It never moves (no animation), and with Increase Contrast on it is left out.
 struct AmbientBackdrop: View {
@@ -26,7 +27,7 @@ struct AmbientBackdrop: View {
             GeometryReader { geo in
                 let w = geo.size.width
                 ZStack(alignment: .top) {
-                    LinearGradient(colors: [tint.opacity(0.16), tint.opacity(0.04), tint.opacity(0)],
+                    LinearGradient(colors: [tint.opacity(0.12), tint.opacity(0.03), tint.opacity(0)],
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: min(geo.size.height, 320))
                     if glow {
@@ -36,15 +37,16 @@ struct AmbientBackdrop: View {
                             .frame(width: 220, height: 220)
                             .offset(y: 20)
                     }
-                    // The horizon: a disc low on the right and one thin line, both barely there.
+                    // The horizon: a disc at the upper right resting on one short line, both barely there
+                    // and both clear of the large number in the middle of the card.
                     Circle()
                         .fill(tint.opacity(mood == .evening ? 0.10 : 0.14))
                         .frame(width: 54, height: 54)
-                        .offset(x: w * 0.30, y: 26)
+                        .offset(x: w * 0.30, y: 22)
                     Rectangle()
                         .fill(tint.opacity(0.18))
-                        .frame(width: w, height: 0.5)
-                        .offset(y: 66)
+                        .frame(width: w * 0.28, height: 0.5)
+                        .offset(x: w * 0.30, y: 62)
                 }
                 .frame(width: w, height: geo.size.height, alignment: .top)
             }
