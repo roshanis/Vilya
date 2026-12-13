@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/roshanis/Vilya/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/Vilya/actions/workflows/ci.yml)
 
-Local-first macOS toolkit and native iPhone app for Colmi smart rings: no account, no cloud server, raw BLE replies stored before decoding in SQLite, daily Sleep / Readiness / Activity scores, Apple Health export, and verified backups.
+Local-first macOS toolkit and native iPhone app for smart rings: No Ads, no account, no cloud server, raw BLE replies stored before decoding in SQLite, daily Sleep / Readiness / Activity scores, Apple Health export, and verified backups.
 
 ## Guiding principle
 
