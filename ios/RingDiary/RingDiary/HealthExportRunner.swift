@@ -109,11 +109,7 @@ actor HealthExportRunner {
     static func ledgerURL(sample: Bool) throws -> URL {
         let fm = FileManager.default
         if sample { return fm.temporaryDirectory.appendingPathComponent("health-export-sample.db") }
-        let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let dir = base.appendingPathComponent("Ring", isDirectory: true)
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true,
-                               attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-        return dir.appendingPathComponent(ledgerFileName)
+        return try RingFolder.url().appendingPathComponent(ledgerFileName)
     }
 
     private func openLedger() throws -> HealthLedger {

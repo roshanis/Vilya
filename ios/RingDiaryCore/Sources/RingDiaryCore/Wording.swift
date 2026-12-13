@@ -161,6 +161,14 @@ public enum WallClock {
         return f
     }
 
+    /// Runs `body` with the cached formatter for `format` in `timeZone`, under the cache's lock. `body` must
+    /// not call back into `WallClock` and must not change the formatter.
+    static func withParser<T>(_ format: String, _ timeZone: TimeZone, _ body: (DateFormatter) -> T) -> T {
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        return body(cachedParser(format, timeZone))
+    }
+
     /// Read a Mac wall-clock time as a time in `timeZone` (the phone's own, by default).
     public static func date(_ text: String?, timeZone: TimeZone = .current) -> Date? {
         guard let text = text else { return nil }
@@ -197,6 +205,12 @@ public enum WallClock {
         cache.lock.lock()
         defer { cache.lock.unlock() }
         return cachedParser("yyyy-MM-dd'T'HH:mm", timeZone).string(from: date)
+    }
+
+    /// The day of `now` in `timeZone` as the app writes days, "2026-11-13" (`isoMinute`'s first ten
+    /// characters).
+    public static func today(timeZone: TimeZone = .current, now: Date = Date()) -> String {
+        String(isoMinute(now, timeZone: timeZone).prefix(10))
     }
 
     /// "2026-11-13T08:02" -> "08:02"

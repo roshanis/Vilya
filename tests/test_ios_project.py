@@ -1550,5 +1550,17 @@ def test_small_files_are_read_with_a_size_limit():
     assert summary.count("CappedRead.read(url)") == 1 and "CappedRead.data(url)" in summary
     assert "CappedRead.read(url)" in _function(_code(APP / "PhoneBackupFiles.swift"), "readMarker")
     assert "defaults.set(data" not in summary
-    assert "FileProtectionType.completeUntilFirstUserAuthentication" in summary
+    assert "RingFolder.file(TodaySummary.fileName)" in summary
     assert ".completeFileProtectionUntilFirstUserAuthentication" in summary
+
+
+def test_ring_folder_is_made_in_one_place_for_these_files():
+    # Application Support/Ring and its protection: RingFolder, as PhoneRingStore.open makes it. The Health ledger,
+    # the gesture test's log and the cached summary use it and make no folder of their own.
+    folder = _code(APP / "RingFolder.swift")
+    assert ".applicationSupportDirectory" in folder and 'appendingPathComponent("Ring", isDirectory: true)' in folder
+    assert "attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]" in folder
+    for name in ("HealthExportRunner.swift", "GestureTestPage.swift", "SummaryModel.swift"):
+        code = _code(APP / name)
+        assert "RingFolder." in code, name
+        assert "applicationSupportDirectory" not in code and "createDirectory(" not in code, name

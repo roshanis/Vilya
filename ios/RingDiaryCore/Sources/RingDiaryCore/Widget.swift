@@ -564,17 +564,20 @@ enum WidgetDays {
 
     /// The day before `day`; `day` itself when it is not a day.
     static func dayBefore(_ day: String) -> String {
-        let parser = WallClock.parser("yyyy-MM-dd", utc)
-        guard isDay(day), let date = parser.date(from: day) else { return day }
-        return parser.string(from: date.addingTimeInterval(-86_400))
+        guard isDay(day) else { return day }
+        return WallClock.withParser("yyyy-MM-dd", utc) { parser in
+            guard let date = parser.date(from: day) else { return day }
+            return parser.string(from: date.addingTimeInterval(-86_400))
+        }
     }
 
     /// Whether `text` is exactly one real "yyyy-MM-dd" date.
     static func isDay(_ text: String) -> Bool {
         guard text.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return false }
-        let parser = WallClock.parser("yyyy-MM-dd", utc)
-        guard let date = parser.date(from: text) else { return false }
-        return parser.string(from: date) == text
+        return WallClock.withParser("yyyy-MM-dd", utc) { parser in
+            guard let date = parser.date(from: text) else { return false }
+            return parser.string(from: date) == text
+        }
     }
 
     /// `date` cut to whole seconds.

@@ -143,10 +143,6 @@ public enum PhoneBackupPolicy {
         return .backUp
     }
 
-    public static func canBackUpNow(foreground: Bool, busy: Bool, hasFolder: Bool, hasData: Bool) -> Bool {
-        backUpNow(foreground: foreground, busy: busy, hasFolder: hasFolder, hasData: hasData) == .backUp
-    }
-
     /// Whether to show `PhoneBackupWording.notUploaded` for this install's last copy (`lastCopy`), from
     /// what iCloud says about the file of that name in the folder in use: its size now (nil when it is not
     /// there), whether an upload error is set, and whether it is uploaded (nil when unknown). Only when the

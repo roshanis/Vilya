@@ -267,14 +267,7 @@ final class SummaryModel: ObservableObject {
 /// It used to be kept in the app's settings (UserDefaults); `moveOut` moves it here once.
 enum SummaryCache {
     static func url() -> URL? {
-        let fm = FileManager.default
-        guard let base = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil,
-                                     create: true) else { return nil }
-        let dir = base.appendingPathComponent("Ring", isDirectory: true)
-        guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true,
-                                       attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]))
-                != nil else { return nil }
-        return dir.appendingPathComponent(TodaySummary.fileName)
+        try? RingFolder.file(TodaySummary.fileName)
     }
 
     /// The cached bytes, or nil (none yet, unreadable, or over `CappedRead.limit`).
