@@ -358,7 +358,7 @@ function part(name, drawIt){
 }
 function render(date){
   const idx=Math.max(0,days.findIndex(x=>x.date===date)); const d=days[idx];
-  if(!d){ $('scores').innerHTML='<section class="card s12"><div class="empty">No data yet. Wear the ring overnight, then run ./ring_sync.sh.</div></section>'; return; }
+  if(!d){ $('scores').innerHTML='<section class="card s12"><div class="empty">No data yet. Wear the ring overnight, then run ./vilya sync.</div></section>'; return; }
   part('scores', () => { $('scores').innerHTML=scoreCard('sleep','Sleep',C('sleep'),d)+scoreCard('readiness','Readiness',C('ready'),d)+scoreCard('activity','Activity',C('act'),d); });
   part('sleep', () => { $('hyp').innerHTML=hypnogram(d); });
   part('night', () => nightHr(d)); part('vitals', () => tiles(d,idx)); part('activity', () => activity(d)); part('day', () => dayChart(d));

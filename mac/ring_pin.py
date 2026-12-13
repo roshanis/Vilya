@@ -18,9 +18,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).parent
+_HERE_DIR = Path(__file__).parent
+HERE = _HERE_DIR.parent if _HERE_DIR.name == "mac" else _HERE_DIR
 PIN_FILE = HERE / "ring-pin.local.json"
-PIN_COMMAND = ".venv/bin/python read_connected.py --pin"
+PIN_COMMAND = ".venv/bin/python mac/read_connected.py --pin"
 RING_COMPANY_ID = 0x1234
 RING_DATA_PREFIX = b"\xfe\xe7"
 _ADDRESS = re.compile(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}")

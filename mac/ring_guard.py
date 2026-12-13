@@ -11,7 +11,7 @@ or refused, is appended to logs/ring-tx.log.
 from datetime import datetime
 from pathlib import Path
 
-LOG = Path(__file__).parent / "logs" / "ring-tx.log"
+LOG = Path(__file__).resolve().parent.parent / "logs" / "ring-tx.log"
 
 # UART command ids we use (see docs/PROTOCOL.md).
 UART_ALLOWED = {

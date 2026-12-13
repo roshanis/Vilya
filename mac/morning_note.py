@@ -27,7 +27,7 @@ import note_ai
 import note_facts
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 DB = HERE / "ring.db"
 SETTINGS_FILE = HERE / "morning-note.local.json"
 SELFTEST_FILE = HERE / "logs" / "note-selftest.json"

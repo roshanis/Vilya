@@ -28,7 +28,7 @@ from urllib.parse import quote
 
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 DEFAULT_DB = HERE / "ring.db"
 PHONE_BACKUP_KIND = "phone-backup"
 

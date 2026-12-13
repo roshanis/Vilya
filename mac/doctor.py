@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 OK, CHECK, PROBLEM = "OK", "CHECK", "PROBLEM"
 # The tables every ring.db must have (store.SCHEMA); a missing one means a damaged or foreign file.
 NEEDED_TABLES = ("samples", "sleep_sessions", "sleep_stages", "raw_packets", "sync_runs", "battery_log")
@@ -146,7 +146,7 @@ def check_phone_summary(path: Path, now: datetime):
 
 def check_autosync(agents: Path):
     on = (agents / f"{AUTOSYNC_LABEL}.plist").is_file()
-    return [(OK if on else CHECK, "Auto sync", "installed" if on else "not installed (./autosync_install.sh)")]
+    return [(OK if on else CHECK, "Auto sync", "installed" if on else "not installed (./scripts/autosync_install.sh)")]
 
 
 def run(db_path: Path, home: Path = HERE, agents: Path = LAUNCH_AGENTS, now: datetime | None = None):
