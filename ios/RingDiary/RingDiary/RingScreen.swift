@@ -24,6 +24,7 @@ struct RingScreen: View {
     @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
     @AppStorage(CardFolding.enabledKey) private var foldCards = true
+    @AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false
     @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
     @AppStorage(DisplayPreferences.hideCaloriesKey) private var hideCalories = false
     @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
@@ -106,6 +107,7 @@ struct RingScreen: View {
                         }
                         Toggle("Compact dashboard", isOn: $compactDashboard)
                         Toggle("Fold cards on Today", isOn: $foldCards)
+                        Toggle(CheckInFirst.switchTitle, isOn: $checkInFirst)
                         Toggle("Hide stress", isOn: $hideStress)
                         Toggle("Hide calorie estimates", isOn: $hideCalories)
                         Toggle("Privacy mode", isOn: $privacyMode)

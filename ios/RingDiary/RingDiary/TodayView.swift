@@ -105,6 +105,11 @@ struct TodayView: View {
     @State var shownRevision: ScoreRevision? = nil
     @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
+    /// "Check in before the score" (CheckInFirst): the switch, the day skipped, and today's answer as the
+    /// check-in card last reported it.
+    @AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false
+    @AppStorage(CheckInFirst.skippedDayKey) private var checkInSkippedDay = ""
+    @State private var checkInAnswer = CheckInFirst.Answer.unknown
 
     private var sectionSpacing: CGFloat { compactDashboard ? Space.m : Space.xl }
 
@@ -311,7 +316,20 @@ struct TodayView: View {
             inProgress: DashboardWording.activityInProgress(day: page.iso, today: today, stepsReadAt: ring.stepsAsOf))
         // When today's steps were read, for today's Activity ("As of 07:42"); nil on a past day.
         let stepsAsOf = todaysStepsReadAt(page, today: today)
+        // With "Check in before the score" on, today's page asks first and keeps its numbers covered until
+        // an answer or Skip (CheckInFirst). The sample screen "checkin-first" shows that state.
+        let demoCheckIn = ring.isDemo && model.demoScreen == "checkin-first"
+        let waiting = CheckInFirst.waits(enabled: checkInFirst || demoCheckIn, isToday: isToday,
+                                         sample: ring.isDemo && !demoCheckIn, answer: checkInAnswer,
+                                         skippedDay: checkInSkippedDay, day: page.iso)
         VStack(alignment: .leading, spacing: sectionSpacing) {
+            if isToday, waiting {
+                MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
+                                   saves: live && !ring.isDemo, readsFile: !ring.isDemo, waiting: true,
+                                   onAnswer: { checkInAnswer = $0 }, onSkip: { checkInSkippedDay = page.iso })
+                    .id("checkin")
+            }
+            Group {
             ScoreHero(heading: screenTitle,
                       scores: [
                           HeroScore(title: "Readiness", score: page.readiness.score, color: Metric.readiness,
@@ -337,10 +355,11 @@ struct TodayView: View {
                     shownRevision = rev
                 }
             }
-            if isToday {
+            if isToday, !waiting {
                 // Near the top, folded to one line once answered (docs/SCORES.md "Morning check-in").
                 MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
-                                   saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+                                   saves: live && !ring.isDemo, readsFile: !ring.isDemo,
+                                   onAnswer: { checkInAnswer = $0 })
                     .id("checkin")
             }
             if live, isToday, !ring.isDemo {
@@ -415,6 +434,10 @@ struct TodayView: View {
                 }
             }
             .id("tags")
+            }
+            .redacted(reason: waiting ? .placeholder : [])
+            .allowsHitTesting(!waiting)
+            .accessibilityHidden(waiting)
         }
     }
 
@@ -1094,6 +1117,11 @@ private struct MorningCheckInCard: View {
     let trends: [TrendDay]
     let saves: Bool
     let readsFile: Bool
+    /// Today's numbers are covered until this card is answered or skipped (CheckInFirst).
+    var waiting = false
+    /// Tells Today what is known about the day's answer, after each read and each pick.
+    var onAnswer: (CheckInFirst.Answer) -> Void = { _ in }
+    var onSkip: () -> Void = {}
 
     @State private var contents: MorningCheckInFile.Contents? = nil
     @State private var saveFailed = false
@@ -1155,6 +1183,13 @@ private struct MorningCheckInCard: View {
                     if saveFailed {
                         ChartCaption("That check-in could not be saved. Try again.")
                     }
+                    if waiting {
+                        ChartCaption(CheckInFirst.waitingLine)
+                        Button(CheckInFirst.skip) { onSkip() }
+                            .font(DashFont.body)
+                            .frame(minHeight: 44)
+                            .accessibilityHint(CheckInFirst.spokenCovered)
+                    }
                 }
             } else if contents == .unreadable {
                 VStack(alignment: .leading, spacing: Space.s) {
@@ -1165,11 +1200,19 @@ private struct MorningCheckInCard: View {
             }
         }
         .onAppear { load() }
+        // A new day (midnight with the app open) reads again, so Today learns that day's answer.
+        .onChange(of: day) { _, _ in load() }
     }
 
     private func load() {
         saveFailed = false
         contents = readsFile ? MorningCheckInStore.read() : .none
+        report()
+    }
+
+    private func report() {
+        guard let log = contents?.shownLog else { return onAnswer(.unreadable) }
+        onAnswer(log.feeling(on: day) == nil ? .notYet : .answered)
     }
 
     private func pick(_ feeling: MorningFeeling) {
@@ -1179,12 +1222,14 @@ private struct MorningCheckInCard: View {
         guard saves else {
             contents = .log(log)
             saveFailed = false
+            report()
             return
         }
         do {
             try MorningCheckInFile.save(log, to: try MorningCheckInStore.url(), was: was)
             contents = .log(log)
             saveFailed = false
+            report()
         } catch {
             saveFailed = true
         }
