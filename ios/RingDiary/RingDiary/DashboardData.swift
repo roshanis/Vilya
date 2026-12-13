@@ -30,7 +30,7 @@ struct ScoreBlock: Sendable, Equatable {
     let parts: [Part]
     let insight: String
     /// A line under a contributor, by part name: Readiness's HRV and resting heart rate against the
-    /// normal range ("Within your normal range · 7-night average 45.2 ms (normal 42.1–48.3)").
+    /// normal range ("Within your usual range · 7-night average 45.2 ms (usual 42.1–48.3)").
     let notes: [String: String]
     /// The "How Readiness works" disclosure at the bottom of the card: its title and paragraphs.
     let methodTitle: String?

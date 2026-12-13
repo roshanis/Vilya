@@ -839,7 +839,7 @@ def check_range_scenario(data: dict) -> None:
     if not want <= seen:
         raise SystemExit(f"range.json misses {sorted(want - seen)}; change the synthetic data")
     texts = " ".join(t or "" for d in data["days"] for t in d["range_text"].values())
-    for part in ("Learning your normal range", "Needs 3 of the last 7 nights", "Until then"):
+    for part in ("Learning your usual range", "Needs 3 of the last 7 nights", "Until then"):
         if part not in texts:
             raise SystemExit(f"range.json never says {part!r}; change the synthetic data")
 

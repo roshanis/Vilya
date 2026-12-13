@@ -96,7 +96,7 @@ def test_the_app_links_ringkit_and_ringsync_from_the_local_package():
     assert len(phases) == 1
     frameworks = _objects(text, "PBXFrameworksBuildPhase")[phases[0]]
     deps = _objects(text, "XCSwiftPackageProductDependency")
-    for product in ("RingKit", "RingSync", "RingDiaryCore", "RingHealth"):
+    for product in ("RingKit", "RingSync", "RingDiaryCore", "RingHealth", "RingReport"):
         dep = products.get(product)
         assert dep in deps and f"productName = {product};" in deps[dep], product
         build = re.search(r"(\w{24}) /\* %s in Frameworks \*/ = \{isa = PBXBuildFile; productRef = %s " % (product, dep),
@@ -549,7 +549,10 @@ def test_the_store_empties_the_wal_file_after_each_write_and_reads_only_a_held_s
     imported = _body(store, "func importBackup(atPath path: String, now: Date)")
     assert "if reader?.database.connection.inTransaction != true { try? history.database.checkpointWAL() }" in imported
     assert imported.index("checkpointWAL()") < imported.index("dataChanged()") < imported.index("importMacBackup(")
-    assert store.count("checkpointWAL()") == 2
+    restored = _body(store, "func importPhoneBackup(atPath path: String, keys: [Data], sealer: BackupSealer,")
+    assert "if reader?.database.connection.inTransaction != true { try? history.database.checkpointWAL() }" in restored
+    assert restored.index("checkpointWAL()") < restored.index("dataChanged()") < restored.index("importPhoneBackup(")
+    assert store.count("checkpointWAL()") == 3
     # During a sync the four reads use the reader only while its read is still open (SQLite ends it itself
     # after an I/O or memory error); otherwise they refuse, as without WAL.
     reads = _body(store, "private func readHistory() throws -> RingHistory")
@@ -630,20 +633,28 @@ def test_the_widget_shares_one_keychain_entry_and_names_no_group():
 
 
 def test_the_keychain_entry_is_written_by_the_app_only_and_never_deleted():
-    # Only the app writes the entry, and only in WidgetPublisher; only WidgetKeychain reads it. Nothing deletes
-    # it, nothing puts it in iCloud Keychain, and no query carries its protection.
+    # Only the app writes the widget's entry, and only in WidgetPublisher; only WidgetKeychain reads it. Nothing
+    # deletes it, nothing puts it in iCloud Keychain, and no query carries its protection. The one other keychain
+    # user is BackupKeychain (#128): the backup keys, the only items marked for iCloud Keychain (Roshan's choice,
+    # 2026-12-07), added and read there, never updated or deleted.
     swift = {p.relative_to(HERE / "ios" / "RingDiary").as_posix(): _code(p)
              for p in sorted((HERE / "ios" / "RingDiary").rglob("*.swift"))}
     assert "Shared/WidgetKeychain.swift" in swift and "RingDiary/WidgetPublisher.swift" in swift
     for name, code in swift.items():
-        assert "SecItemDelete" not in code and "kSecAttrSynchronizable" not in code, name
+        assert "SecItemDelete" not in code, name
+        assert ("kSecAttrSynchronizable" not in code) == (name != "RingDiary/BackupKeychain.swift"), name
         assert "forSecurityApplicationGroupIdentifier" not in code and "kSecAttrAccessGroup" not in code, name
     def holders(word):
         return sorted(name for name, code in swift.items() if word in code)
-    assert holders("SecItemAdd") == holders("SecItemUpdate") == ["RingDiary/WidgetPublisher.swift"]
-    assert holders("SecItemCopyMatching") == ["Shared/WidgetKeychain.swift"]
-    assert holders("kSecAttrAccessible") == ["RingDiary/WidgetPublisher.swift"]
-    assert holders("import Security") == ["RingDiary/WidgetPublisher.swift", "Shared/WidgetKeychain.swift"]
+    assert holders("SecItemAdd") == ["RingDiary/BackupKeychain.swift", "RingDiary/WidgetPublisher.swift"]
+    assert holders("SecItemUpdate") == ["RingDiary/WidgetPublisher.swift"]
+    assert holders("SecItemCopyMatching") == ["RingDiary/BackupKeychain.swift", "Shared/WidgetKeychain.swift"]
+    assert holders("kSecAttrAccessible") == ["RingDiary/BackupKeychain.swift", "RingDiary/WidgetPublisher.swift"]
+    assert holders("import Security") == ["RingDiary/BackupKeychain.swift", "RingDiary/WidgetPublisher.swift",
+                                          "Shared/WidgetKeychain.swift"]
+    backup = swift["RingDiary/BackupKeychain.swift"]
+    assert 'service = "roshi-ring.backup-key"' in backup and "kSecAttrSynchronizable as String: true" in backup
+    assert "kSecAttrAccessibleAfterFirstUnlock" in backup and "ThisDeviceOnly" not in backup
     for path in (HERE / "ios" / "RingKit", HERE / "ios" / "RingDiaryCore"):
         for p in path.rglob("*.swift"):
             assert not re.search(r"\bSecItem\w*\(", _code(p)), p.name
@@ -756,6 +767,35 @@ def test_no_device_identifiers_or_medical_words_in_the_app():
         for line in text.splitlines():
             if '"' in line:
                 assert not words.search(line), f"{path.name}: {line.strip()}"
+
+
+def test_no_app_text_reads_like_a_medical_device():
+    # General wellness only (FDA's General Wellness guidance, 6 Jan 2026; App Store 1.4.1): no text the app
+    # shows names a condition, calls a reading abnormal, claims clinical accuracy, says the ring measures
+    # body temperature, or says the app detects or warns about anything about your health.
+    quoted = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+    words = re.compile(
+        r"(?i)\b(infect\w*|fever\w*|covid\w*|flu|influenza|apno?ea|insomnia|arrhythm\w*|afib|atrial|"
+        r"hypertens\w*|hypotens\w*|diabet\w*|hypox\w*|tachycard\w*|bradycard\w*|abnormal\w*|pathologic\w*|"
+        r"patient\w*|clinically|clinical[- ]grade|medical[- ]grade|body temperature|pulse oximet\w*|"
+        r"see a doctor|get checked|detects?|warns? you)\b")
+    found = 0
+    for path in [*sorted(APP.glob("*.swift")), *_widget_swift(),
+                 *sorted((HERE / "ios" / "RingDiaryCore" / "Sources").rglob("*.swift"))]:
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if line.lstrip().startswith("//"):
+                continue
+            for text in quoted.findall(line):
+                found += 1
+                for sentence in re.split(r"(?<=\.) ", text):
+                    # Saying what a reading is not is allowed: "not body temperature", "not a pulse oximeter".
+                    if re.search(r"(?i)\bnot (your )?(body temperature|a pulse oximeter)", sentence):
+                        continue
+                    assert not words.search(sentence), f"{path.name}:{number}: {sentence}"
+    assert found > 100   # the scan sees the app's texts
+    # Every tab that shows scores or night readings ends with the wellness line.
+    for name in ("TodayView.swift", "TrendsScreen.swift", "RingScreen.swift"):
+        assert "Text(Wording.notMedical)" in (APP / name).read_text(), name
 
 
 def test_no_app_text_says_find_my():
@@ -966,7 +1006,8 @@ def test_worded_texts_are_shown_with_the_gap():
     assert owner.findall('Text(Wording.spacedDurations(page.note.text)); .text("a"); case .text(let s):') == ["note"]
     owners = {"DashboardCards.swift": {"note", "line", "c"}, "DesignSystem.swift": {"self"},
               "HealthSection.swift": {"line", "\\"}, "RingSyncModel.swift": {"note", "problem"},
-              "TodayView.swift": {"note", "activityLabel"}}
+              "TodayView.swift": {"note", "activityLabel"},
+              "DoctorReportPage.swift": {"doc"}}   # the "doc.text" picture name, not a text
     screens = []
     for folder in (APP, WIDGET_DIR, SHARED_DIR):
         screens += sorted(folder.rglob("*.swift"))

@@ -11,8 +11,13 @@ struct TrendsScreen: View {
     @EnvironmentObject var ring: RingSyncModel
     @ObservedObject var dash: DashboardModel
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
+    @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
+    @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
     @State var range = 7
     @State var scrolled = false
+
+    private var unitSystem: UnitSystem { UnitSystem.from(raw: unitSystemRaw) }
 
     /// What last week's read depends on: new data, a new day, and whether the app is in front (a read
     /// starts only then). A struct, because a mixed array literal would not be Equatable.
@@ -32,6 +37,7 @@ struct TrendsScreen: View {
         // No day list yet: while a sync runs, the header's spinner gets the words Today uses for it, so
         // it never turns alone.
         guard dash.index != nil else { return ring.isSyncing ? "Your ring is syncing…" : nil }
+        if ring.isSyncing, let stage = ring.syncStageLabel { return stage }
         let span = range == 7 ? "The last 7 days with data" : "The last 30 days with data"
         if ring.source(macSummary: model.summary) == .mac {
             return "From this phone · " + span
@@ -55,6 +61,7 @@ struct TrendsScreen: View {
                             WeekReviewCard(review: week, settled: ring.weekSettled(week.weekEnd),
                                            openMore: model.isDemo ? (model.demoScreen == "trends-week"
                                                || model.demoScreen == "trends-week-more") : nil)
+                                .redacted(reason: privacyMode ? .placeholder : [])
                         }
                         if let index = dash.index {
                             Picker("Range", selection: $range) {
@@ -63,6 +70,7 @@ struct TrendsScreen: View {
                             }
                             .pickerStyle(.segmented)
                             content(index)
+                                .redacted(reason: privacyMode ? .placeholder : [])
                         } else {
                             DashCard(title: "Trends") {
                                 EmptyState("No trends yet. They fill in as the ring records more days.",
@@ -110,6 +118,18 @@ struct TrendsScreen: View {
             }
             .navigationTitle(scrolled ? "Trends" : "")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        privacyMode.toggle()
+                    } label: {
+                        Image(systemName: privacyMode ? "eye.slash" : "eye")
+                            .foregroundStyle(Ink.primary)
+                    }
+                    .accessibilityLabel(privacyMode ? "Show readings" : "Hide readings")
+                    .accessibilityHint("Temporarily hides or reveals scores and readings on screen.")
+                }
+            }
         }
     }
 
@@ -142,21 +162,33 @@ struct TrendsScreen: View {
                            days: shown, value: { $0.hrv }, band: { $0.hrvBand },
                            scale: .nice(minSpan: 20, step: 10), caption: DashboardWording.Caption.hrvTrend,
                            info: .hrv)
-                TrendChart(title: "Skin temperature", unit: "°C", decimals: 1, color: Metric.temperature,
-                           ink: Metric.temperatureInk, days: shown, value: { $0.temp }, band: { $0.tempBand },
-                           scale: .nice(minSpan: 1.0, step: 0.5), caption: DashboardWording.Caption.tempTrend,
+                let tempSystem = unitSystem
+                TrendChart(title: "Skin temperature", unit: UnitFormatting.temperatureUnit(system: tempSystem),
+                           decimals: 1, color: Metric.temperature,
+                           ink: Metric.temperatureInk, days: shown,
+                           value: { $0.temp.map { UnitFormatting.temperatureValue(celsius: $0, system: tempSystem) } },
+                           band: {
+                               guard let b = $0.tempBand else { return nil }
+                               return UnitFormatting.temperatureValue(celsius: b.lowerBound, system: tempSystem)
+                                   ... UnitFormatting.temperatureValue(celsius: b.upperBound, system: tempSystem)
+                           },
+                           scale: .nice(minSpan: tempSystem == .imperial ? 2.0 : 1.0,
+                                        step: tempSystem == .imperial ? 1.0 : 0.5),
+                           caption: DashboardWording.Caption.tempTrend,
                            info: .skinTemperature)
                     .id("trends-recovery")
-                TrendChart(title: "Blood oxygen", unit: "%", decimals: 0, color: Metric.spo2, ink: Metric.spo2Ink,
+                TrendChart(title: "Blood oxygen estimate", unit: "%", decimals: 0, color: Metric.spo2, ink: Metric.spo2Ink,
                            days: shown, value: { $0.spo2 }, band: { _ in nil },
                            scale: .fixed(spo2Low...100, ticks: [spo2Low, 100]),
                            caption: DashboardWording.Caption.spo2Trend, info: .bloodOxygen)
             }
-            DashCard(title: "Stress and steps") {
-                TrendChart(title: "Stress", unit: "", decimals: 0, color: Metric.stress, ink: Metric.stressInk,
-                           days: shown, value: { $0.stress }, band: { _ in nil },
-                           scale: .fixed(0...100, ticks: [0, 50, 100]), caption: DashboardWording.Caption.stressTrend,
-                           info: .stress)
+            DashCard(title: hideStress ? "Steps" : "Stress and steps") {
+                if !hideStress {
+                    TrendChart(title: "Stress", unit: "", decimals: 0, color: Metric.stress, ink: Metric.stressInk,
+                               days: shown, value: { $0.stress }, band: { _ in nil },
+                               scale: .fixed(0...100, ticks: [0, 50, 100]), caption: DashboardWording.Caption.stressTrend,
+                               info: .stress)
+                }
                 StepsTrend(days: shown, inProgress: stepsInProgress)
             }
             .id("trends-day")
@@ -511,5 +543,15 @@ struct DataCoverageCard: View {
                 }
             }
         }
+        // The same wellness line as Today's footer: this page holds every night reading's chart.
+        VStack(alignment: .leading, spacing: 6) {
+            Text("These are estimates from a consumer ring. Tap the info button next to a chart to see how it is worked out.")
+            Text(Wording.notMedical)
+        }
+        .font(.footnote)
+        .foregroundStyle(Ink.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.top, Space.s)
     }
 }

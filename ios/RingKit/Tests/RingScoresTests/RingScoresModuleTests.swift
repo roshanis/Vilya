@@ -80,7 +80,7 @@ final class RingScoresModuleTests: XCTestCase {
         let ins = Scores.insights(daily, sleepRecord: sl)
         // 10 hours asleep: no "Aim for an earlier bedtime tonight." after a night over 9 hours.
         XCTAssertEqual(ins.sleep, "10h 00m asleep. Held back by little deep sleep (0 min) and low REM (0 min).")
-        XCTAssertEqual(ins.readiness, "Take it a bit easier today. Weakest contributor: body temperature (0).")
+        XCTAssertEqual(ins.readiness, "Take it a bit easier today. Weakest contributor: skin temperature (0).")
         XCTAssertEqual(ins.activity, "12,345 steps, goal reached.")
     }
 
@@ -214,7 +214,7 @@ final class RingScoresModuleTests: XCTestCase {
         XCTAssertEqual(r.points, 61.081169636282006)
         XCTAssertEqual(r.avg7, 57.0)
         XCTAssertEqual(Scores.rangeText(.restingHR, r),
-                       "Slightly above your normal range \u{00B7} 7-night average 57.0 bpm (normal 53.0\u{2013}55.0)")
+                       "Slightly above your usual range \u{00B7} 7-night average 57.0 bpm (usual 53.0\u{2013}55.0)")
 
         let h = Scores.normalRange(.hrv, nights: nights(36, [35, 38, 37, 34, 36, 35], alternate(40, 50)))
         XCTAssertEqual(h.state, .below)
@@ -223,7 +223,7 @@ final class RingScoresModuleTests: XCTestCase {
         XCTAssertEqual(h.points ?? 0, 42.01715912347761, accuracy: 1e-9)
         XCTAssertEqual(h.avg7 ?? 0, 35.83563024467986, accuracy: 1e-9)
         XCTAssertEqual(Scores.rangeText(.hrv, h),
-                       "Below your normal range \u{00B7} 7-night average 35.8 ms (normal 42.3\u{2013}47.3)")
+                       "Below your usual range \u{00B7} 7-night average 35.8 ms (usual 42.3\u{2013}47.3)")
 
         let day = RingDay(iso: "2026-09-30")!
         let today = DayMetrics(date: day, restingHR: 57, hrvNight: 36)
@@ -237,7 +237,7 @@ final class RingScoresModuleTests: XCTestCase {
         let daily = DailyScores(date: day, metrics: today, sleep: .empty, activity: .empty, readiness: out,
                                 hypnogram: [])
         XCTAssertEqual(Scores.insights(daily, sleepRecord: nil).readiness, "Take it a bit easier today. Your "
-            + "7-night HRV average is below your normal range, and your resting heart rate average is above it.")
+            + "7-night HRV average is below your usual range, and your resting heart rate average is above it.")
     }
 
     /// No value, 0, a negative value or one that is not finite is a missing night: `log` never sees it.
@@ -283,13 +283,13 @@ final class RingScoresModuleTests: XCTestCase {
                                         ranges: ReadinessRanges(hrv: learning, restingHR: learning))
         XCTAssertEqual(out.parts, v1.parts)
         XCTAssertEqual(out.ranges?.restingHR.method, .fourteenDay)
-        XCTAssertEqual(Scores.rangeText(.restingHR, out.ranges?.restingHR), "Learning your normal range: 19 of 28 "
+        XCTAssertEqual(Scores.rangeText(.restingHR, out.ranges?.restingHR), "Learning your usual range: 19 of 28 "
             + "nights. Until then this compares last night with your 14-day average.")
         let noBase = Scores.readinessScore(today: today, baseline: Baseline(), sleep: 80, previousSteps: nil,
                                            ranges: ReadinessRanges(hrv: learning, restingHR: learning))
         XCTAssertNil(noBase.ranges?.restingHR.method)
         XCTAssertEqual(Scores.rangeText(.restingHR, noBase.ranges?.restingHR),
-                       "Learning your normal range: 19 of 28 nights.")
+                       "Learning your usual range: 19 of 28 nights.")
     }
 
     /// A flagged range or the morning note's body rule caps Readiness's first sentence at
@@ -313,7 +313,7 @@ final class RingScoresModuleTests: XCTestCase {
         XCTAssertEqual(line(96, hrv: within, body: true),
                        "Go steady today: normal day, don't overreach. Weakest contributor: HRV balance (92).")
         XCTAssertEqual(line(96, hrv: below, body: false),
-                       "Go steady today: normal day, don't overreach. Your 7-night HRV average is below your normal range.")
+                       "Go steady today: normal day, don't overreach. Your 7-night HRV average is below your usual range.")
         XCTAssertEqual(line(80, hrv: within, body: true),
                        "Fair: normal day, don't overreach. Weakest contributor: HRV balance (92).")
         XCTAssertEqual(line(60, hrv: within, body: true),
@@ -329,17 +329,17 @@ final class RingScoresModuleTests: XCTestCase {
                                                      baselineNights: 28, avg7: avg7, low: low, high: high))
         }
         XCTAssertEqual(text(.hrv, .below, 35.84, 42.2534, 47.34),
-                       "Below your normal range \u{00B7} 7-night average 35.8 ms (normal 42.3\u{2013}47.3)")
+                       "Below your usual range \u{00B7} 7-night average 35.8 ms (usual 42.3\u{2013}47.3)")
         XCTAssertEqual(text(.restingHR, .below, 54.66, 54.71, 56.8),
-                       "Slightly below your normal range \u{00B7} 7-night average 54.7 bpm (normal 54.8\u{2013}56.8)")
+                       "Slightly below your usual range \u{00B7} 7-night average 54.7 bpm (usual 54.8\u{2013}56.8)")
         XCTAssertEqual(text(.hrv, .above, 47.28, 42.5, 47.27),
-                       "Above your normal range \u{00B7} 7-night average 47.3 ms (normal 42.5\u{2013}47.2)")
+                       "Above your usual range \u{00B7} 7-night average 47.3 ms (usual 42.5\u{2013}47.2)")
         XCTAssertEqual(text(.restingHR, .above, 55.02, 53.0, 55.0),
-                       "Slightly above your normal range \u{00B7} 7-night average 55.1 bpm (normal 53.0\u{2013}55.0)")
+                       "Slightly above your usual range \u{00B7} 7-night average 55.1 bpm (usual 53.0\u{2013}55.0)")
         XCTAssertEqual(text(.hrv, .below, 42.47, 42.4958, 47.34),
-                       "Below your normal range \u{00B7} 7-night average 42.4 ms (normal 42.5\u{2013}47.3)")
+                       "Below your usual range \u{00B7} 7-night average 42.4 ms (usual 42.5\u{2013}47.3)")
         XCTAssertEqual(text(.hrv, .within, 42.26, 42.2534, 47.34),
-                       "Within your normal range \u{00B7} 7-night average 42.3 ms (normal 42.3\u{2013}47.3)")
+                       "Within your usual range \u{00B7} 7-night average 42.3 ms (usual 42.3\u{2013}47.3)")
         XCTAssertEqual(Scores.tenth(42.3, -1), "42.3")
         XCTAssertEqual(Scores.tenth(42.26, -1), "42.2")
         XCTAssertEqual(Scores.tenth(42.21, 1), "42.3")

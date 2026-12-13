@@ -247,7 +247,7 @@ final class WeekReviewRuleTests: XCTestCase {
         XCTAssertNil(r.lowestReadiness)
         XCTAssertEqual(WeekReviewWording.mainRows(r)[0].caption,
                        "10 points higher than the 4 weeks before (70). 2 days left out while Readiness was "
-                       + "still calibrating or learning your normal range.")
+                       + "still calibrating or learning your usual range.")
     }
 
     func testLearningReadinessIsLeftOutInBothWindows() {
@@ -285,7 +285,7 @@ final class WeekReviewRuleTests: XCTestCase {
         XCTAssertEqual(r.readinessLeftOut, 4)
         let row = WeekReviewWording.mainRows(r)[0]
         XCTAssertEqual(row.value, "–")
-        XCTAssertEqual(row.caption, "Readiness was still calibrating or learning your normal range on 4 of 7 days, "
+        XCTAssertEqual(row.caption, "Readiness was still calibrating or learning your usual range on 4 of 7 days, "
                        + "so it has no weekly average yet.")
         // 3 counting days are too few; with the learning 85s, there would be a highest and a lowest.
         XCTAssertNil(r.highestReadiness)
@@ -310,7 +310,7 @@ final class WeekReviewRuleTests: XCTestCase {
                        + (4..<7).map { day($0) })
         XCTAssertEqual(r.readinessLeftOut, 2)
         XCTAssertEqual(WeekReviewWording.mainRows(r)[0].caption,
-                       "Readiness was still calibrating or learning your normal range on 2 of 7 days, "
+                       "Readiness was still calibrating or learning your usual range on 2 of 7 days, "
                        + "so it has no weekly average yet.")
     }
 
@@ -901,10 +901,10 @@ final class WeekReviewWordingTests: XCTestCase {
         var r = blank([.readiness: fact(80, 75, .higher, 5)])
         r.readinessLeftOut = 1
         XCTAssertEqual(row(r, "readiness").caption, "5 points higher than the 4 weeks before (75). 1 day left out "
-                       + "while Readiness was still calibrating or learning your normal range.")
+                       + "while Readiness was still calibrating or learning your usual range.")
         r.readinessLeftOut = 3
         XCTAssertEqual(row(r, "readiness").caption, "5 points higher than the 4 weeks before (75). 3 days left out "
-                       + "while Readiness was still calibrating or learning your normal range.")
+                       + "while Readiness was still calibrating or learning your usual range.")
         r.readinessLeftOut = 0
         XCTAssertEqual(row(r, "readiness").caption, "5 points higher than the 4 weeks before (75).")
         // With too few earlier days the addition still follows the caption.
@@ -913,7 +913,7 @@ final class WeekReviewWordingTests: XCTestCase {
         XCTAssertEqual(row(few, "readiness").caption,
                        "Not enough to compare with: 9 of the 14 days needed in the 4 weeks before. "
                        + "Calibrating and learning days do not count. 2 days left out while Readiness was still "
-                       + "calibrating or learning your normal range.")
+                       + "calibrating or learning your usual range.")
     }
 
     func testMainAndMoreRowsSplit() {

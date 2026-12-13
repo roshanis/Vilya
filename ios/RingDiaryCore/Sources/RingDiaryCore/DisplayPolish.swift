@@ -1,0 +1,207 @@
+import Foundation
+
+/// Display unit preferences on this iPhone (metric by default). Storage stays in SI/metric;
+/// conversion happens only at display time.
+public enum UnitSystem: String, CaseIterable, Codable, Sendable {
+    case metric
+    case imperial
+
+    public static let storageKey = "display.unit-system"
+
+    public var label: String {
+        switch self {
+        case .metric: return "Metric (km, °C)"
+        case .imperial: return "Imperial (mi, °F)"
+        }
+    }
+
+    public static func from(raw: String?) -> UnitSystem {
+        raw.flatMap(UnitSystem.init(rawValue:)) ?? .metric
+    }
+}
+
+/// Shared AppStorage keys for display-only preferences on this iPhone.
+public enum DisplayPreferences {
+    public static let privacyModeKey = "display.privacy-mode"
+    public static let compactDashboardKey = "display.compact-dashboard"
+    public static let hideStressKey = "display.hide-stress"
+    public static let hideCaloriesKey = "display.hide-calories"
+}
+
+/// Metric and imperial formatting for distance, skin temperature, and activity summaries.
+public enum UnitFormatting {
+    public static let metersPerMile = 1609.344
+
+    /// "6.21 km" in metric, or "3.86 mi" in imperial.
+    public static func distance(meters: Int, system: UnitSystem) -> String {
+        switch system {
+        case .metric:
+            return DashboardWording.number(Double(meters) / 1000.0, decimals: 2) + " km"
+        case .imperial:
+            return DashboardWording.number(Double(meters) / metersPerMile, decimals: 2) + " mi"
+        }
+    }
+
+    /// Converts Celsius to the requested display unit.
+    public static func temperatureValue(celsius: Double, system: UnitSystem) -> Double {
+        switch system {
+        case .metric: return celsius
+        case .imperial: return celsius * 9.0 / 5.0 + 32.0
+        }
+    }
+
+    /// Converts a temperature difference (delta) from Celsius to the requested display unit.
+    public static func temperatureDelta(celsiusDelta: Double, system: UnitSystem) -> Double {
+        switch system {
+        case .metric: return celsiusDelta
+        case .imperial: return celsiusDelta * 9.0 / 5.0
+        }
+    }
+
+    public static func temperatureUnit(system: UnitSystem) -> String {
+        switch system {
+        case .metric: return "°C"
+        case .imperial: return "°F"
+        }
+    }
+
+    /// "36.2 °C" or "97.2 °F".
+    public static func temperature(celsius: Double, system: UnitSystem) -> String {
+        let converted = temperatureValue(celsius: celsius, system: system)
+        return DashboardWording.number(converted, decimals: 1) + " " + temperatureUnit(system: system)
+    }
+
+    /// Skin-temperature comparison line against the 14-day average in the selected unit system.
+    public static func temperatureComparisonLine(valueC: Double, meanC: Double?, system: UnitSystem) -> String {
+        guard let meanC else { return VitalKind.temperature.calibrating }
+        let unit = temperatureUnit(system: system)
+        let usual = DashboardWording.number(temperatureValue(celsius: meanC, system: system), decimals: 1)
+        let delta = temperatureDelta(celsiusDelta: valueC - meanC, system: system)
+        let mag = DashboardWording.number(abs(delta), decimals: 1)
+        guard delta != 0, (Double(mag) ?? 0) != 0 else {
+            return "Same as your 14-day average \(usual) \(unit)"
+        }
+        return "\(mag) \(unit) \(delta > 0 ? "above" : "below") your 14-day average \(usual)"
+    }
+
+    /// Tiny strip delta ("↑0.5", "↓0.4", "same") for skin temperature in the selected unit system.
+    public static func temperatureShortDelta(valueC: Double?, meanC: Double?, system: UnitSystem) -> String? {
+        guard let valueC, let meanC else { return nil }
+        let delta = temperatureDelta(celsiusDelta: valueC - meanC, system: system)
+        let mag = DashboardWording.number(abs(delta), decimals: 1)
+        guard delta != 0, (Double(mag) ?? 0) != 0 else { return "same" }
+        return (delta > 0 ? "↑" : "↓") + mag
+    }
+
+    /// "6.21 km · about 2,140 kcal (estimate) · 7 active hours" (or miles / without calories).
+    public static func activityDetails(
+        distanceM: Int?,
+        kcal: Double?,
+        activeHours: Int?,
+        system: UnitSystem,
+        hideCalories: Bool = false
+    ) -> String {
+        var parts: [String] = []
+        if let d = distanceM { parts.append(distance(meters: d, system: system)) }
+        if !hideCalories, let k = kcal {
+            parts.append("about \(Wording.steps(Int(k.rounded())) ?? "0") kcal (estimate)")
+        }
+        let h = activeHours ?? 0
+        parts.append(h == 1 ? "1 active hour" : "\(h) active hours")
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// One day's score point for quick long-press comparisons against yesterday, last week, and last month.
+public struct TrendScorePoint: Equatable, Sendable {
+    public let iso: String
+    public let score: Int?
+
+    public init(iso: String, score: Int?) {
+        self.iso = iso
+        self.score = score
+    }
+}
+
+/// Quick context shown when long-pressing a score ring on Today: yesterday, 7-day average, 30-day average.
+public struct ScoreComparison: Equatable, Sendable {
+    public let yesterday: Int?
+    public let last7Average: Int?
+    public let last30Average: Int?
+    public let lines: [String]
+
+    /// Computes comparisons strictly from days earlier than `day`. Returns nil when no prior scores exist.
+    public static func compute(day: String, points: [TrendScorePoint]) -> ScoreComparison? {
+        let prior = points
+            .filter { $0.iso < day }
+            .sorted { $0.iso < $1.iso }
+        guard !prior.isEmpty else { return nil }
+
+        let targetDate = DayFormatters.parse(day)
+        let yesterday: Int? = {
+            guard let targetDate else { return nil }
+            for pt in prior.reversed() {
+                guard let ptDate = DayFormatters.parse(pt.iso) else { continue }
+                let diff = Int(targetDate.timeIntervalSince(ptDate).rounded())
+                if diff == 86_400 { return pt.score }
+                if diff > 86_400 { break }
+            }
+            return nil
+        }()
+
+        let last7Scores = prior.suffix(7).compactMap(\.score)
+        let last7Avg: Int? = last7Scores.count >= 2 ? roundedMean(last7Scores) : nil
+
+        let last30Scores = prior.suffix(30).compactMap(\.score)
+        let last30Avg: Int? = (last30Scores.count >= 2 && last30Scores.count > last7Scores.count)
+            ? roundedMean(last30Scores)
+            : nil
+
+        var lines: [String] = []
+        if let y = yesterday { lines.append("Yesterday: \(y)") }
+        if let w = last7Avg { lines.append("7-day average: \(w)") }
+        if let m = last30Avg { lines.append("30-day average: \(m)") }
+        guard !lines.isEmpty else { return nil }
+        return ScoreComparison(yesterday: yesterday, last7Average: last7Avg, last30Average: last30Avg, lines: lines)
+    }
+
+    private static func roundedMean(_ values: [Int]) -> Int {
+        let sum = Double(values.reduce(0, +))
+        return Int((sum / Double(values.count)).rounded(.toNearestOrAwayFromZero))
+    }
+}
+
+/// Human-readable sync stages for live sync progress indicators.
+public enum SyncStageKind: String, CaseIterable, Equatable, Sendable {
+    case connecting
+    case discovering
+    case battery
+    case sleep
+    case heartRate
+    case hrv
+    case steps
+    case temperature
+    case spo2
+    case stress
+    case settings
+    case clock
+    case updating
+
+    public var label: String {
+        switch self {
+        case .connecting: return "Connecting…"
+        case .discovering: return "Getting ready…"
+        case .battery: return "Reading battery…"
+        case .sleep: return "Reading sleep…"
+        case .heartRate: return "Reading heart rate…"
+        case .hrv: return "Reading HRV…"
+        case .steps: return "Reading steps…"
+        case .temperature: return "Reading skin temperature…"
+        case .spo2: return "Reading blood oxygen…"
+        case .stress: return "Reading stress…"
+        case .settings: return "Checking ring settings…"
+        case .clock: return "Updating ring clock…"
+        case .updating: return "Updating scores…"
+        }
+    }
+}

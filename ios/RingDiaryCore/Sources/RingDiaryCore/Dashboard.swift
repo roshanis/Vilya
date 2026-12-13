@@ -185,7 +185,7 @@ public enum DashboardWording {
     }
 
     /// The contributor rows a score card shows above "All contributors", by name: the flagged ones first
-    /// (Readiness's HRV below its normal range or resting heart rate above it, which the line above the
+    /// (Readiness's HRV below its usual range or resting heart rate above it, which the line above the
     /// bars names), then the weakest of the rest (ties keep the Mac's order), `count` rows in all, or
     /// more when more are flagged. `parts` are in the Mac's order.
     public static func shownContributors(_ parts: [(name: String, value: Int)], flagged: [String],
@@ -207,8 +207,8 @@ public enum DashboardWording {
     public static let readinessMethod: [String] = [
         "Readiness combines last night's sleep, skin temperature, yesterday's activity and two heart signals. "
             + "For HRV and resting heart rate it takes the average of the last 7 nights and compares it with your "
-            + "normal range: the average of the 28 nights before that week, plus or minus half a standard "
-            + "deviation. HRV is averaged on a log scale. Inside your normal range counts in full. HRV below it, or "
+            + "usual range: the average of the 28 nights before that week, plus or minus half a standard "
+            + "deviation. HRV is averaged on a log scale. Inside your usual range counts in full. HRV below it, or "
             + "resting heart rate above it, lowers Readiness in proportion to how far outside it is. The range "
             + "needs 21 of those 28 nights and 3 of the last 7; until then each signal is compared with your 14-day "
             + "average. On a day when HRV is below your range, resting heart rate is above it, or the morning note "
@@ -360,14 +360,14 @@ public enum DashboardWording {
         public static let vitals = "Each value compared with your 14-day average, the average of the 14 days before this day."
         public static let stepsPerHour = "Steps in each hour of the day. Moving a little every hour counts towards Activity."
         public static let stress = "The ring's stress estimate through this day. Lower is calmer."
-        public static let hrv = "Heart rate variability through this day. Readiness uses its 7-night average against your normal range."
+        public static let hrv = "Heart rate variability through this day. Readiness uses its 7-night average against your usual range."
         public static let temperature = "Skin temperature through this day. Changes from your 14-day average matter more than the number."
         public static let scoresTrend = "Your three scores each day, out of 100. Look for the direction, not a single day."
         public static let weekStrip = "Readiness and Sleep each day. Look for the direction, not a single day."
         public static let restingHRTrend = "Lowest heart rate each night. The shaded band is your 14-day range."
         public static let hrvTrend = "Average heart rate variability each night. The shaded band is your 14-day range."
         public static let tempTrend = "Average skin temperature each night. The shaded band is your 14-day range."
-        public static let spo2Trend = "Average blood oxygen each night."
+        public static let spo2Trend = "The ring's average blood oxygen estimate each night. A rough pattern, not a medical reading."
         public static let stressTrend = "Average stress estimate each day. Lower is calmer."
         public static let stepsTrend = "Steps each day, against the 10,000 step goal."
         public static let batteryLevel = "Your ring's battery over the last 30 days. Jumps up are charges."
@@ -385,7 +385,7 @@ public enum VitalKind: String, CaseIterable, Sendable {
         case .restingHR: return "Resting heart rate"
         case .hrv: return "HRV (night)"
         case .temperature: return "Skin temperature"
-        case .spo2: return "Blood oxygen (night)"
+        case .spo2: return "Blood oxygen estimate (night)"
         case .stress: return "Stress (day)"
         }
     }
@@ -407,7 +407,7 @@ public enum VitalKind: String, CaseIterable, Sendable {
         case .restingHR: return "Resting heart rate"
         case .hrv: return "Heart rate variability"
         case .temperature: return "Skin temperature"
-        case .spo2: return "Blood oxygen"
+        case .spo2: return "Blood oxygen estimate"
         case .stress: return "Stress"
         }
     }
@@ -454,13 +454,13 @@ public enum VitalKind: String, CaseIterable, Sendable {
     }
 
     /// What the tile says about the value, in one short line. "Your 14-day average", never "usual", so
-    /// it is not confused with Readiness's "normal range" on the same page.
+    /// it is not confused with Readiness's "usual range" on the same page.
     public var why: String {
         switch self {
         case .restingHR: return "Lower than your 14-day average often means rested."
         case .hrv: return "Higher than your 14-day average often means rested."
-        case .temperature: return "Closest to your 14-day average is best."
-        case .spo2: return "Steady is what to look for."
+        case .temperature: return "Skin on your finger, not body temperature. Closest to your 14-day average is best."
+        case .spo2: return "A rough estimate from the ring. Steady is what to look for."
         case .stress: return "Lower is calmer."
         }
     }
@@ -484,7 +484,7 @@ public struct VitalComparison: Equatable, Sendable {
     /// The Mac's rule: steady when the difference is under 0.2 °C (temperature) or under the larger of
     /// 1 and half the spread; otherwise better or notable by `kind.better`. Worded in plain words, "3 bpm
     /// below your 14-day average 55", where the Mac's tile says "-3 bpm vs 55" ("14-day average", not
-    /// "usual", so it is never confused with Readiness's "normal range"). The difference is rounded
+    /// "usual", so it is never confused with Readiness's "usual range"). The difference is rounded
     /// first, so a tiny one reads "Same as your 14-day average 96", never "0" or "-0".
     public static func compare(_ kind: VitalKind, value: Double?, mean: Double?, sd: Double?) -> VitalComparison {
         guard let v = value else { return VitalComparison(text: "No data", tone: .none) }
@@ -524,7 +524,7 @@ public struct VitalComparison: Equatable, Sendable {
     /// rounded exactly as `compare` rounds, so it always agrees with the Vitals card's sentence. Arrows,
     /// not a minus sign, so it never looks like the strip's "–" for a missing value. Nil without a value,
     /// and nil while the 14-day average is still calibrating: nothing, rather than a comparison with
-    /// nothing. "Same", not "usual", so the strip never says "usual" next to Readiness's "normal range".
+    /// nothing. "Same", not "usual", so the strip never says "usual" next to Readiness's "usual range".
     public static func short(_ kind: VitalKind, value: Double?, mean: Double?) -> String? {
         guard let v = value, let m = mean else { return nil }
         guard let d = difference(kind, value: v, mean: m) else { return "same" }
