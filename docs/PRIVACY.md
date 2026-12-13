@@ -1,6 +1,8 @@
 # Privacy
 
-There is no account, no server and no analytics. Your ring data stays on your Mac and in the Roshi Ring app on your iPhone, with four exceptions described below: the Mac's iCloud Drive copy, the phone's backups if you choose a folder for them, the optional AI morning note, and the optional copy of sleep and steps to Apple Health on the iPhone. The two optional ones are off unless you switch them on. A report for your doctor leaves the phone only when you share it yourself.
+There is no account, no server and no analytics. Your ring data stays in the Roshi Ring app on your iPhone (and on your Mac, if you use the spare Mac sync), with two exceptions described below, both off unless you switch them on: the phone's backups if you choose a folder for them, and the copy of sleep and steps to Apple Health on the iPhone. A report for your doctor leaves the phone only when you share it yourself.
+
+The Mac's automatic morning sync, its iCloud Drive copy, its dashboard page, its morning note, CSV export and setup check were removed (`AGENTS.md`). Files they wrote earlier are not touched or deleted; they are listed at the end of the table below so you can find and delete them yourself.
 
 ## What is stored, and where
 
@@ -8,46 +10,30 @@ Paths are relative to the project folder unless they start with `~`. Every file 
 
 | What | Where | Written by |
 |---|---|---|
-| The database: decoded readings, sleep sessions, battery history, sync history, the link log, and every raw reply from the ring | `ring.db` | `ring_sync.py`, `build_dashboard.py` |
+| The database: decoded readings, sleep sessions, battery history, sync history, the link log, and every raw reply from the ring | `ring.db` | `ring_sync.py` |
 | Daily copies of the database, each checked before it is kept, never deleted by the scripts | `backups/daily/ring-<date>.db.gz` (earlier: `ring-<date>.db`) | `backup_db.sh` |
-| A copy of each daily backup, only if iCloud Drive exists and the iCloud copy is on (`./vilya settings icloud`) | `~/Library/Mobile Documents/com~apple~CloudDocs/Colmi Ring Backups/` | `backup_db.sh` |
-| The dashboard page, which contains your data | `dashboard.html` | `build_dashboard.py` |
-| A small summary for the Roshi Ring iPhone app: the last 7 days' scores and their reasons, steps, time asleep and in bed, this morning's note, the last sync time and the ring's battery | `today.json` | `build_dashboard.py` |
-| A copy of `today.json`, only if iCloud Drive exists and the iCloud copy is on | `~/Library/Mobile Documents/com~apple~CloudDocs/Colmi Ring Backups/today.json` | `backup_db.sh` |
-| CSV exports | `exports/<date>/` | `export_csv.py` |
 | Output of manual syncs | `sync-<date>-<time>.txt` | `ring_sync.sh` |
-| Automatic sync log (rotated at about 1 MB, 3 old copies kept) | `logs/auto-sync.log` | `auto_sync.sh` |
-| Output of the launchd job | `logs/launchd.log` | launchd |
 | Every packet written to the ring, or refused | `logs/ring-tx.log` | `ring_guard.py` |
 | Outcome of each backup | `logs/backup-status.txt` | `backup_db.sh` |
 | The ring's identifier (its address, or the Mac's CoreBluetooth identifier for it) | `.ring_id` | `read_connected.py` |
 | The one ring this Mac may sync: its address from its advertisement, the last 4 characters of its name, and the Mac's identifier for it | `ring-pin.local.json` (and `.tmp-<random>.local.json` beside it, only if a write of it failed) | `read_connected.py --pin`, run by hand; the sync stores the Mac's identifier for that ring when it finds it advertising |
 | The ring's previous logging settings | `settings-backup-<date>-<time>.json` | `ring_sync.py`, `read_connected.py` |
-| The Mac's settings (ring logging, iCloud copy on or off); no readings | `settings.local.json` | `settings.py` (`./vilya settings`) |
+| The Mac's settings (ring logging); no readings | `settings.local.json` | `settings.py` (`./vilya settings`) |
 | The time zone the ring's clock was last set in, and when | `.ring-clock.local.json` | `ring_sync.py` |
-| Whether macOS held a link to the ring, and how many input devices macOS listed, every 5 minutes | `~/Library/Application Support/colmi-ring/link_log.csv` | `link_log.sh` (installed by `autosync_install.sh` or `linklog_install.sh`) |
-| Output of the diagnostic scripts | `packets-*.txt`, `ring-check-*.txt`, `tools/probe-*.log` | `read_connected.py`, `ring_check.sh`, `tools/` |
-| Code hash of your RingSync.app, used by a test | `ringsync.cdhash` | `autosync_install.sh` |
-| Synthetic demo data | `demo.db`, `demo-dashboard.html` | `build_dashboard.py --demo` |
-| Morning notes: for each day, the facts behind the note, the plain note, Claude's note if one was used, and the exact text sent to Claude, if any | `ring.db` (table `morning_notes`) | `morning_note.py` |
-| The morning note switch, only if you created it | `morning-note.local.json` | `morning_note.py --enable` or `--enable-plain` |
-| Results of the morning note tests (no health data) | `logs/note-selftest.json` | `morning_note.py` |
-| The time of the last clean automatic sync | `logs/last-clean-autosync.txt` | `auto_sync.sh` |
-| A working folder for the Claude tool, holding only the fixed instructions during a call and emptied after it | `/tmp/colmi-ring-note/` (or `/tmp/colmi-ring-note-` followed by random characters, if that one cannot be used) | `note_ai.py` |
+| Output of the research tools | `packets-*.txt`, `tools/probe-*.log` | `read_connected.py`, `tools/` |
+| Left by removed Mac features, never deleted by the project: the dashboard page, the phone summary, CSV exports, morning notes, logs of the automatic sync, the link log, and the iCloud Drive copies | `dashboard.html`, `demo-dashboard.html`, `demo.db`, `today.json`, `exports/`, table `morning_notes` in `ring.db`, `morning-note.local.json`, `logs/auto-sync.log`, `logs/launchd.log`, `logs/note-selftest.json`, `logs/last-clean-autosync.txt`, `ringsync.cdhash`, `~/Library/Application Support/colmi-ring/`, and `Colmi Ring Backups` in iCloud Drive | removed programs |
 
-The automatic sync also installs `RingSync.app` in the project folder and two files in `~/Library/LaunchAgents/` (`local.colmi-ring.autosync.plist` and `local.colmi-ring.linklog.plist`). `./scripts/autosync_uninstall.sh` removes those, but keeps the folder `~/Library/Application Support/colmi-ring/` (the link log CSV and a copy of `link_log.sh`). Delete that folder by hand to remove them.
+A Mac that installed the automatic morning sync before it was removed still has `RingSync.app` in the project folder and two files in `~/Library/LaunchAgents/` (`local.colmi-ring.autosync.plist` and `local.colmi-ring.linklog.plist`). `./scripts/autosync_uninstall.sh` removes those, but keeps the folder `~/Library/Application Support/colmi-ring/` (the link log CSV and a copy of `link_log.sh`). Delete that folder by hand to remove them.
 
-The Mac's sync connects only to the ring pinned in `ring-pin.local.json`. Pinning is done by hand, on the Mac, when someone runs `.venv/bin/python mac/read_connected.py --pin` in Terminal; nothing pins a ring by itself. It asks for the last 4 characters of the ring's name, as the wearer's phone shows it, and keeps the address that ring sends out. It only listens to rings nearby and sends nothing to any ring. Without that file the Mac's sync connects to no ring, and the automatic sync skips the sync. The hand-run tools in `tools/` (`probe.py`, `diag.py`, `unpair_ring.py`) also use the pinned ring, unless you type a name or address for one run. Delete the file to unpin the ring.
+The Mac's sync connects only to the ring pinned in `ring-pin.local.json`. Pinning is done by hand, on the Mac, when someone runs `./vilya pin` in Terminal; nothing pins a ring by itself. It asks for the last 4 characters of the ring's name, as the wearer's phone shows it, and keeps the address that ring sends out. It only listens to rings nearby and sends nothing to any ring. Without that file the Mac's sync connects to no ring. The hand-run tools in `tools/` (`probe.py`, `diag.py`, `unpair_ring.py`) also use the pinned ring, unless you type a name or address for one run. Delete the file to unpin the ring.
 
 ## What leaves the computer by itself
 
-Nothing, except the iCloud Drive copy and, only if you switch it on, the morning note summary. If the project folder is inside Documents or Desktop and your Mac syncs those folders to iCloud, everything in the project folder, including `ring.db` and its backups, is uploaded to iCloud as well. Keep the project folder outside those folders to avoid this.
-
-After every sync, `backup_db.sh` copies that day's backup and `today.json` into the folder `Colmi Ring Backups` in your iCloud Drive, if the iCloud Drive folder exists on the Mac. iCloud then uploads them to your own iCloud account. iCloud Drive is not end-to-end encrypted unless Advanced Data Protection is on in your Apple account. To stop it, run `./vilya settings icloud off` in the project folder: the backups then stay on the Mac only (`./vilya settings icloud on` turns the copy back on). If the settings file `settings.local.json` cannot be read, the iCloud copy is skipped for that run and the backup says why. For one run only, `RING_DISABLE_ICLOUD=1` in the environment does the same. To remove copies already made, delete that folder in iCloud Drive.
+Nothing. The spare Mac sync keeps its backups in `backups/daily` on the Mac and copies nothing anywhere. If the project folder is inside Documents or Desktop and your Mac syncs those folders to iCloud, everything in the project folder, including `ring.db` and its backups, is uploaded to iCloud as well. Keep the project folder outside those folders to avoid this. Copies the Mac made in iCloud Drive's `Colmi Ring Backups` before the copy was removed stay there until you delete that folder.
 
 ### The iPhone app (Roshi Ring)
 
-Roshi Ring (`ios/`, see `docs/IPHONE.md`) reads `today.json` from the iCloud Drive folder you pick on the phone. It only reads that folder and never changes it. The app never writes into that folder: it refuses it as a folder for the phone's own backups. It keeps a copy of the last summary it read, so it can show it at once next time, and it remembers which folder you picked. Both stay inside the app on the phone. The app makes no network requests of its own; iCloud Drive brings the file to the phone.
+Roshi Ring (`ios/`, see `docs/IPHONE.md`) can read a `today.json` from an iCloud Drive folder you pick on the phone (the Mac no longer writes one; an older copy may still be there). It only reads that folder and never changes it. The app never writes into that folder: it refuses it as a folder for the phone's own backups. It keeps a copy of the last summary it read, so it can show it at once next time, and it remembers which folder you picked. Both stay inside the app on the phone. The app makes no network requests of its own; iCloud Drive brings the file to the phone.
 
 The app also reads the ring itself over Bluetooth (it changes only the ring's logging settings, to turn overnight logging on when a sync finds it off, or when you tap Turn on overnight logging in the Ring tab; once a day it sets the ring's clock to the phone's local time; Ring nearby, a screen you open yourself, reads the strength of the ring's Bluetooth signal on the phone for up to 3 minutes at a time; Roshi Ring sends no command to the ring for it, and the readings are not stored) and stores what it reads inside the app on the phone, and, only if you choose a backups folder, in that folder:
 
@@ -90,29 +76,15 @@ Ring tab > Your doctor > Report for your doctor makes a PDF and a FHIR file of t
 
 The phone always writes the morning note on Today from fixed rules. If you turn on Ring tab > Morning note > "Word my note with Apple Intelligence", the app hands Apple's on-device model (Apple Intelligence, iOS 26 or later, on iPhones that support it) the same fixed phrases with no numbers that the Claude note uses, such as `shorter than your usual {usual_night_length}`, with fixed instructions (`AppleNoteWording.focusedInstructions`), and the model joins them into sentences. The model runs on the iPhone itself. Roshi Ring sends nothing anywhere for it: no request leaves the phone, and there is no account, key or cost. The app checks the reply with the same rules as the Claude note, puts your own values in the blanks, and shows the plain note whenever a reply breaks a rule, the model declines, takes over 20 seconds, or is not available. It runs only while the app is open on screen, at most 4 times a day, and never in sample mode. Each phone has its own switch, off until that phone's owner turns it on. Turning it off shows the plain note again at once; today's tries stay in the app's settings until the next day replaces them.
 
-### The morning note (off unless you switch it on)
-
-After each successful automatic sync, the dashboard shows a few sentences about last night and yesterday. The project always writes a plain version from fixed rules on your Mac. If you switch on the AI version (`morning_note.py --enable`), the project also sends a short summary to Claude (Anthropic) each morning, through the Claude command-line tool on your Mac, signed in with your own Claude account. Claude puts it into friendlier words.
-
-The summary is a short list of fixed phrases that this project's code chose from your numbers, for example `sleep length compared with usual: shorter than your usual {usual_night_length}`. It contains no measurements: no times, sleep lengths, step counts, scores, heart rate, HRV, SpO2, temperature or sleep stages. Words in braces are filled in with your values on your Mac after Claude replies. The summary contains no name, email, file path from this project, ring name or identifier, raw packets, or text from the database. The project checks this before sending and sends nothing if the check fails. The fixed instructions in `note_prompt.txt` go with it. Nothing is sent on a morning when the automatic sync, the dashboard or the backup did not work, when the step would run before 05:00, when a summary was already sent that day, when the ring has no sleep record of 3 to 16 hours for last night, or when the ring's overnight readings were unusual. Otherwise the phrases are handed to the Claude tool, unless it is missing, reports that it is signed out or uses a pay-per-use key, or too little time is left; this also happens while the note is still learning your usual. The tool can only pass them on while it is signed in.
-
-The Claude tool adds some details of its own to every request, as it does when you use it in Terminal. When this was tested, those were today's date, the operating system, its version and the shell, the name of the folder it runs in (normally `/tmp/colmi-ring-note`, which macOS may show as `/private/tmp/colmi-ring-note`; it holds only the fixed instructions and its name says nothing about you), the tool's version, an identifier of your Claude account and one of this Claude installation, which stay the same every day, and a random identifier for the request. So Anthropic can see which account sent each morning's phrases. Anthropic handles what it receives under the terms of your Claude account. Your account's privacy settings decide whether it may be used to improve their models and how long it is kept. The tool runs with its tools and session saving turned off.
-
-The dashboard shows the latest note, who wrote it (Claude or the plain rules), and the exact phrases and instructions this project sent for it, so you can check them yourself. Earlier notes stay in `ring.db`. The dashboard card also describes the details the Claude tool adds by itself, as listed above. It cannot show their actual values, because the tool adds them after this project hands over the phrases. Claude's reply is used only if it passes this project's checks. A reply that fails is not kept.
-
-Switching on sends two made-up test summaries first, one from Terminal and one from inside Ring Sync, to check that Claude answers. Each try of `--enable` sends them again. Real summaries are sent only when the switch file `morning-note.local.json` says so; `--enable` writes it only after a clean automatic sync and a passed test, but the daily step reads only that file. To switch the AI version off: `.venv/bin/python mac/morning_note.py --disable`. Nothing is sent after that. Notes already in `ring.db` stay there, and so also in the daily backups and the iCloud copy.
-
-The dashboard page contains its own copy of the charting library (taken from the `vendor/` folder when the page is built) and makes no network requests. The automatic sync shows macOS notifications on the Mac only. If you turned on the morning note with `--enable` or `--enable-plain`, its notification shows the opening sentences of the note, which can include sleep times and step counts. To keep it off the lock screen, set notification previews to "When Unlocked" in macOS System Settings.
-
 ## The ring itself
 
 The ring has no pairing security. While it is not connected to your Mac or phone, anyone within Bluetooth range with suitable software can connect to it and read the history it stores (about 7 days). This is a property of the ring, with any app, and this project cannot change it.
 
 ## Before you share files or open an issue
 
-- Never attach `ring.db`, anything from `backups/` or `exports/`, the phone's backups (`ring-phone-<date>.db`, `ring-phone-<date>.db.gz` and any `.ring-phone-<date>*.tmp`), `dashboard.html`, `.ring_id`, `ring-pin.local.json`, or screenshots of the Health app.
+- Never attach `ring.db`, anything from `backups/` or an old `exports/` folder, the phone's backups (`ring-phone-<date>.db`, `ring-phone-<date>.db.gz` and any `.ring-phone-<date>*.tmp`), `dashboard.html`, `.ring_id`, `ring-pin.local.json`, or screenshots of the Health app.
 - In logs and command output, remove:
   - health readings (heart rate, HRV, SpO2, temperature, sleep times, steps, battery history);
   - the ring's name (it has the form `R09_` followed by four characters) and any Bluetooth address or CoreBluetooth identifier. The sync prints the ring's name when it connects, and may print its identifier;
-  - home-folder paths, which contain your macOS user name. They appear in error messages and in the launchd files.
-- To show what the dashboard looks like, use demo mode (`python mac/build_dashboard.py --demo`) instead of your own data.
+  - home-folder paths, which contain your macOS user name. They appear in error messages.
+- To show what the app looks like, use its sample mode (made-up data) instead of your own data.

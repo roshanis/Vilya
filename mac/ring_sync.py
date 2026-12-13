@@ -275,7 +275,7 @@ def main():
         try:
             with store.no_deletes(db):  # the sync can only add or update, never delete
                 counts = asyncio.run(sync(db, started))
-        except Exception as e:  # record failures too, then exit non-zero for auto_sync.sh
+        except Exception as e:  # record failures too, then exit non-zero for ring_sync.sh
             store.record_run(db, started, "failed", None, {"error": f"{type(e).__name__}: {e}"})
             print(f"[{ts()}] SYNC FAILED: {type(e).__name__}: {e}")
             raise SystemExit(1)

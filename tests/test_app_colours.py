@@ -187,20 +187,3 @@ def test_the_launch_screen_has_the_pages_colour():
     assert len(plain) == 1 and len(dark) == 1 and len(colours) == 2
     assert rgb(plain[0]) == T["Surface.page"][LIGHT]
     assert rgb(dark[0]) == T["Surface.page"][DARK]
-
-
-def test_the_macs_dashboard_keeps_its_own_dark_and_shares_the_light_surfaces():
-    # The design system says so in the comment on Surface (Shared/Palette.swift).
-    assert "Light mode has the Mac dashboard's page, card and line colours" in DESIGN
-    assert "the Mac's dashboard keeps its own dark colours" in DESIGN
-    html = (HERE / "mac" / "dashboard_template.html").read_text()
-    light = re.search(r":root\{\s*--bg:#(\w{6});--card:#(\w{6});.*?--line:#(\w{6});", html, re.S)
-    assert light, "the dashboard's first :root block changed"
-    assert tuple(v.upper() for v in light.groups()) == (
-        T["Surface.page"][LIGHT], T["Surface.card"][LIGHT], T["Surface.hairline"][LIGHT])
-    dark = re.findall(r"--bg:#(\w{6});--card:#(\w{6});.*?--line:#(\w{6});", html)[1:]
-    assert len(dark) == 2 and all(d == ("0f1012", "18191c", "2a2c30") for d in dark)
-    # They are what the app had before the green: the "Before" column of section 8.
-    before = dict(re.findall(r"\| `(Surface\.\w+)` \| `#(\w{6})` \| `#\w{6}` \|", DOC))
-    assert (before["Surface.page"], before["Surface.card"], before["Surface.hairline"]) == tuple(
-        v.upper() for v in dark[0])

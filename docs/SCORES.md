@@ -93,7 +93,7 @@ On the phone, the Readiness card shows one line under the score when less than 8
 
 ## Sleep debt and regularity
 
-The iPhone app shows these under "Last night" (`ios/RingKit/Sources/RingScores/SleepBalance.swift`). They are not part of any score, and the Mac's dashboard does not show them yet.
+The iPhone app shows these under "Last night" (`ios/RingKit/Sources/RingScores/SleepBalance.swift`). They are not part of any score.
 
 - **A night's length** is the sleep record from start to end, awake minutes inside it included (the morning note's "in bed" time). Firmware sleep stages are not used. Records shorter than 3 hours or longer than 16 hours are left out.
 - **Sleep need** is the middle value (median; the lower of the two middle ones for an even count) of the lengths of the nights in the 4 weeks (28 days) before the last 7 days, kept between 7 and 9 hours. With fewer than 7 such nights it is 8 hours, however many older nights there are.

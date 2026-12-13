@@ -11,10 +11,10 @@ import pytest
 import note_ai
 
 REPO = Path(__file__).resolve().parent.parent
-NOTE_MODULES = ["mac/note_facts.py", "mac/note_ai.py", "mac/morning_note.py"]
+NOTE_MODULES = ["mac/note_facts.py", "mac/note_ai.py"]
 NEW_FILES = NOTE_MODULES + ["mac/note_prompt.txt", "tests/fake_claude.py", "tests/test_note_facts.py",
                             "tests/test_note_checks.py", "tests/test_note_ai_call.py",
-                            "tests/test_morning_note.py", "tests/test_note_dashboard.py",
+                            "tests/test_note_dashboard.py",
                             "tests/test_note_repo_rules.py",
                             "ios/RingKit/Sources/RingScores/NoteWording.swift",
                             "ios/RingKit/Tests/RingScoresTests/NoteWordingGoldenTests.swift",
@@ -48,48 +48,6 @@ def test_switch_file_is_ignored_and_not_tracked():
     if tracked.returncode != 0:
         pytest.skip("git could not list the files")
     assert tracked.stdout.strip() == ""
-
-
-# ---------------------------------------------------------------- 56
-
-def test_auto_sync_order_and_exit_status():
-    text = read("scripts/auto_sync.sh")
-    lines = text.splitlines()
-
-    def index(pred, start=0):
-        for i in range(start, len(lines)):
-            if pred(lines[i]):
-                return i
-        raise AssertionError("line not found")
-
-    defined = index(lambda ln: ln.startswith("note_step()"))
-    done = index(lambda ln: ln.startswith("DONE="))
-    assert defined < done
-    skip = 'if [[ "$DONE" -gt 0 && "$1" != "--force" ]]; then echo "already synced today; skipping"; exit 0; fi'
-    assert skip in lines
-    backup = index(lambda ln: ln.strip().startswith("./scripts/backup_db.sh"))
-    battery = index(lambda ln: "osascript" in ln and "Ring battery is" in ln)
-    switch = index(lambda ln: ln.strip() == "if [[ $DASH -eq 0 && $BK -eq 0 && -f morning-note.local.json ]]; then")
-    call = index(lambda ln: ln.strip() == "note_step --after-sync")
-    rebuild = index(lambda ln: "build_dashboard.py" in ln, call)
-    end_if = index(lambda ln: ln.strip() == "fi", call)
-    assert backup < battery < switch < call < rebuild < end_if
-    assert lines[rebuild].rstrip().endswith("|| true")
-    ok_line = index(lambda ln: ln.strip().startswith('echo "ok: battery'))
-    clean = index(lambda ln: "last-clean-autosync.txt" in ln and not ln.lstrip().startswith("#"))
-    assert ok_line < clean < switch
-    assert lines[clean - 1].strip() == "if [[ $DASH -eq 0 && $BK -eq 0 ]]; then"   # only after a clean run
-    assert lines[backup].strip().startswith("./scripts/backup_db.sh; BK=$?")
-    assert not re.search(r"(?m)^\s*set\s+-[a-z]*e", text)
-    assert "{1..70}" in text and "kill -KILL" in text and "kill -TERM" in text
-    assert "rm -f logs/.fails-*(N)" in text
-    assert '[[ "$a" == "--note-selftest" ]]; then note_step --self-test-background; exit 0; fi' in text
-    # The note step is reached only from the success branch: never before the sync.
-    sync = index(lambda ln: "ring_sync.py" in ln)
-    assert sync < call and lines[call].startswith("    ")
-    # The function always returns 0.
-    body = "\n".join(lines[defined:index(lambda ln: ln == "}", defined) + 1])
-    assert body.rstrip().endswith("return 0\n}")
 
 
 # ---------------------------------------------------------------- 57 (amended)
@@ -132,7 +90,7 @@ def test_no_borrowed_code_wording():
     # Built from pieces so this file does not contain the phrases it looks for.
     phrases = ["based" + " on", "ported" + " from", "derived" + " from", "translated" + " from"]
     pattern = re.compile("|".join(phrases), re.IGNORECASE)
-    for rel in NEW_FILES + CHANGED_DOCS + ["scripts/auto_sync.sh"]:
+    for rel in NEW_FILES + CHANGED_DOCS:
         found = pattern.search(read(rel))
         assert found is None, f"{rel}: {found.group(0)!r}"
 

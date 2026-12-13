@@ -4,6 +4,8 @@ Roshi Ring is the iPhone side of this project. It is built in steps. Steps 1 and
 
 ## Step 1: the Mac's scores on the phone
 
+> **No longer fed.** The Mac's part of step 1 was removed with the other Mac-only extras (`AGENTS.md`): the Mac no longer writes `today.json` or copies anything into iCloud Drive. The phone syncs the ring itself (step 2). The phone's reading of `today.json` and its import of the Mac's backups still work with files already in `Colmi Ring Backups`. What follows describes how step 1 worked.
+
 - After each sync, `build_dashboard.py` writes `today.json` next to `dashboard.html`: the last 7 calendar days' Sleep, Readiness and Activity scores with their one-line reasons, steps, time asleep and in bed, this morning's note (if it was written for today), the last sync time and the ring's battery. No raw readings, no ring name or address, no file paths.
 - `backup_db.sh` copies it into iCloud Drive > Colmi Ring Backups, next to the daily `ring-<date>.db.gz` copies (earlier ones `ring-<date>.db`). `./scripts/backup_db.sh --today-only` copies only `today.json` and `--no-today` only the database; the automatic sync copies it again after the morning note, and `ring_sync.sh` copies it once, after the dashboard. Each copy uses its own temp file, so a slow copy left over from an earlier run can never write into the published file.
 - The app asks once for that folder (Files sheet: iCloud Drive > Colmi Ring Backups > Open) and keeps access to it with a bookmark. No iCloud entitlement is needed, so this works with a free Apple ID.

@@ -67,20 +67,11 @@ def _no_real_battery_history(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_real_morning_note(tmp_path, monkeypatch):
-    """Tests must never find the real claude program, use the shared working folder,
-    read the real switch, post a notification or open RingSync.app."""
-    import morning_note
+def _no_real_claude(tmp_path, monkeypatch):
+    """Tests must never find the real claude program or use the shared working folder."""
     import note_ai
     monkeypatch.setattr(note_ai, "CANDIDATES", [])
     monkeypatch.setattr(note_ai, "WORKDIR", tmp_path / "note-workdir")
-    monkeypatch.setattr(morning_note, "SETTINGS_FILE", tmp_path / "morning-note.local.json")
-    monkeypatch.setattr(morning_note, "SELFTEST_FILE", tmp_path / "note-selftest.json")
-    monkeypatch.setattr(morning_note, "CLEAN_SYNC_FILE", tmp_path / "last-clean-autosync.txt")
-    monkeypatch.setattr(morning_note, "OSASCRIPT", tmp_path / "no-osascript")
-    monkeypatch.setattr(morning_note, "OPEN", tmp_path / "no-open")
-    monkeypatch.setattr(morning_note, "APP", tmp_path / "no-RingSync.app")
-    monkeypatch.setattr(morning_note, "DB", tmp_path / "no-ring.db")
 
 
 @pytest.fixture

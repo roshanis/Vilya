@@ -12,8 +12,6 @@
 /mac/ring_sync.py                       @roshanis
 /scripts/ring_sync.sh                   @roshanis
 /mac/ring_pin.py                        @roshanis
-/scripts/ring_check.sh                  @roshanis
-/scripts/ringsync_launcher.c            @roshanis
 /mac/parsers.py                         @roshanis
 /mac/input_listener.py                  @roshanis
 /tools/diag.py                          @roshanis
@@ -31,10 +29,8 @@
 /mac/store.py                           @roshanis
 /mac/ingest.py                          @roshanis
 /scripts/backup_db.sh                   @roshanis
-/mac/export_csv.py                      @roshanis
 /mac/note_ai.py                         @roshanis
 /mac/note_prompt.txt                    @roshanis
-/mac/morning_note.py                    @roshanis
 /docs/PRIVACY.md                        @roshanis
 /ios/RingKit/Sources/RingStore/         @roshanis
 /ios/RingKit/Sources/RingHealth/        @roshanis
@@ -47,10 +43,7 @@
 /ios/RingDiary/RingDiary/RingDiary.entitlements   @roshanis
 /ios/RingDiary/RingDiary.xcodeproj/     @roshanis
 /tools/make_ios_local_config.py         @roshanis
-/scripts/autosync_install.sh            @roshanis
 /scripts/autosync_uninstall.sh          @roshanis
-/scripts/linklog_install.sh             @roshanis
-/scripts/auto_sync.sh                   @roshanis
 
 # Repository rules, automation and policy
 /.github/                               @roshanis
@@ -60,6 +53,5 @@
 /SECURITY.md                            @roshanis
 /LICENSE                                @roshanis
 /THIRD_PARTY_NOTICES.md                 @roshanis
-/vendor/                                @roshanis
 /requirements.txt                       @roshanis
 /requirements-dev.txt                   @roshanis

@@ -1,6 +1,5 @@
-import json, re
 from datetime import date, datetime, timedelta
-import parsers as P, store, scores, build_dashboard as B
+import parsers as P, store, scores
 
 NOW = datetime(2026, 11, 13, 12, 0)
 def fr(t, body): return bytes([0xBC, t, len(body) & 255, len(body) >> 8, 0, 0]) + bytes(body)
@@ -60,19 +59,6 @@ def test_missing_prev_day_steps_penalises_readiness_balance():
 def test_empty_day_gets_activity_zero_not_none():
     db = store.connect(":memory:")
     assert scores.activity_score(store.day_metrics(db, date(2026, 11, 13)))["score"] is None
-
-def test_script_breakout():
-    db = store.connect(":memory:")
-    db.execute("INSERT INTO sync_runs (synced_at, battery, notes) VALUES (?,?,?)", ("<!--<script>x", None, ""))
-    html = B.build(db, date(2026, 11, 13))
-    blob = re.search(r"const DATA = (.*?);\n", html).group(1)
-    assert "<!--" not in blob and "<script" not in blob.lower()
-    json.loads(blob.replace("<\\/", "</"))
-
-def test_battery_none_text():
-    db = store.connect(":memory:")
-    db.execute("INSERT INTO sync_runs (synced_at, battery, notes) VALUES (?,?,?)", ("2026-11-13T10:00", None, ""))
-    assert "None" not in B.build(db, date(2026, 11, 13))
 
 def test_sleep_assigned_to_wrong_day_when_end_before_start_same_day():
     # start 23:30 end 00:30 reported with days_ago=0 -> start prior day, end today
