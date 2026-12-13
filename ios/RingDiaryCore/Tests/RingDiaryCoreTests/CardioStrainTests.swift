@@ -53,6 +53,7 @@ final class CardioStrainTests: XCTestCase {
         XCTAssertTrue(line.contains("Push day"))
         XCTAssertTrue(line.contains("load 14 to 17.5."))
         XCTAssertFalse(line.contains("\u{2014}"))
+        XCTAssertTrue(line.hasSuffix(CardioStrainWording.howMade), line)   // says how it is made, where it is shown
 
         let rec = DynamicDailyTarget.forDay(readiness: 62)
         XCTAssertTrue(CardioStrainWording.summaryLine(strain: s, target: rec).contains("load 4 to 8.5."))

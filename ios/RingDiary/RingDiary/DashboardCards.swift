@@ -889,10 +889,10 @@ struct VitalsCard: View {
 
     var body: some View {
         // The caption under the rows says what they are compared with; the header doesn't repeat it.
-        DashCard(title: "Vitals") {
+        DashCard(title: "Readings") {
             VStack(alignment: .leading, spacing: 0) {
                 if shownVitals.allSatisfy({ $0.value == nil }) {
-                    EmptyState("No vitals recorded for this day.")
+                    EmptyState("No readings for this day.")
                 } else {
                     if shownVitals.allSatisfy({ $0.mean == nil }) {
                         Text("Calibrating: your 14-day average appears once a value was recorded on 3 of the 14 days before.")

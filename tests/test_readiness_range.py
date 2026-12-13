@@ -384,12 +384,12 @@ def _state(st):
 def test_insight_sentences():
     base = {"score": 72, "parts": {"resting_hr": 61, "hrv": 42, "sleep": 80}, "calibrating": False, "nights": 14}
     both = _ins({**base, "ranges": {"hrv": _state("below"), "resting_hr": _state("above")}})["readiness"]
-    assert both == ("Fair: normal day, don't overreach. Your 7-night HRV average is below your normal range, "
+    assert both == ("Fair: normal day, don't overreach. Your 7-night HRV average is below your usual range, "
                     "and your resting heart rate average is above it.")
     hrv = _ins({**base, "ranges": {"hrv": _state("below"), "resting_hr": _state("within")}})["readiness"]
-    assert hrv == "Fair: normal day, don't overreach. Your 7-night HRV average is below your normal range."
+    assert hrv == "Fair: normal day, don't overreach. Your 7-night HRV average is below your usual range."
     rhr = _ins({**base, "ranges": {"hrv": _state("learning"), "resting_hr": _state("above")}})["readiness"]
-    assert rhr == "Fair: normal day, don't overreach. Your 7-night resting heart rate average is above your normal range."
+    assert rhr == "Fair: normal day, don't overreach. Your 7-night resting heart rate average is above your usual range."
     v1 = _ins(base)["readiness"]
     assert v1 == "Fair: normal day, don't overreach. Weakest contributor: HRV balance (42)."
     for h, r in (("within", "within"), ("learning", "learning"), ("above", "below"), ("missing", "missing")):
@@ -407,9 +407,9 @@ def test_a_flagged_day_never_says_good_to_go():
     # at 85 or more says "Go steady today: ..." (no band word), never "Good to go." (D5 in docs/SCORES.md).
     assert S.READINESS_CAPPED == "Go steady today: normal day, don't overreach."
     high = {"score": 96, "parts": {"resting_hr": 100, "hrv": 81, "sleep": 99}, "calibrating": False, "nights": 14}
-    for h, r, tail in (("below", "within", " Your 7-night HRV average is below your normal range."),
-                       ("within", "above", " Your 7-night resting heart rate average is above your normal range."),
-                       ("below", "above", " Your 7-night HRV average is below your normal range, and your resting"
+    for h, r, tail in (("below", "within", " Your 7-night HRV average is below your usual range."),
+                       ("within", "above", " Your 7-night resting heart rate average is above your usual range."),
+                       ("below", "above", " Your 7-night HRV average is below your usual range, and your resting"
                                           " heart rate average is above it.")):
         line = _ins({**high, "ranges": {"hrv": _state(h), "resting_hr": _state(r)}})["readiness"]
         assert line == "Go steady today: normal day, don't overreach." + tail
@@ -436,7 +436,7 @@ def test_the_morning_notes_body_rule_caps_readiness_too():
     assert _ins({**high, "score": 80}, body_signals=True)["readiness"].startswith("Fair: normal day")
     assert _ins({**high, "score": 60}, body_signals=True)["readiness"].startswith("Take it a bit easier today.")
     assert _ins({**high, "ranges": {"hrv": _state("below"), "resting_hr": _state("within")}}, body_signals=True)[
-        "readiness"] == "Go steady today: normal day, don't overreach. Your 7-night HRV average is below your normal range."
+        "readiness"] == "Go steady today: normal day, don't overreach. Your 7-night HRV average is below your usual range."
 
 
 def test_no_flagged_day_in_the_golden_scenarios_says_good_to_go():
@@ -485,23 +485,23 @@ def test_the_dashboard_passes_the_body_rule_to_readiness(tmp_path):
 
 def test_range_text_rows():
     h = {**hrv_example(), "method": "normal_range"}
-    assert S.range_text("hrv", h) == "Below your normal range · 7-night average 35.8 ms (normal 42.3–47.3)"
+    assert S.range_text("hrv", h) == "Below your usual range · 7-night average 35.8 ms (usual 42.3–47.3)"
     r = {**rhr_example(), "method": "normal_range"}
-    assert S.range_text("resting_hr", r) == ("Slightly above your normal range · 7-night average 57.0 bpm "
-                                             "(normal 53.0–55.0)")
+    assert S.range_text("resting_hr", r) == ("Slightly above your usual range · 7-night average 57.0 bpm "
+                                             "(usual 53.0–55.0)")
     w = {**S.normal_range("resting_hr", nights(54, [54] * 6, RHR_BASE)), "method": "normal_range"}
-    assert S.range_text("resting_hr", w).startswith("Within your normal range · 7-night average 54.0 bpm")
+    assert S.range_text("resting_hr", w).startswith("Within your usual range · 7-night average 54.0 bpm")
     until = " Until then this compares last night with your 14-day average."
     learn = {"state": "learning", "method": "14_day", "recent_nights": 7, "baseline_nights": 12}
-    assert S.range_text("hrv", learn) == "Learning your normal range: 19 of 28 nights." + until
+    assert S.range_text("hrv", learn) == "Learning your usual range: 19 of 28 nights." + until
     assert S.range_text("hrv", {**learn, "baseline_nights": 25, "recent_nights": 2}) == (
         "Needs 3 of the last 7 nights for a 7-night average (2 so far)." + until)
     assert S.range_text("hrv", {**learn, "baseline_nights": 3, "recent_nights": 1}) == (
-        "Learning your normal range: 4 of 28 nights." + until)        # both short: the longer wait
-    assert S.range_text("resting_hr", {**learn, "method": None}) == "Learning your normal range: 19 of 28 nights."
+        "Learning your usual range: 4 of 28 nights." + until)        # both short: the longer wait
+    assert S.range_text("resting_hr", {**learn, "method": None}) == "Learning your usual range: 19 of 28 nights."
     # the first week: no baseline night yet, but the count still moves every morning
     assert S.range_text("hrv", {**learn, "recent_nights": 5, "baseline_nights": 0}) == (
-        "Learning your normal range: 5 of 28 nights." + until)
+        "Learning your usual range: 5 of 28 nights." + until)
     assert S.range_text("hrv", {"state": "missing", "method": None, "recent_nights": 0, "baseline_nights": 30}) is None
     assert S.range_text("hrv", None) is None
 
@@ -510,15 +510,15 @@ def test_range_text_never_shows_a_below_or_above_average_on_its_edge():
     def text(kind, st, avg7, low, high):
         return S.range_text(kind, {"state": st, "method": "normal_range", "avg7": avg7, "low": low, "high": high})
     # nearest rounding, when the two print differently
-    assert text("hrv", "below", 35.84, 42.2534, 47.34).endswith("average 35.8 ms (normal 42.3–47.3)")
+    assert text("hrv", "below", 35.84, 42.2534, 47.34).endswith("average 35.8 ms (usual 42.3–47.3)")
     # they would print alike: the edge moves towards the inside of the range ...
-    assert text("resting_hr", "below", 54.66, 54.71, 56.8).endswith("average 54.7 bpm (normal 54.8–56.8)")
-    assert text("hrv", "above", 47.28, 42.5, 47.27).endswith("average 47.3 ms (normal 42.5–47.2)")
+    assert text("resting_hr", "below", 54.66, 54.71, 56.8).endswith("average 54.7 bpm (usual 54.8–56.8)")
+    assert text("hrv", "above", 47.28, 42.5, 47.27).endswith("average 47.3 ms (usual 42.5–47.2)")
     # ... and when the edge is already that number, the average moves away from the range
-    assert text("resting_hr", "above", 55.02, 53.0, 55.0).endswith("average 55.1 bpm (normal 53.0–55.0)")
-    assert text("hrv", "below", 42.47, 42.4958, 47.34).endswith("average 42.4 ms (normal 42.5–47.3)")
+    assert text("resting_hr", "above", 55.02, 53.0, 55.0).endswith("average 55.1 bpm (usual 53.0–55.0)")
+    assert text("hrv", "below", 42.47, 42.4958, 47.34).endswith("average 42.4 ms (usual 42.5–47.3)")
     # within: nearest rounding always keeps the average inside the printed range
-    assert text("hrv", "within", 42.26, 42.2534, 47.34).endswith("average 42.3 ms (normal 42.3–47.3)")
+    assert text("hrv", "within", 42.26, 42.2534, 47.34).endswith("average 42.3 ms (usual 42.3–47.3)")
     assert S._tenth(42.3, -1) == "42.3" and S._tenth(42.26, -1) == "42.2" and S._tenth(42.21, +1) == "42.3"
     # property: a Below or Above line never prints the average on or inside its edge
     import random
@@ -528,7 +528,7 @@ def test_range_text_never_shows_a_below_or_above_average_on_its_edge():
         high = low + rnd.uniform(0.01, 10)
         for st, avg7 in (("below", low - rnd.uniform(1e-9, 0.2)), ("above", high + rnd.uniform(1e-9, 0.2))):
             t = text("hrv", st, avg7, low, high)
-            a, lo, hi = (float(x) for x in re.match(r".* average (\S+) ms \(normal (\S+)–(\S+)\)", t).groups())
+            a, lo, hi = (float(x) for x in re.match(r".* average (\S+) ms \(usual (\S+)–(\S+)\)", t).groups())
             assert (a < lo) if st == "below" else (a > hi), t
             assert abs(a - avg7) <= 0.1 + 1e-9 and abs(lo - low) <= 0.1 + 1e-9 and abs(hi - high) <= 0.1 + 1e-9, t
 
@@ -541,8 +541,8 @@ def test_range_text_from_daily():
                 "stress_day": None, "sleep": None}
     rg = S.daily(metrics_for, D)["readiness"]["ranges"]
     assert S.range_text("resting_hr", rg["resting_hr"]) == (
-        "Learning your normal range: 10 of 28 nights. Until then this compares last night with your 14-day average.")
-    assert S.range_text("hrv", rg["hrv"]).startswith("Within your normal range · 7-night average 45.0 ms")
+        "Learning your usual range: 10 of 28 nights. Until then this compares last night with your 14-day average.")
+    assert S.range_text("hrv", rg["hrv"]).startswith("Within your usual range · 7-night average 45.0 ms")
 
 
 # 18 ------------------------------------------------------------------------- wellness wording
@@ -616,10 +616,10 @@ def test_dashboard_data_carries_ranges_and_range_text():
     today = data["days"][-1]
     rg = today["readiness"]["ranges"]
     assert rg["hrv"]["state"] == "below" and rg["resting_hr"]["state"] == "above"
-    assert today["range_text"]["hrv"].startswith("Below your normal range · 7-night average 33.0 ms")
-    assert today["range_text"]["resting_hr"].startswith("Higher than your normal range · 7-night average 61.0 bpm")
+    assert today["range_text"]["hrv"].startswith("Below your usual range · 7-night average 33.0 ms")
+    assert today["range_text"]["resting_hr"].startswith("Higher than your usual range · 7-night average 61.0 bpm")
     assert today["insights"]["readiness"].endswith(
-        "Your 7-night HRV average is below your normal range, and your resting heart rate average is above it.")
+        "Your 7-night HRV average is below your usual range, and your resting heart rate average is above it.")
     assert today["readiness"]["parts"]["hrv"] == round(rg["hrv"]["points"])
     html = B.render(data)
     assert "How Readiness works" in html and 'class="rangeline"' in html

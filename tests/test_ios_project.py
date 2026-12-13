@@ -96,7 +96,7 @@ def test_the_app_links_ringkit_and_ringsync_from_the_local_package():
     assert len(phases) == 1
     frameworks = _objects(text, "PBXFrameworksBuildPhase")[phases[0]]
     deps = _objects(text, "XCSwiftPackageProductDependency")
-    for product in ("RingKit", "RingSync", "RingDiaryCore", "RingHealth"):
+    for product in ("RingKit", "RingSync", "RingDiaryCore", "RingHealth", "RingReport"):
         dep = products.get(product)
         assert dep in deps and f"productName = {product};" in deps[dep], product
         build = re.search(r"(\w{24}) /\* %s in Frameworks \*/ = \{isa = PBXBuildFile; productRef = %s " % (product, dep),
@@ -769,6 +769,35 @@ def test_no_device_identifiers_or_medical_words_in_the_app():
                 assert not words.search(line), f"{path.name}: {line.strip()}"
 
 
+def test_no_app_text_reads_like_a_medical_device():
+    # General wellness only (FDA's General Wellness guidance, 6 Jan 2026; App Store 1.4.1): no text the app
+    # shows names a condition, calls a reading abnormal, claims clinical accuracy, says the ring measures
+    # body temperature, or says the app detects or warns about anything about your health.
+    quoted = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+    words = re.compile(
+        r"(?i)\b(infect\w*|fever\w*|covid\w*|flu|influenza|apno?ea|insomnia|arrhythm\w*|afib|atrial|"
+        r"hypertens\w*|hypotens\w*|diabet\w*|hypox\w*|tachycard\w*|bradycard\w*|abnormal\w*|pathologic\w*|"
+        r"patient\w*|clinically|clinical[- ]grade|medical[- ]grade|body temperature|pulse oximet\w*|"
+        r"see a doctor|get checked|detects?|warns? you)\b")
+    found = 0
+    for path in [*sorted(APP.glob("*.swift")), *_widget_swift(),
+                 *sorted((HERE / "ios" / "RingDiaryCore" / "Sources").rglob("*.swift"))]:
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if line.lstrip().startswith("//"):
+                continue
+            for text in quoted.findall(line):
+                found += 1
+                for sentence in re.split(r"(?<=\.) ", text):
+                    # Saying what a reading is not is allowed: "not body temperature", "not a pulse oximeter".
+                    if re.search(r"(?i)\bnot (your )?(body temperature|a pulse oximeter)", sentence):
+                        continue
+                    assert not words.search(sentence), f"{path.name}:{number}: {sentence}"
+    assert found > 100   # the scan sees the app's texts
+    # Every tab that shows scores or night readings ends with the wellness line.
+    for name in ("TodayView.swift", "TrendsScreen.swift", "RingScreen.swift"):
+        assert "Text(Wording.notMedical)" in (APP / name).read_text(), name
+
+
 def test_no_app_text_says_find_my():
     # The ring chooser is "Choose my ring" and the screen about where the ring is, "Ring nearby": no text the
     # app shows says "Find my", which is Apple's Find My (the Ring nearby design, 5.1 and 5.8).
@@ -977,7 +1006,8 @@ def test_worded_texts_are_shown_with_the_gap():
     assert owner.findall('Text(Wording.spacedDurations(page.note.text)); .text("a"); case .text(let s):') == ["note"]
     owners = {"DashboardCards.swift": {"note", "line", "c"}, "DesignSystem.swift": {"self"},
               "HealthSection.swift": {"line", "\\"}, "RingSyncModel.swift": {"note", "problem"},
-              "TodayView.swift": {"note", "activityLabel"}}
+              "TodayView.swift": {"note", "activityLabel"},
+              "DoctorReportPage.swift": {"doc"}}   # the "doc.text" picture name, not a text
     screens = []
     for folder in (APP, WIDGET_DIR, SHARED_DIR):
         screens += sorted(folder.rglob("*.swift"))

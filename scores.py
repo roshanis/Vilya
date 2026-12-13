@@ -249,14 +249,14 @@ def range_text(kind: str, status: dict | None) -> str | None:
                 word = "Slightly above" if dist <= RANGE_LOW_RHR_GRACE else "Higher than"
         else:
             word = {"below": "Below", "within": "Within", "above": "Above"}[st]
-        return (f"{word} your normal range \u00b7 7-night average {avg} {unit} "
-                f"(normal {low}\u2013{high}){suffix}")
+        return (f"{word} your usual range \u00b7 7-night average {avg} {unit} "
+                f"(usual {low}\u2013{high}){suffix}")
     if status["baseline_nights"] < RANGE_MIN_BASELINE:
         # Every recorded night of the 35 counts, so the number grows each morning from the first night
         # (the baseline alone would sit at 0 for the whole first week). With a night every day the range
         # is ready at RANGE_LEARN_NIGHTS; while learning the sum is always below it.
         have = status.get("recent_nights", 0) + status["baseline_nights"]
-        text = (f"Learning your normal range: {min(have, RANGE_LEARN_NIGHTS - 1)} "
+        text = (f"Learning your usual range: {min(have, RANGE_LEARN_NIGHTS - 1)} "
                 f"of {RANGE_LEARN_NIGHTS} nights.")
     else:
         text = (f"Needs {RANGE_MIN_RECENT} of the last {RANGE_RECENT_DAYS} nights for a 7-night average "
@@ -313,12 +313,12 @@ def _flagged(r: dict) -> str:
     hrv_low = (rg.get("hrv") or {}).get("state") == "below"
     rhr_high = (rg.get("resting_hr") or {}).get("state") == "above"
     if hrv_low and rhr_high:
-        return (" Your 7-night HRV average is below your normal range, and your resting heart rate"
+        return (" Your 7-night HRV average is below your usual range, and your resting heart rate"
                 " average is above it.")
     if hrv_low:
-        return " Your 7-night HRV average is below your normal range."
+        return " Your 7-night HRV average is below your usual range."
     if rhr_high:
-        return " Your 7-night resting heart rate average is above your normal range."
+        return " Your 7-night resting heart rate average is above your usual range."
     return ""
 
 
@@ -375,7 +375,7 @@ def insights(day: dict, body_signals: bool = False) -> dict:
             msg += flagged
         else:
             low = min(r["parts"].items(), key=lambda kv: kv[1])
-            names = {"resting_hr": "resting heart rate", "hrv": "HRV balance", "temperature": "body temperature",
+            names = {"resting_hr": "resting heart rate", "hrv": "HRV balance", "temperature": "skin temperature",
                      "sleep": "previous night's sleep", "activity_balance": "activity balance"}
             msg += f" Weakest contributor: {names.get(low[0], low[0])} ({low[1]})."
         out["readiness"] = msg

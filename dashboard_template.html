@@ -89,7 +89,7 @@ footer{color:var(--faint);font-size:12.5px;margin-top:22px;line-height:1.5}
 <div class="grid" style="margin-top:14px">
   <section class="card s8"><h2>Last night <small id="sleepWin"></small></h2><div id="hyp"></div></section>
   <section class="card s4"><h2>Overnight heart rate <small id="lowHr"></small></h2><div class="cbox tall"><canvas id="cNight"></canvas></div><div id="nightEmpty"></div></section>
-  <section class="card s12"><h2>Vitals <small>vs your 14-day average</small></h2><div class="tiles" id="tiles"></div></section>
+  <section class="card s12"><h2>Readings <small>vs your 14-day average</small></h2><div class="tiles" id="tiles"></div></section>
   <section class="card s12"><h2>Battery &amp; Mac link <small id="batSub"></small></h2>
     <div class="tiles" id="batTiles"></div>
     <div class="charts" style="margin-top:14px">
@@ -100,7 +100,7 @@ footer{color:var(--faint);font-size:12.5px;margin-top:22px;line-height:1.5}
   <section class="card s6"><h2>Through the day <small>stress · HRV · temperature</small></h2><div class="cbox"><canvas id="cDay"></canvas></div><div id="dayEmpty"></div></section>
   <section class="card s12"><h2>Trends <span class="seg" id="range"><button data-n="7" class="on">7 days</button><button data-n="30">30 days</button></span></h2><div class="charts" id="trends"></div></section>
 </div>
-<footer>Scores are simple documented estimates, not the algorithm of any ring maker. Sleep stages come from the ring's firmware. Shaded bands show your personal baseline (mean ± 1 SD of the 14 days before) once a value was recorded on at least 3 of those 14 days. Readiness compares your 7-night HRV and resting heart rate averages with your normal range from the 28 nights before (see docs/SCORES.md). This is not a medical device.</footer>
+<footer>Scores are simple documented estimates, not the algorithm of any ring maker. Sleep stages come from the ring's firmware. Shaded bands show your personal baseline (mean ± 1 SD of the 14 days before) once a value was recorded on at least 3 of those 14 days. Readiness compares your 7-night HRV and resting heart rate averages with your usual range from the 28 nights before (see docs/SCORES.md). This is not a medical device.</footer>
 </main>
 <script>
 const DATA = __DATA__;
@@ -150,7 +150,7 @@ const PART = {total:'Total sleep',efficiency:'Efficiency',deep:'Deep sleep',rem:
   steps:'Daily steps',movement:'Move every hour'};
 /* the same text as the phone's DashboardWording.readinessMethod (tests/test_readiness_range.py checks) */
 const READINESS_METHOD = `<details class="method"><summary>How Readiness works</summary>
-  <p>Readiness combines last night's sleep, skin temperature, yesterday's activity and two heart signals. For HRV and resting heart rate it takes the average of the last 7 nights and compares it with your normal range: the average of the 28 nights before that week, plus or minus half a standard deviation. HRV is averaged on a log scale. Inside your normal range counts in full. HRV below it, or resting heart rate above it, lowers Readiness in proportion to how far outside it is. The range needs 21 of those 28 nights and 3 of the last 7; until then each signal is compared with your 14-day average. On a day when HRV is below your range, resting heart rate is above it, or the morning note suggests an easier day, the advice line never says Good to go: at 85 or more it says Go steady today instead.</p>
+  <p>Readiness combines last night's sleep, skin temperature, yesterday's activity and two heart signals. For HRV and resting heart rate it takes the average of the last 7 nights and compares it with your usual range: the average of the 28 nights before that week, plus or minus half a standard deviation. HRV is averaged on a log scale. Inside your usual range counts in full. HRV below it, or resting heart rate above it, lowers Readiness in proportion to how far outside it is. The range needs 21 of those 28 nights and 3 of the last 7; until then each signal is compared with your 14-day average. On a day when HRV is below your range, resting heart rate is above it, or the morning note suggests an easier day, the advice line never says Good to go: at 85 or more it says Go steady today instead.</p>
   <p>This is close to the method of published studies of HRV-guided training (Plews et al. 2012; Vesterinen et al. 2016; Javaloyes et al. 2019; Nuuttila et al. 2022) and similar to the approach of the HRV4Training app. Unlike the studies, HRV above your range and resting heart rate below it are not counted against you. It is not a standard score, it is not a medical test, and this ring's HRV readings have not been checked against a reference device.</p></details>`;
 /* Today's Activity is "In progress" until the ring was last read at or after 21:00 that day
    (DATA.last_sync, "2026-11-16 19:35"), the same rule as the phone's DashboardWording.activityInProgress:
