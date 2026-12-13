@@ -33,6 +33,10 @@ Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rin
       today.json in iCloud Drive)            roshi-ring-backups.json)
 ```
 
+## Which side is the product
+
+The iPhone app is the product and works without a Mac. The Python side is kept as the executable reference that the Swift is checked against (see "Cross-language golden parity" below) and as a frozen spare manual sync (`./vilya sync`). Mac-only extras (automatic morning sync, `RingSync.app`, the iCloud Drive copy of Mac backups, `dashboard.html`, the Mac morning note, `doctor.py`, CSV export, the phone-backup importer) are frozen and will be removed; `AGENTS.md` lists which file is which.
+
 ## Core design principles
 
 1. **Raw replies first.** Both `ring_sync.py` (Python) and `RingIngestor` (Swift) write every raw Bluetooth reply into `raw_packets` before decoding it into `samples` and `sleep_sessions`. Running `--reparse` (or `RingHistory.reparse()`) rebuilds all derived rows offline whenever a decoder improves.
@@ -69,6 +73,7 @@ Generator scripts under `tools/` keep Python and Swift aligned without duplicati
 | `tools/make_import_golden.py` | Add-only history import and conflict counting (`HistoryImport`) |
 | `tools/make_scores_golden.py` | Daily Sleep / Readiness / Activity scores (`scores.py` <-> `RingScores`) |
 | `tools/make_drift_golden.py` | Multi-night body-drift early-warning nudge (`body_drift.py` <-> `RingScores`) |
+| `tools/make_promise_golden.py` | 40 random made-up months through the scores and the nudge, with the promises in `docs/PROMISES.md` checked on both sides |
 | `tools/make_note_wording_golden.py` | Plain morning-note sentences (`note_facts.py` <-> `NoteWording`) |
 | `tools/make_dashboard_golden.py` | Dashboard day metrics, trends, and battery overview |
 | `tools/make_e2e_golden.py` | End-to-end raw packet ingest -> SQLite -> scores replay |

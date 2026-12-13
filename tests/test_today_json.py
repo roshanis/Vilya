@@ -178,6 +178,8 @@ def _backup_project(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
     shutil.copy(HERE / "scripts" / "backup_db.sh", proj / "backup_db.sh")
+    (proj / "mac").mkdir(exist_ok=True)  # backup_db.sh asks mac/settings.py whether the iCloud copy is on
+    shutil.copy(HERE / "mac" / "settings.py", proj / "mac" / "settings.py")
     cloud = tmp_path / "cloud"
     cloud.mkdir()
     # A stand-in osascript first on PATH: on a Mac the real one would show the person a real "ring.db
@@ -304,7 +306,8 @@ def test_each_database_copy_uses_its_own_temp_file_and_waits_for_a_busy_database
     assert 'ITMP="$DEST/.$TARGET_NAME.$$.tmp"' in text
     lines = text.splitlines()
     assert "pkill -TERM -P $CP" in next(ln for ln in lines if 'RES="icloud-timeout"' in ln)
-    calls = [ln for ln in lines if "sqlite3 " in ln and not ln.lstrip().startswith("#")]
+    calls = [ln for ln in lines if "sqlite3 " in ln and not ln.lstrip().startswith("#")
+             and "command -v sqlite3" not in ln and "The sqlite3 tool is missing" not in ln]  # the check for the tool
     assert len(calls) == 3 and all('sqlite3 -cmd ".timeout 5000"' in ln for ln in calls)
 
 

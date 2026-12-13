@@ -1,4 +1,6 @@
 #!/bin/zsh
+# Needs zsh (every Mac has /bin/zsh). Started with sh or bash by mistake: run again with zsh.
+[ -n "$ZSH_VERSION" ] || { [ -x /bin/zsh ] && exec /bin/zsh "$0" "$@"; echo "This script needs zsh, which comes with macOS (/bin/zsh)." >&2; exit 1; }
 # Installs the morning ring auto-sync. Undo with ./scripts/autosync_uninstall.sh
 set -e
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"; DIR="$PWD"
@@ -20,9 +22,13 @@ DIR_XML=$(xml_esc "$DIR")
 # 1) Tiny app bundle: macOS only grants Bluetooth to an app that declares why.
 #    FROZEN once built: rebuilding/re-signing changes its code hash and can drop the
 #    Bluetooth grant. Only rebuilt when missing, or with --rebuild-app.
-#    An app built before the scripts moved into scripts/ (or in another folder) starts a file that
-#    is no longer there, so the morning sync would do nothing. That one is never kept quietly.
-if [[ -d "$APP" && "$1" != "--rebuild-app" ]] && ! grep -Fq "$DIR/scripts/auto_sync.sh" "$APP/Contents/MacOS/RingSync" 2>/dev/null; then
+#    It holds no folder path: it finds scripts/auto_sync.sh next to its own place, so a moved
+#    project folder needs only this installer run again (it rewrites the launchd jobs), no rebuild.
+#    An app built before that holds the full path of auto_sync.sh. When that path is not this
+#    folder's, the morning sync would do nothing, so that app is never kept quietly.
+BIN="$APP/Contents/MacOS/RingSync"
+if [[ -d "$APP" && "$1" != "--rebuild-app" ]] && ! grep -q -a -F "/RingSync.app/Contents/MacOS/RingSync" "$BIN" 2>/dev/null \
+     && ! grep -q -a -F "$DIR/scripts/auto_sync.sh" "$BIN" 2>/dev/null; then
   echo "PROBLEM: RingSync.app does not start $DIR/scripts/auto_sync.sh (it was built before the scripts moved, or in another folder), so the morning sync would do nothing." >&2
   echo "Nothing was changed. Run: ./scripts/autosync_install.sh --rebuild-app   (macOS then asks again whether Ring Sync may use Bluetooth)" >&2
   exit 1
@@ -44,7 +50,7 @@ cat > "$APP/Contents/Info.plist" <<PL
   <key>NSBluetoothAlwaysUsageDescription</key><string>Ring Sync reads your Colmi ring's overnight health data each morning.</string>
 </dict></plist>
 PL
-clang -O2 -o "$APP/Contents/MacOS/RingSync" -DSCRIPT="\"$DIR/scripts/auto_sync.sh\"" "$DIR/scripts/ringsync_launcher.c"
+clang -O2 -o "$BIN" "$DIR/scripts/ringsync_launcher.c"
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 codesign -dvvv "$APP" 2>&1 | sed -n 's/^CDHash=//p' > "$DIR/ringsync.cdhash"
 fi
