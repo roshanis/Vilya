@@ -232,7 +232,7 @@ struct ScoreHero: View {
                                 minuteOfDay: minuteOfDay)
     }
 
-    /// The first score is the person's highest of the 28 days before (words in both looks, a soft halo
+    /// The first score is the person's highest of the 28 days before (words in both looks, a ring around the sun
     /// in Ambient). Never while covered, in progress, or for a day whose window was not read.
     private var isBest: Bool {
         guard !redactionReasons.contains(.placeholder), let dayISO, usualWindowLoaded,
