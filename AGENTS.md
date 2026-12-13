@@ -47,9 +47,11 @@ A pull request without these is sent back or reworked before it merges.
 
 ## Promises
 
-`docs/PROMISES.md` lists the rules the scores and the early-warning
-nudge must always keep (for example "every score is 0 to 100 or blank"
-and "the nudge never shows before 3 nights in a row").
+`docs/PROMISES.md` lists the rules Vilya must always keep across scores,
+the early-warning nudge, ring safety, data safety, privacy, and
+wording/contrast (for example "every score is 0 to 100 or blank",
+"the nudge never shows before 3 nights in a row", and "every write to
+the ring passes through the allow-list guard").
 `tests/test_promises.py`, `tests/test_promises_fixed.py` and the phone's
 `PromiseGoldenTests` check them.
 

@@ -170,6 +170,48 @@ def test_S4_readiness_waits_for_enough_nights(seed, keep_days):
                 assert (r["ranges"][kind]["method"] == "normal_range") == ready, (seed, keep_days, d, kind)
 
 
+@FAST
+@given(steps=st.integers(1, 25000), hours=st.one_of(st.none(), st.integers(0, 24)),
+       base_steps=st.floats(min_value=3000, max_value=20000))
+def test_S6_small_input_changes_never_cause_score_cliffs(steps, hours, base_steps):
+    a = scores.activity_score({"steps": steps, "active_hours": hours})["score"]
+    b = scores.activity_score({"steps": steps + 1, "active_hours": hours})["score"]
+    assert abs(b - a) <= 2
+    base = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 35.5, "steps": base_steps, "nights": 14}
+    today = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 35.5}
+    ra = scores.readiness_score(today, base, 85, steps)["score"]
+    rb = scores.readiness_score(today, base, 85, steps + 1)["score"]
+    assert abs(rb - ra) <= 2
+
+
+@FAST
+@given(n_stages=st.integers(1, 8), minutes=st.integers(5, 180))
+def test_S7_unknown_sleep_stages_never_count_as_sleep(n_stages, minutes):
+    from datetime import datetime
+    bed = datetime(2026, 11, 29, 23, 0)
+    stages = [(bed + timedelta(minutes=i * minutes), f"0x{(5 + i):02x}", minutes) for i in range(n_stages)]
+    sl = scores.sleep_score({"start": bed, "end": bed + timedelta(minutes=n_stages * minutes), "stages": stages})
+    assert sl["score"] is None and sl["parts"] == {}
+
+
+@FAST
+@given(usual_rhr=st.integers(45, 85), shift=st.integers(-10, 25), delta=st.integers(-8, 12),
+       usual_hrv=st.integers(20, 60), hrv_scale=st.sampled_from([0.5, 1.0, 2.0]),
+       hrv_mult=st.sampled_from([0.75, 0.85, 1.0, 1.15]))
+def test_S8_personal_shift_and_scale_invariance(usual_rhr, shift, delta, usual_hrv, hrv_scale, hrv_mult):
+    base_a = [float(usual_rhr + (i % 5 - 2)) for i in range(28)]
+    base_b = [x + shift for x in base_a]
+    ra = scores.normal_range("resting_hr", [float(usual_rhr + delta)] * 7 + base_a)
+    rb = scores.normal_range("resting_hr", [float(usual_rhr + shift + delta)] * 7 + base_b)
+    assert ra["state"] == rb["state"] and abs(ra["points"] - rb["points"]) < 1e-6
+
+    hrv_a = [usual_hrv * (0.9 + 0.05 * (i % 5)) for i in range(28)]
+    hrv_b = [x * hrv_scale for x in hrv_a]
+    ha = scores.normal_range("hrv", [usual_hrv * hrv_mult] * 7 + hrv_a)
+    hb = scores.normal_range("hrv", [usual_hrv * hrv_scale * hrv_mult] * 7 + hrv_b)
+    assert ha["state"] == hb["state"] and abs(ha["points"] - hb["points"]) < 1e-6
+
+
 # ------------------------------------------------------------------ the early-warning nudge
 
 def off(d, get):

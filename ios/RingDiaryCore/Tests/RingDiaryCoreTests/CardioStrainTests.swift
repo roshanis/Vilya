@@ -113,4 +113,14 @@ final class CardioStrainTests: XCTestCase {
         XCTAssertEqual(t.tier, .steady)
         XCTAssertEqual(CardioStrainWording.targetOnlyLine(target: t), "Steady day target: 9,000 steps.")
     }
+
+    /// Promise S9: when body signals or Readiness flag caution, daily guidance never recommends a Push day.
+    func testS9FlaggedDayNeverRecommendsPushDay() {
+        for r in 0...100 {
+            let target = DynamicDailyTarget.forDay(readiness: r, flagged: true)
+            XCTAssertNotEqual(target.tier, .push, "flagged readiness \(r) must never be push")
+            XCTAssertNotEqual(target.title, "Push day")
+        }
+        XCTAssertNotEqual(DynamicDailyTarget.forDay(readiness: nil, flagged: true).tier, .push)
+    }
 }

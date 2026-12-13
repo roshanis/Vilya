@@ -108,4 +108,39 @@ final class PromiseGoldenTests: XCTestCase {
         XCTAssertGreaterThan(blankReadiness, 0)
         XCTAssertGreaterThan(learning, 5)   // the short months: Readiness still learning (S4)
     }
+
+    /// S7: unrecognized sleep stage codes never produce a Sleep score.
+    func testS7UnknownSleepStagesProduceNoScore() throws {
+        let start = try XCTUnwrap(WallMinute(iso: "2026-11-29T23:00"))
+        let mid = try XCTUnwrap(WallMinute(iso: "2026-11-30T02:30"))
+        let end = try XCTUnwrap(WallMinute(iso: "2026-11-30T06:00"))
+        let unknown = SleepRecord(start: start, end: end, stages: [
+            SleepStage(start: start, stage: "stage_9", minutes: 210),
+            SleepStage(start: mid, stage: "0x05", minutes: 210),
+        ])
+        let score = Scores.sleepScore(unknown)
+        XCTAssertNil(score.score)
+        XCTAssertTrue(score.parts.isEmpty)
+    }
+
+    /// S8: once calibrated, RHR and HRV scores compare against the person's own history (shift/scale invariant).
+    func testS8PersonalizationShiftAndScaleInvariance() {
+        let athleteBase: [Double?] = (0..<28).map { 45.0 + Double($0 % 5 - 2) }
+        let adultBase: [Double?] = (0..<28).map { 72.0 + Double($0 % 5 - 2) }
+        for delta in [0.0, 5.0] {
+            let a = Scores.normalRange(.restingHR, nights: Array(repeating: 45.0 + delta, count: 7) + athleteBase)
+            let b = Scores.normalRange(.restingHR, nights: Array(repeating: 72.0 + delta, count: 7) + adultBase)
+            XCTAssertEqual(a.state, b.state)
+            XCTAssertEqual(a.points ?? -1, b.points ?? -2, accuracy: 1e-6)
+        }
+
+        let lowHRV: [Double?] = (0..<28).map { 25.0 * (0.9 + 0.05 * Double($0 % 5)) }
+        let highHRV: [Double?] = (0..<28).map { 80.0 * (0.9 + 0.05 * Double($0 % 5)) }
+        for mult in [0.85, 1.0] {
+            let a = Scores.normalRange(.hrv, nights: Array(repeating: 25.0 * mult, count: 7) + lowHRV)
+            let b = Scores.normalRange(.hrv, nights: Array(repeating: 80.0 * mult, count: 7) + highHRV)
+            XCTAssertEqual(a.state, b.state)
+            XCTAssertEqual(a.points ?? -1, b.points ?? -2, accuracy: 1e-6)
+        }
+    }
 }
