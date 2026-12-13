@@ -26,6 +26,8 @@ HOME_PATH = re.compile(r"/Users/(?!<|\$|Shared\b|\{)[A-Za-z0-9._-]+")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 EMAIL_OK = re.compile(r"(?i)(noreply|no-reply)@|@users\.noreply\.github\.com$|@example\.(com|org|net)$")
 MAC = re.compile(r"\b[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}\b")
+# Made-up addresses that name no device: all zeros or all F.
+MAC_OK = re.compile(r"^(?:00|[Ff]{2})(?:[:-](?:00|[Ff]{2})){5}$")
 RING_NAME = re.compile(r"\bR09_[0-9A-Fa-f]{4}\b")
 PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 API_KEY = re.compile(r"\b(sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_\w{20,}"
@@ -66,7 +68,8 @@ def test_no_private_details_in_tracked_text():
             continue
         for what, pattern in [("home-folder path", HOME_PATH), ("device address", MAC), ("ring name", RING_NAME),
                               ("private key", PRIVATE_KEY), ("API key or token", API_KEY)]:
-            found = pattern.search(text)
+            found = next((m for m in pattern.finditer(text)
+                          if not (pattern is MAC and MAC_OK.match(m.group(0)))), None)
             if found:
                 problems.append(f"{name}: {what}: {found.group(0)[:40]}")
         for found in EMAIL.finditer(text):
@@ -90,3 +93,5 @@ def test_allowed_addresses_and_placeholders_pass():
     assert EMAIL_OK.search("Claude <noreply@anthropic.com>".split("<")[1].rstrip(">"))
     assert EMAIL_OK.search("1+someone@users.noreply.github.com")
     assert not EMAIL_OK.search("someone" + "@" + "gmail.com")
+    assert MAC_OK.match(":".join(["00"] * 6)) and MAC_OK.match("-".join(["FF"] * 6))
+    assert not MAC_OK.match(":".join(["00"] * 5 + ["1A"]))
