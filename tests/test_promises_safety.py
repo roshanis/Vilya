@@ -180,7 +180,7 @@ def test_R2_the_mac_reads_the_whole_history_before_it_sets_the_clock(tmp_path, m
 
 def test_R3_only_the_one_ring_with_the_pinned_address_is_taken():
     rng = random.Random(7)
-    pinned = "02:00:00:00:00:07"
+    pinned = "FF:FF:FF:FF:FF:FF"
     for _ in range(500):
         others = [(f"dev{i}", f"02:00:00:00:01:{i:02X}") for i in range(rng.randrange(6))]
         others += [(f"quiet{i}", None) for i in range(rng.randrange(3))]
@@ -297,7 +297,7 @@ def test_P3_the_setup_check_never_shows_a_reading_a_ring_or_a_path(tmp_path):
     store.upsert_series(db, "hr", [(datetime(2026, 11, 30, 7, 0), 187.0)])
     store.add_raw(db, datetime(2026, 11, 30, 8, 0), "hr:2026-11-30", [bytes.fromhex("15" + "ab" * 15)])
     db.close()
-    (home / "ring-pin.local.json").write_text('{"address": "02:00:00:00:00:07", "name_end": "ABCD"}')
+    (home / "ring-pin.local.json").write_text('{"address": "FF:FF:FF:FF:FF:FF", "name_end": "ABCD"}')
     text = doctor.report(doctor.run(home / "ring.db", home=home, agents=tmp_path / "agents",
                                     now=datetime(2026, 11, 30, 9, 0)))
     assert "187" not in text
