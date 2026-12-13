@@ -497,7 +497,7 @@ def test_the_app_publishes_the_widget_after_each_read():
     assert "@MainActor\nenum WidgetPublisher {" in publisher
     # The store hands over the nights Readiness's baseline has today; it reads nothing new.
     store = _code(APP / "PhoneRingStore.swift")
-    assert "todayReadinessNights: todayReport?.scores.readiness.nights)" in store
+    assert "todayReadinessNights: todayReport?.scores.readiness.nights," in store
 
 
 def test_the_summary_after_a_sync_holds_background_time():
@@ -1489,3 +1489,18 @@ def test_privacy_lists_every_backup_file():
     for doc in ("docs/PRIVACY.md", "docs/IPHONE.md", "CHANGELOG.md"):
         assert "not on any phone yet" in (HERE / doc).read_text(), doc
 
+
+
+def test_the_early_warning_notice_is_off_by_default_and_shows_no_numbers():
+    # #109 follow-up: the switch reads a Bool key (false until turned on); the notice is posted after a read of the
+    # phone's data only through DriftNotice.shouldNotify, with DriftNotice's fixed words and no numbers.
+    model = _code(APP / "RingSyncModel.swift")
+    assert "driftNoticeOn = defaults.bool(forKey: Key.driftNotice)" in model
+    post = _body(model, "private func postDriftNoticeIfDue(_ snap: PhoneRingStore.Snapshot)")
+    assert "guard !isDemo" in post and "DriftNotice.shouldNotify(on: driftNoticeOn" in post
+    assert "content.body = DriftNotice.body" in post and "snap.drift?.nights" in post
+    assert "drift?.signals" not in post and "headline" not in post
+    refresh = _body(model, "func refreshPhoneSummary() async")
+    assert refresh.index("postDriftNoticeIfDue(snap)") < refresh.index("lastPhoneSnapshot = snap")
+    settings = _code(APP / "RingSettingsSection.swift")
+    assert "Toggle(DriftNotice.switchLabel" in settings and "DriftNotice.footer" in settings

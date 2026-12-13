@@ -40,6 +40,8 @@ actor PhoneRingStore {
         /// How many nights Readiness's baseline has today (`ReadinessScore.nights`), for the home screen
         /// widget's "2 of 3 nights". Nil when there is no summary.
         var todayReadinessNights: Int? = nil
+        /// Today's early-warning nudge (`RingHistory.bodyDrift`), for the optional notice; nil when none.
+        var drift: BodyDrift? = nil
     }
 
     private let history: RingHistory
@@ -294,7 +296,8 @@ actor PhoneRingStore {
         }
         return Snapshot(summary: summary, hasToday: hasToday, night: night, hasData: hasData,
                         todayNote: appleToday == nil ? nil : todayReport?.note, appleNoteToday: appleToday,
-                        todayReadinessNights: todayReport?.scores.readiness.nights)
+                        todayReadinessNights: todayReport?.scores.readiness.nights,
+                        drift: hasToday ? (try? store.bodyDrift(for: today)) : nil)
     }
 
     /// One day in today.json's shape, the way build_dashboard.today_payload writes it.

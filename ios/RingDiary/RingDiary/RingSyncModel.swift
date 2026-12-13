@@ -128,6 +128,8 @@ final class RingSyncModel: ObservableObject {
     /// The Monday notification of the weekly summary is on (Ring tab > Mornings > Weekly summary). Off until
     /// the person turns it on.
     @Published private(set) var weekReminderOn: Bool
+    /// The early-warning notice's switch (`DriftNotice`), off unless turned on.
+    @Published private(set) var driftNoticeOn: Bool
     /// The person's choice on the Today screen when both summaries exist.
     @Published var preferredSource: TodaySource? = nil
     /// The tab a tap on a notification asked for (`NotificationRouter`). The tabs or the first screen,
@@ -202,6 +204,9 @@ final class RingSyncModel: ObservableObject {
         static let weekSeen = "ringsync.week-seen"
         /// The Monday notification's switch (Bool).
         static let weekReminder = "ringsync.week-reminder"
+        /// The early-warning notice's switch (Bool) and the wake day of the last notice sent ("2026-12-13").
+        static let driftNotice = "ringsync.drift-notice"
+        static let driftNotified = "ringsync.drift-notified"
     }
 
     private var policy: AutoSyncPolicy { AutoSyncPolicy.forWake(wakeMinute, calendar: .current) }
@@ -221,6 +226,7 @@ final class RingSyncModel: ObservableObject {
         log = loaded
         remindersOn = defaults.bool(forKey: Key.reminders)
         weekReminderOn = defaults.bool(forKey: Key.weekReminder)
+        driftNoticeOn = defaults.bool(forKey: Key.driftNotice)
         wakeMinute = AutoSyncPolicy.forWake(defaults.object(forKey: Key.wakeMinute) as? Int).wakeMinute
         startedWithRing = defaults.bool(forKey: Key.startedWithRing)
         loggingSummary = defaults.string(forKey: Key.loggingSummary)
@@ -956,6 +962,47 @@ final class RingSyncModel: ObservableObject {
 
     // MARK: the Monday notification
 
+    /// Turning the early-warning notice on asks for notification permission (only then), as the Monday
+    /// notification does; with a no, the switch stays off and the Ring tab says where notifications are turned on.
+    func setDriftNotice(_ on: Bool) {
+        guard !isDemo else {
+            driftNoticeOn = on
+            return
+        }
+        guard on else {
+            driftNoticeOn = false
+            defaults.set(false, forKey: Key.driftNotice)
+            return
+        }
+        Task {
+            let granted = (try? await UNUserNotificationCenter.current()
+                .requestAuthorization(options: [.alert, .sound])) ?? false
+            driftNoticeOn = granted
+            defaults.set(granted, forKey: Key.driftNotice)
+            if !granted {
+                message = Self.notificationsOff
+            }
+        }
+    }
+
+    /// After a read of the phone's data: one notification when the nudge (`BodyDrift`) is on Today and
+    /// `DriftNotice.shouldNotify` says so (switch on, a waking hour, once per run of nights). It is delivered at
+    /// once and shows no numbers. Never in sample mode.
+    private func postDriftNoticeIfDue(_ snap: PhoneRingStore.Snapshot) {
+        guard !isDemo, let today = WallMinute(instant: Date(), timeZone: .current) else { return }
+        let day = today.ringDay.iso
+        guard DriftNotice.shouldNotify(on: driftNoticeOn, day: day, nights: snap.drift?.nights,
+                                       lastNotifiedDay: defaults.string(forKey: Key.driftNotified),
+                                       minuteOfDay: today.minuteOfDay, wakeMinute: wakeMinute) else { return }
+        defaults.set(day, forKey: Key.driftNotified)
+        let content = UNMutableNotificationContent()
+        content.title = DriftNotice.title
+        content.body = DriftNotice.body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: DriftNotice.id(day: day), content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { _ in }
+    }
+
     /// Turning the Monday notification on asks for notification permission (only then), as the morning
     /// reminder does. When the answer is no, the switch stays off and the Ring tab says where notifications
     /// are turned on. After an earlier no, iOS does not ask again: the answer is no at once, with the same
@@ -1079,6 +1126,7 @@ final class RingSyncModel: ObservableObject {
         if !isDemo { defaults.set(phoneHasData, forKey: Key.phoneHasData) }
         night = snap.night
         AppleNoteModel.shared.evaluate(today: snap.appleNoteToday, bundle: snap.todayNote, sampleMode: isDemo)
+        postDriftNoticeIfDue(snap)
         lastPhoneSnapshot = snap
         phoneDataVersion += 1
         publishWidget()
