@@ -59,6 +59,23 @@ rm -f "$TMP" "$GZTMP"
 sqlite3 -cmd ".timeout 5000" ring.db "VACUUM INTO '$TMP'" || { echo "backup: local copy FAILED"; rm -f "$TMP"; exit 1; }
 CC=$(sqlite3 -cmd ".timeout 5000" "$TMP" "PRAGMA integrity_check" 2>&1 | head -1)
 [[ "$CC" == "ok" ]] || { echo "backup: copy failed its integrity check ($CC); kept previous"; rm -f "$TMP"; exit 1; }
+# A database made by store.connect() has tables before it holds a single reading (a first run, or a
+# sync that failed before the ring answered). Never let such a copy replace a backup: the verified
+# snapshot must hold history in at least one table that stores readings.
+HIST_TABLES=(samples sleep_sessions sleep_stages raw_packets past_samples past_sleep battery_log)
+PRESENT=("${(@f)$(sqlite3 -cmd ".timeout 5000" "$TMP" "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('${(j:',':)HIST_TABLES}') ORDER BY name;" 2>/dev/null)}")
+PRESENT=(${PRESENT:#})
+HISTORY=0
+if (( ${#PRESENT} > 0 )); then
+  Q="SELECT 0"
+  for t in $PRESENT; do Q="$Q + (SELECT count(*) FROM (SELECT 1 FROM \"$t\" LIMIT 1))"; done
+  HISTORY=$(sqlite3 -cmd ".timeout 5000" "$TMP" "$Q;" 2>/dev/null)
+fi
+if [[ "$HISTORY" != <-> || "$HISTORY" -eq 0 ]]; then
+  echo "ring.db holds no readings yet: nothing to back up. Nothing was changed."
+  rm -f "$TMP"
+  exit 2
+fi
 
 # Skip writing a duplicate backup when the verified snapshot matches the newest local .db.gz.
 NEW_SHA=$(file_sha256 "$TMP")

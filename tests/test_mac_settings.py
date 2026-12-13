@@ -169,8 +169,8 @@ def _project(tmp_path, sync_exit=0):
     for name in ("backup_db.sh", "ring_sync.sh"):
         shutil.copy(HERE / "scripts" / name, proj / "scripts" / name)
     db = sqlite3.connect(proj / "ring.db")
-    db.execute("CREATE TABLE t (x)")
-    db.execute("INSERT INTO t VALUES (1)")
+    db.execute("CREATE TABLE samples (kind TEXT, ts TEXT, value REAL)")  # one made-up reading
+    db.execute("INSERT INTO samples VALUES ('hr', '2026-11-18T08:00:00', 61)")
     db.commit()
     db.close()
     (proj / ".venv" / "bin").mkdir(parents=True)

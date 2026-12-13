@@ -41,6 +41,14 @@ def _run_backup(proj, env, *args):
                           capture_output=True, text=True, timeout=30)
 
 
+def _seeded(proj):
+    """A ring.db with one made-up reading: a database with no readings is never backed up."""
+    db = store.connect(str(proj / "ring.db"))
+    store.upsert_series(db, "hr", [(datetime(2026, 11, 18, 8, 0), 61.0)])
+    db.commit()
+    db.close()
+
+
 def _local(proj):
     return proj / "backups" / "daily"
 
@@ -100,7 +108,7 @@ def test_backup_skips_writing_when_database_is_unchanged(tmp_path):
 @needs_zsh
 def test_backup_skips_new_day_file_when_previous_day_matches(tmp_path):
     proj, cloud, env = _backup_project(tmp_path)
-    store.connect(str(proj / "ring.db")).close()
+    _seeded(proj)
     assert _run_backup(proj, env).returncode == 0
     prev_name = "ring-2026-01-01.db.gz"
     (_local(proj) / f"ring-{date.today().isoformat()}.db.gz").rename(_local(proj) / prev_name)
@@ -125,7 +133,7 @@ def test_a_busy_database_is_waited_for_not_called_damaged(tmp_path):
     """A sync holding the database for a second made the integrity check say "database is locked", which
     the script took for a damaged database."""
     proj, cloud, env = _backup_project(tmp_path)
-    store.connect(str(proj / "ring.db")).close()
+    _seeded(proj)
     busy = sqlite3.connect(proj / "ring.db", isolation_level=None, check_same_thread=False)
     busy.execute("BEGIN EXCLUSIVE")
     release = threading.Timer(1.5, lambda: busy.execute("ROLLBACK"))
@@ -147,13 +155,13 @@ def test_each_copy_uses_its_own_temp_file_and_waits_for_a_busy_database():
     lines = text.splitlines()
     calls = [ln for ln in lines if "sqlite3 " in ln and not ln.lstrip().startswith("#")
              and "command -v sqlite3" not in ln and "The sqlite3 tool is missing" not in ln]
-    assert len(calls) == 3 and all('sqlite3 -cmd ".timeout 5000"' in ln for ln in calls)
+    assert len(calls) == 5 and all('sqlite3 -cmd ".timeout 5000"' in ln for ln in calls)
 
 
 @needs_zsh
 def test_old_temp_files_of_database_copies_are_cleared(tmp_path):
     proj, cloud, env = _backup_project(tmp_path)
-    store.connect(str(proj / "ring.db")).close()
+    _seeded(proj)
     local = _local(proj)
     old = [".ring-2026-01-01.db.111.tmp", ".ring-2026-01-01.db.gz.111.tmp", ".ring-2026-01-01.db.tmp"]
     others = [".ring-phone-2026-01-01.db.tmp", ".ring-phone-2026-01-01.db.gz.tmp",
@@ -213,6 +221,10 @@ def test_a_missing_or_empty_database_never_replaces_a_good_copy(tmp_path):
     sqlite3.connect(proj / "ring.db").execute("PRAGMA user_version=1").connection.close()  # no tables
     r = _run_backup(proj, env)
     assert r.returncode == 2 and "no tables" in r.stdout
+    (proj / "ring.db").unlink()
+    store.connect(str(proj / "ring.db")).close()  # Codex, second look: tables but no readings yet
+    r = _run_backup(proj, env)
+    assert r.returncode == 2 and "no readings yet" in r.stdout and "local-ok" not in r.stdout
     assert path.read_bytes() == before
     assert sorted(p.name for p in _local(proj).iterdir()) == [path.name]
 
@@ -221,10 +233,29 @@ def test_a_missing_or_empty_database_never_replaces_a_good_copy(tmp_path):
 def test_a_failed_save_is_reported_and_leaves_no_temp_file(tmp_path):
     """Codex review on PR 64: an unchecked final rename logged local-ok with no archive."""
     proj, cloud, env = _backup_project(tmp_path)
-    store.connect(str(proj / "ring.db")).close()
+    _seeded(proj)
     (tmp_path / "stub-bin" / "mv").write_text("#!/bin/sh\nexit 9\n")
     (tmp_path / "stub-bin" / "mv").chmod(0o755)
     r = _run_backup(proj, env)
     assert r.returncode == 1 and "could not save" in r.stdout and "local-ok" not in r.stdout
     assert list(_local(proj).iterdir()) == []  # no archive and no temp file left
     assert not (proj / "logs" / "backup-status.txt").exists()
+
+
+@needs_zsh
+@pytest.mark.parametrize("kind", ["raw only", "sleep only", "battery only"])
+def test_any_kind_of_history_is_backed_up(tmp_path, kind):
+    """The no-readings refusal must not skip a database whose only history is raw packets or a night."""
+    proj, cloud, env = _backup_project(tmp_path)
+    db = store.connect(str(proj / "ring.db"))
+    if kind == "raw only":
+        db.execute("INSERT INTO raw_packets (synced_at, label, hex) VALUES ('2026-11-18T08:00:00', 'hr', '15')")
+    elif kind == "sleep only":
+        db.execute("INSERT INTO sleep_sessions VALUES ('2026-11-17T23:00:00', '2026-11-18T07:00:00', '2026-11-18')")
+    else:
+        db.execute("INSERT INTO battery_log VALUES ('2026-11-18T08:00:00', 80, 0, 'test')")
+    db.commit()
+    db.close()
+    r = _run_backup(proj, env)
+    assert r.returncode == 0 and "local-ok" in r.stdout, r.stdout + r.stderr
+    _archive(proj)
