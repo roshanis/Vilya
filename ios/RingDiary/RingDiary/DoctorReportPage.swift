@@ -1,0 +1,304 @@
+import Foundation
+import RingDiaryCore
+import RingKit
+import RingReport
+import SwiftUI
+import UIKit
+
+/// The Ring tab's "Your doctor" section: one row that opens the report page (docs/IPHONE.md, "Report for
+/// your doctor"). In sample mode, RING_DIARY_DEMO_SCREEN=doctor-report opens the Ring tab (MainTabs), scrolls
+/// to this row (RingScreen) and then opens the page by itself, in a sheet, for a screenshot.
+struct DoctorReportSection: View {
+    @EnvironmentObject var model: SummaryModel
+    @State private var demoOpen = false
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                DoctorReportPage()
+            } label: {
+                Label(DoctorReportWording.entry, systemImage: "doc.text")
+            }
+            .id("doctor")
+            .sheet(isPresented: $demoOpen) {
+                NavigationStack { DoctorReportPage() }
+            }
+        } header: {
+            Text(DoctorReportWording.sectionHeader).foregroundStyle(Ink.secondary)
+        } footer: {
+            Text(DoctorReportWording.entryFooter).foregroundStyle(Ink.secondary)
+        }
+        .listRowBackground(Surface.card)
+        .task {
+            guard model.isDemo, model.demoScreen == "doctor-report" else { return }
+            try? await Task.sleep(for: .milliseconds(800))
+            demoOpen = true
+        }
+    }
+}
+
+/// The report page: how many days, an optional name, what the report holds, and Share report, which makes
+/// the PDF and the FHIR file and opens the share sheet with both. Nothing is sent anywhere by the app; the
+/// files are temporary and removed when the share sheet closes and when the page closes.
+struct DoctorReportPage: View {
+    @EnvironmentObject var ring: RingSyncModel
+    @EnvironmentObject var model: SummaryModel
+    @StateObject private var report = DoctorReportModel()
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        ScrollViewReader { scroller in
+            List {
+                Section {
+                    Text(DoctorReportWording.intro)
+                        .font(DashFont.body)
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Picker(DoctorReportWording.lengthLabel, selection: $report.length) {
+                        ForEach(ReportLength.allCases, id: \.self) { length in
+                            Text(length.label).tag(length)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel(DoctorReportWording.lengthLabel)
+                }
+                .listRowBackground(Surface.card)
+
+                Section {
+                    TextField(DoctorReportWording.nameLabel, text: $report.name)
+                        .textContentType(.name)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($nameFocused)
+                } footer: {
+                    Text(DoctorReportWording.nameFooter).foregroundStyle(Ink.secondary)
+                }
+                .listRowBackground(Surface.card)
+
+                Section {
+                    preview
+                } header: {
+                    Text(DoctorReportWording.previewHeader).foregroundStyle(Ink.secondary)
+                }
+                .listRowBackground(Surface.card)
+
+                Section {
+                    Button {
+                        nameFocused = false
+                        report.makeFiles()
+                    } label: {
+                        HStack(spacing: Space.s) {
+                            if report.making {
+                                ProgressView().tint(Ink.onProminent)
+                            }
+                            Label(report.making ? DoctorReportWording.making : DoctorReportWording.shareButton,
+                                  systemImage: "square.and.arrow.up")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .foregroundStyle(report.canShare ? Ink.onProminent : Ink.secondary)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Surface.prominent)
+                    .controlSize(.large)
+                    .disabled(!report.canShare)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    if report.writeFailed {
+                        Text(DoctorReportWording.writeFailed).foregroundStyle(Status.fairInk)
+                    }
+                } footer: {
+                    Text(DoctorReportWording.filesFooter)
+                        .foregroundStyle(Ink.secondary)
+                        .padding(.top, Space.s)
+                }
+                .id("share")
+            }
+            .task {
+                // Sample mode only: after a few seconds, scroll down so the later screenshot shows Share
+                // report and the note under it (tools/ios_screenshots.sh, DOCTOR_REPORT).
+                guard model.isDemo, model.demoScreen == "doctor-report" else { return }
+                try? await Task.sleep(for: .seconds(4))
+                withAnimation { scroller.scrollTo("share", anchor: .bottom) }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Surface.page)
+        .navigationTitle(DoctorReportWording.pageTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: Binding(get: { report.files != nil }, set: { if !$0 { report.sharingEnded() } })) {
+            if let files = report.files {
+                ShareSheet(items: files) { report.sharingEnded() }
+                    .ignoresSafeArea()
+            }
+        }
+        .onAppear {
+            DoctorReportFiles.removeAll()
+            report.load(store: ring.dashboardStore)
+        }
+        .onChange(of: report.length) { _, _ in report.load(store: ring.dashboardStore) }
+        .onChange(of: ring.isSyncing) { _, syncing in
+            // A report refused during a sync is read again when it ends.
+            if !syncing, report.state == .busy { report.load(store: ring.dashboardStore) }
+        }
+        .onDisappear {
+            report.cancel()
+            DoctorReportFiles.removeAll()
+        }
+    }
+
+    @ViewBuilder private var preview: some View {
+        switch report.state {
+        case .loading:
+            HStack(spacing: Space.s) {
+                ProgressView()
+                Text(DoctorReportWording.loading).foregroundStyle(Ink.secondary)
+            }
+        case .busy:
+            Text(DoctorReportWording.busy).foregroundStyle(Ink.secondary)
+        case .failed:
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text(DoctorReportWording.failed).foregroundStyle(Status.fairInk)
+                Button(DoctorReportWording.retry) { report.load(store: ring.dashboardStore) }
+            }
+        case .ready(let r):
+            if r.isEmpty {
+                Text(DoctorReportWording.empty).foregroundStyle(Ink.secondary)
+            } else {
+                Text(DoctorReportWording.coverage(r.daysWithData, of: r.window.count))
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.primary)
+                ForEach(r.summaries, id: \.metric) { s in
+                    LabeledContent {
+                        Text(s.average.map { DoctorReportWording.metricLine(days: s.daysWithData,
+                                                                            average: ReportFormat.value($0, s.metric)) }
+                             ?? DoctorReportWording.noReadings)
+                            .font(DashFont.caption)
+                            .foregroundStyle(Ink.secondary)
+                            .multilineTextAlignment(.trailing)
+                    } label: {
+                        Text(s.metric.title).font(DashFont.body)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the report page shows and does. Reads run on PhoneRingStore's actor; the files are made off the
+/// main thread.
+@MainActor
+final class DoctorReportModel: ObservableObject {
+    enum State: Equatable {
+        case loading
+        case busy
+        case failed
+        case ready(DoctorReport)
+    }
+
+    @Published var length: ReportLength = .days30
+    /// The name typed for this report. Never saved.
+    @Published var name = ""
+    @Published private(set) var state: State = .loading
+    @Published private(set) var making = false
+    @Published private(set) var writeFailed = false
+    /// The two files while the share sheet is open.
+    @Published private(set) var files: [URL]?
+
+    private var loadTask: Task<Void, Never>?
+
+    var canShare: Bool {
+        if case .ready(let r) = state { return !r.isEmpty && !making }
+        return false
+    }
+
+    func load(store: PhoneRingStore?) {
+        loadTask?.cancel()
+        guard let store else {
+            state = .failed
+            return
+        }
+        state = .loading
+        writeFailed = false
+        let window = ReportWindow(lastDay: Self.today(), length: length)
+        loadTask = Task {
+            do {
+                let metrics = try await store.reportMetrics(window: window)
+                guard !Task.isCancelled else { return }
+                let made = WallMinute(instant: Date(), timeZone: .current) ?? window.lastDay.midnight
+                state = .ready(DoctorReport(window: window, made: made, name: nil, days: metrics.map { ReportDay($0) }))
+            } catch PhoneRingStore.StoreError.busy {
+                if !Task.isCancelled { state = .busy }
+            } catch {
+                if !Task.isCancelled { state = .failed }
+            }
+        }
+    }
+
+    func cancel() { loadTask?.cancel() }
+
+    /// Makes the two files for the report shown, with the name as typed now, then opens the share sheet.
+    func makeFiles() {
+        guard case .ready(let shown) = state, !shown.isEmpty, !making else { return }
+        making = true
+        writeFailed = false
+        let report = DoctorReport(window: shown.window, made: shown.made, name: name, days: shown.days)
+        Task {
+            let urls = await Task.detached(priority: .userInitiated) { try? DoctorReportFiles.write(report) }.value
+            making = false
+            if let urls { files = urls } else { writeFailed = true }
+        }
+    }
+
+    /// The share sheet closed (shared or not): the files go.
+    func sharingEnded() {
+        files = nil
+        DoctorReportFiles.removeAll()
+    }
+
+    static func today() -> RingDay {
+        WallMinute(instant: Date(), timeZone: .current)?.ringDay ?? PhoneRingStore.wallNow().minute.ringDay
+    }
+}
+
+/// The report's two temporary files, in their own folder in the app's temporary directory, protected while
+/// the phone is locked, and removed after sharing and whenever the report page opens or closes.
+enum DoctorReportFiles {
+    static var folder: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("Ring report", isDirectory: true)
+    }
+
+    /// Writes "<stem>.pdf" and "<stem> FHIR.json" in a new folder and returns their URLs (PDF first).
+    static func write(_ report: DoctorReport) throws -> [URL] {
+        let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        let pdf = dir.appendingPathComponent(report.fileStem + ".pdf")
+        let fhir = dir.appendingPathComponent(report.fileStem + " FHIR.json")
+        try Data(ReportPDF.bytes(report)).write(to: pdf, options: [.atomic, .completeFileProtection])
+        let zone = TimeZone.current
+        let json = FHIRReport.json(report, seed: UUID().uuidString) { wall in
+            zone.secondsFromGMT(for: wall.instant(secondsFromGMT: zone.secondsFromGMT()))
+        }
+        try Data(json.utf8).write(to: fhir, options: [.atomic, .completeFileProtection])
+        return [pdf, fhir]
+    }
+
+    static func removeAll() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+}
+
+/// The system share sheet for files.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [URL]
+    let onFinish: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in onFinish() }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}

@@ -95,13 +95,23 @@ def usual_sleep_midpoint(sleeps: list) -> int | None:
 
 def temp_tolerance(temps: list) -> float:
     """Personal full-marks skin-temperature half-width (deg C) from up to 28 prior nights' sample SD,
-    clamped to [TEMP_TOL_MIN, TEMP_TOL_MAX]. Falls back to TEMP_TOL_DEFAULT until TEMP_RANGE_MIN_NIGHTS exist."""
+    leaving out outlier nights more than 2 SD from the median (e.g. fever or travel), clamped to
+    [TEMP_TOL_MIN, TEMP_TOL_MAX]. Falls back to TEMP_TOL_DEFAULT until TEMP_RANGE_MIN_NIGHTS exist."""
     xs = [float(v) for v in temps[:TEMP_RANGE_WINDOW_DAYS]
           if v is not None and not isinstance(v, bool) and math.isfinite(float(v))]
     if len(xs) < TEMP_RANGE_MIN_NIGHTS:
         return TEMP_TOL_DEFAULT
-    mean = sum(xs) / len(xs)
-    sd = math.sqrt(sum((x - mean) * (x - mean) for x in xs) / (len(xs) - 1))
+    mean0 = sum(xs) / len(xs)
+    sd0 = math.sqrt(sum((x - mean0) * (x - mean0) for x in xs) / (len(xs) - 1))
+    ordered = sorted(xs)
+    n = len(ordered)
+    med = ordered[n // 2] if n % 2 == 1 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2.0
+    trimmed = [x for x in xs if abs(x - med) <= 2.0 * sd0]
+    if len(trimmed) >= TEMP_RANGE_MIN_NIGHTS:
+        mean = sum(trimmed) / len(trimmed)
+        sd = math.sqrt(sum((x - mean) * (x - mean) for x in trimmed) / (len(trimmed) - 1))
+    else:
+        sd = sd0
     return min(TEMP_TOL_MAX, max(TEMP_TOL_MIN, sd))
 
 
@@ -331,14 +341,14 @@ def range_text(kind: str, status: dict | None) -> str | None:
                 word = "Slightly above" if dist <= RANGE_LOW_RHR_GRACE else "Higher than"
         else:
             word = {"below": "Below", "within": "Within", "above": "Above"}[st]
-        return (f"{word} your normal range \u00b7 7-night average {avg} {unit} "
-                f"(normal {low}\u2013{high}){suffix}")
+        return (f"{word} your usual range \u00b7 7-night average {avg} {unit} "
+                f"(usual {low}\u2013{high}){suffix}")
     if status["baseline_nights"] < RANGE_MIN_BASELINE:
         # Every recorded night of the 35 counts, so the number grows each morning from the first night
         # (the baseline alone would sit at 0 for the whole first week). With a night every day the range
         # is ready at RANGE_LEARN_NIGHTS; while learning the sum is always below it.
         have = status.get("recent_nights", 0) + status["baseline_nights"]
-        text = (f"Learning your normal range: {min(have, RANGE_LEARN_NIGHTS - 1)} "
+        text = (f"Learning your usual range: {min(have, RANGE_LEARN_NIGHTS - 1)} "
                 f"of {RANGE_LEARN_NIGHTS} nights.")
     else:
         text = (f"Needs {RANGE_MIN_RECENT} of the last {RANGE_RECENT_DAYS} nights for a 7-night average "
@@ -397,12 +407,12 @@ def _flagged(r: dict) -> str:
     hrv_low = (rg.get("hrv") or {}).get("state") == "below"
     rhr_high = (rg.get("resting_hr") or {}).get("state") == "above"
     if hrv_low and rhr_high:
-        return (" Your 7-night HRV average is below your normal range, and your resting heart rate"
+        return (" Your 7-night HRV average is below your usual range, and your resting heart rate"
                 " average is above it.")
     if hrv_low:
-        return " Your 7-night HRV average is below your normal range."
+        return " Your 7-night HRV average is below your usual range."
     if rhr_high:
-        return " Your 7-night resting heart rate average is above your normal range."
+        return " Your 7-night resting heart rate average is above your usual range."
     return ""
 
 
@@ -459,7 +469,7 @@ def insights(day: dict, body_signals: bool = False) -> dict:
             msg += flagged
         else:
             low = min(r["parts"].items(), key=lambda kv: kv[1])
-            names = {"resting_hr": "resting heart rate", "hrv": "HRV balance", "temperature": "body temperature",
+            names = {"resting_hr": "resting heart rate", "hrv": "HRV balance", "temperature": "skin temperature",
                      "sleep": "previous night's sleep", "activity_balance": "activity balance"}
             msg += f" Weakest contributor: {names.get(low[0], low[0])} ({low[1]})."
         out["readiness"] = msg

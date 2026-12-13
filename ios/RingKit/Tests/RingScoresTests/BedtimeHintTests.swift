@@ -59,6 +59,26 @@ final class BedtimeHintTests: XCTestCase {
         XCTAssertEqual(early.bedtimeHint, BedtimeHint.none)
     }
 
+    /// With 34 prior steady nights going to bed at 00:30 (usual midpoint 04:30), personal timing takes over:
+    /// a night from 00:45 (midpoint 04:45, 15 min from usual) gets full timing marks and no bedtime hint,
+    /// whereas shifting 2 hours later (02:30 -> midpoint 06:30, 75 min past the 45-min grace) lowers timing
+    /// to 62 (half-to-even from 62.5) and triggers the note's `.usualTime` hint.
+    func testThirtyFourSteadyLateNightsUsePersonalMidpoint() {
+        var nights = [0: night(0, bed: 0, 45, inBed: 480)]
+        for back in 1...34 { nights[back] = night(back, bed: 0, 30, inBed: 480) }
+        let steady = page(nights)
+        XCTAssertEqual(steady.scores.sleep.parts.map(\.value), [100, 100, 100, 100, 93, 100])
+        XCTAssertEqual(steady.insights.sleep, "7h 20m asleep. Solid on every contributor.")
+        XCTAssertEqual(steady.noteSuggestion, "none")
+        XCTAssertEqual(steady.bedtimeHint, BedtimeHint.none)
+
+        nights[0] = night(0, bed: 2, 30, inBed: 480)
+        let shifted = page(nights)
+        XCTAssertEqual(shifted.scores.sleep.part("timing"), 62)
+        XCTAssertEqual(shifted.noteSuggestion, NoteFacts.usualBedtime)
+        XCTAssertEqual(shifted.bedtimeHint, .usualTime)
+    }
+
     func testTheNoteComesFirst() {
         let record = night(0, bed: 2, 0, inBed: 300)
         let weak = Score(score: 55, parts: [ScorePart(name: "total", value: 50), ScorePart(name: "timing", value: 40)])

@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "RingKit", targets: ["RingKit"]),
         .library(name: "RingSync", targets: ["RingSync"]),
         .library(name: "RingHealth", targets: ["RingHealth"]),
+        .library(name: "RingReport", targets: ["RingReport"]),
     ],
     targets: [
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]),
@@ -44,6 +45,9 @@ let package = Package(
         // protocol (HealthExporter; FakeHealthWriter for tests). Not part of the RingKit umbrella; the app
         // imports it as its own product.
         .target(name: "RingHealth", dependencies: ["RingStore", "RingTime"]),
+        // RingReport: the report for the doctor (30, 60 or 90 days of the app's day metrics, summarised),
+        // and its two files. Not part of the RingKit umbrella; the app imports it as its own product.
+        .target(name: "RingReport", dependencies: ["RingScores", "RingTime"]),
 
         .testTarget(name: "RingTimeTests", dependencies: ["RingTime"]),
         .testTarget(name: "RingProtocolTests", dependencies: ["RingProtocol", "RingTime"]),
@@ -60,6 +64,7 @@ let package = Package(
         ]),
         // RingScores only for `@testable import RingScores` (its stage sums are internal).
         .testTarget(name: "RingHealthTests", dependencies: ["RingHealth", "RingStore", "RingTime", "RingScores"]),
+        .testTarget(name: "RingReportTests", dependencies: ["RingReport", "RingScores", "RingTime"]),
     ],
     swiftLanguageModes: [.v5]
 )

@@ -310,6 +310,10 @@ public enum CardioStrainWording {
         DashboardWording.number(value, decimals: value.rounded() == value ? 0 : 1)
     }
 
+    /// How the line's numbers are made, after them (App Store 1.4.1: say how a number is worked out where
+    /// it is shown). docs/SCORES.md "Cardio load and daily target".
+    public static let howMade = "This app's own rough fitness estimate from the day's heart rate readings, on a scale of 0 to 21; the target follows this morning's Readiness."
+
     public static func summaryLine(strain: CardioStrainSummary, target: DynamicDailyTarget) -> String {
         let targetRange = "\(formatBound(target.strainLow)) to \(formatBound(target.strainHigh))"
         let stepText = Wording.steps(target.stepGoal) ?? "\(target.stepGoal)"
@@ -318,9 +322,9 @@ public enum CardioStrainWording {
         case .dense:
             let scoreText = DashboardWording.number(strain.score, decimals: 1)
             if strain.cardioMinutes > 0 {
-                return "Cardio load \(scoreText) / 21 (\(strain.band), \(strain.cardioMinutes)\(Wording.unitGap)m aerobic+). \(targetSuffix)"
+                return "Cardio load \(scoreText) / 21 (\(strain.band), \(strain.cardioMinutes)\(Wording.unitGap)m aerobic+). \(targetSuffix) \(howMade)"
             }
-            return "Cardio load \(scoreText) / 21 (\(strain.band)). \(targetSuffix)"
+            return "Cardio load \(scoreText) / 21 (\(strain.band)). \(targetSuffix) \(howMade)"
         case .sparse, .insufficient:
             // Readings further apart than 10 minutes (the ring's usual 30) can't tell minutes of effort
             // from a moment: no load is shown, only the target.

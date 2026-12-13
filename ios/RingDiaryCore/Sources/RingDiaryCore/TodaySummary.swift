@@ -63,6 +63,8 @@ public struct TodaySummary: Codable, Equatable, Sendable {
         /// The author of a note Claude worded from this phone's facts (the phone's note ledger). Not
         /// `writtenByClaude`, which means the Mac's note.
         public static let phoneClaudeAuthor = "phone-claude"
+        /// The author of a note Apple's on-device model worded on this phone from its facts (`AppleNoteState`).
+        public static let phoneAppleAuthor = "phone-apple"
     }
 
     public struct Day: Codable, Equatable, Sendable, Identifiable {

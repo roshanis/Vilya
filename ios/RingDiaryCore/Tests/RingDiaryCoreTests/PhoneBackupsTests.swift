@@ -198,15 +198,18 @@ final class PhoneBackupsTests: XCTestCase {
         XCTAssertEqual(PhoneBackupWording.sectionHeader, "Your backups")
         XCTAssertEqual(PhoneBackupWording.chooseFolder, "Choose a folder for backups")
         XCTAssertEqual(PhoneBackupWording.footerOff,
-                       "Roshi Ring can keep a copy of this phone's ring history in a folder you choose. Make a new folder "
-                       + "in iCloud Drive for it, so the copies are safe if this phone is lost. Nothing is copied until you "
-                       + "choose a folder.")
+                       "Roshi Ring can keep a copy of this phone's ring history in a folder you choose. Make a new folder in "
+                       + "iCloud Drive for it, so the copies are safe if this phone is lost. Each copy is locked first, so "
+                       + "only your Apple devices can open it. Nothing is copied until you choose a folder.")
         XCTAssertEqual(PhoneBackupWording.alertTitle, "Keep backups in a folder?")
         XCTAssertEqual(PhoneBackupWording.alertMessage(databaseBytes: 4_200_000),
                        "Roshi Ring will save a copy of this phone's ring history in the folder you choose: once when you "
-                       + "choose it, and again each time you tap Back up now. Each copy is about 5 MB. In iCloud Drive, "
-                       + "iCloud uploads the copies to your Apple account, and may use mobile data for it. Make a new "
-                       + "folder that only you use: anyone you share the folder with can see the copies.")
+                       + "choose it, and again each time you tap Back up now. Each copy is about 5 MB. Each copy is locked on "
+                       + "this phone before it is saved, with a key kept in your iCloud Keychain, which Apple can't read. A "
+                       + "new iPhone signed in to the same Apple account can open the copies. If iCloud Keychain is off, the "
+                       + "key stays on this phone only, and the copies can't be opened without it. In iCloud Drive, iCloud "
+                       + "uploads the copies to your Apple account, and may use mobile data for it. Make a new folder that "
+                       + "only you use: anyone you share the folder with can see the copies.")
         XCTAssertEqual(PhoneBackupWording.alertChoose, "Choose a folder")
         XCTAssertEqual(PhoneBackupWording.alertCancel, "Cancel")
         XCTAssertEqual(PhoneBackupWording.folderLabel, "Folder")
@@ -223,8 +226,8 @@ final class PhoneBackupsTests: XCTestCase {
         XCTAssertEqual(PhoneBackupWording.footerOn,
                        "Roshi Ring saves a copy of this phone's ring history in this folder each time you tap Back up now, "
                        + "one file per day. Another backup on the same day takes the place of that day's copy, and only if "
-                       + "this phone made it. Roshi Ring never deletes anything in this folder. Your Mac sees this folder "
-                       + "if it uses the same Apple account.")
+                       + "this phone made it. Roshi Ring never deletes anything in this folder. The copies are locked: only "
+                       + "Roshi Ring, with the key in your iCloud Keychain, can open them.")
         XCTAssertEqual(PhoneBackupWording.problem(.noAccess),
                        "Roshi Ring can't reach your backups folder. Tap Choose another folder and pick it again.")
         XCTAssertEqual(PhoneBackupWording.problem(.noAccessPicked),
@@ -251,9 +254,12 @@ final class PhoneBackupsTests: XCTestCase {
                        "Today's copy in this folder came from another phone or an earlier install, so it was left as it is. "
                        + "Tap Back up now again tomorrow.")
         XCTAssertEqual(PhoneBackupWording.problem(.busy), "A ring sync is running. Try again when it's done.")
+        XCTAssertEqual(PhoneBackupWording.problem(.noKey),
+                       "Roshi Ring couldn't read the key that locks your backups, so nothing was saved. Unlock this "
+                       + "iPhone and tap Back up now again.")
         XCTAssertEqual(PhoneBackupWording.aboutInternet,
                        "It never sends anything over the internet itself. If you keep backups in iCloud Drive, iCloud "
-                       + "uploads them to your Apple account.")
+                       + "uploads them, locked, to your Apple account.")
     }
 
     /// Every fixed and generated text, for the rules below.

@@ -136,29 +136,29 @@ enum ExplainerText {
             .text("A score from 0 to 100 for how ready your body looks today, compared with your own recent normal."),
         ],
         whyItMatters: [
-            .text("It puts last night's sleep and your body's overnight signals into one number. It helps you notice when a day looks different from your normal, so you can choose how hard to push."),
+            .text("It puts last night's sleep and your body's overnight signals into one number. It helps you notice when a day looks different from your usual, so you can choose how hard to push."),
         ],
         howToRead: [
             .bullet(bands),
-            .bullet("Good usually means last night looked like your normal, or better."),
-            .bullet("Fair or Low usually means one or more signals were away from your normal. Often that is a short night, or a resting heart rate above your normal range. The bars under the score show which parts pulled it down, and always include HRV when it is below your normal range, or resting heart rate when it is above it."),
-            .bullet("When your 7-night HRV average is below your normal range, or your resting heart rate average is above it, the line under the score says so. It never says Good to go on such a day, or when the morning note suggests an easier day: at 85 or more it says Go steady today instead."),
+            .bullet("Good usually means last night looked like your usual, or better."),
+            .bullet("Fair or Low usually means one or more signals were away from your usual. Often that is a short night, or a resting heart rate above your usual range. The bars under the score show which parts pulled it down, and always include HRV when it is below your usual range, or resting heart rate when it is above it."),
+            .bullet("When your 7-night HRV average is below your usual range, or your resting heart rate average is above it, the line under the score says so. It never says Good to go on such a day, or when the morning note suggests an easier day: at 85 or more it says Go steady today instead."),
             .bullet("One low day is common. Look for the direction over a week, not a single day."),
         ],
         whatFeedsIt: [
             .text("Five parts, each scored 0 to 100, then averaged with these weights:"),
-            .bullet("Resting heart rate (25 out of 100). The average of your nightly resting heart rate over the last 7 nights, compared with your normal range: the average of the 28 nights before that week, plus or minus half a standard deviation. Inside your range, or a little below it, gets full marks. Above it scores lower the further above it is, and far below it a little lower, since an unusually low reading can come from a loose ring."),
-            .bullet("HRV balance (25 out of 100). The average of your last 7 nights of HRV (heart rate variability, see the HRV card), on a log scale, compared with your normal range the same way. Inside or above your range gets full marks. Below it scores lower the further below it is."),
-            .bullet("Until your normal range is ready (21 of those 28 nights, and 3 of the last 7), these two compare last night with your 14-day average (the 14 nights before), and the line under each one says so."),
+            .bullet("Resting heart rate (25 out of 100). The average of your nightly resting heart rate over the last 7 nights, compared with your usual range: the average of the 28 nights before that week, plus or minus half a standard deviation. Inside your range, or a little below it, gets full marks. Above it scores lower the further above it is, and far below it a little lower, since an unusually low reading can come from a loose ring."),
+            .bullet("HRV balance (25 out of 100). The average of your last 7 nights of HRV (heart rate variability, see the HRV card), on a log scale, compared with your usual range the same way. Inside or above your range gets full marks. Below it scores lower the further below it is."),
+            .bullet("Until your usual range is ready (21 of those 28 nights, and 3 of the last 7), these two compare last night with your 14-day average (the 14 nights before), and the line under each one says so."),
             .bullet("Previous night (25 out of 100). Your Sleep score for the night."),
-            .bullet("Skin temperature (15 out of 100). How close last night's skin temperature was to your 14-day average, warmer or cooler. Full marks within 0.2 °C of it, none at 1.0 °C away."),
+            .bullet("Skin temperature (15 out of 100). How close last night's skin temperature was to your 14-day average, warmer or cooler. Once 14 nights exist, full marks runs within your own 28-night spread (between 0.15 °C and 0.50 °C, leaving out outlier nights), falling to none 0.8 °C past that edge. Until then, full marks within 0.2 °C of it, none at 1.0 °C away."),
             .bullet("Activity balance (10 out of 100). Yesterday's steps compared with your 14-day average of steps. Full marks from a bit over half that average (0.6 times) up to one and a half times it (1.5 times). Left out until 7 of the 14 days before have steps, and if yesterday shows 0 steps, because that usually means the ring was off."),
             .text("If a part has no reading, it is left out and the others count for more."),
         ],
         howSure: [
             .bullet("Readiness needs your 14-day average first. It shows \"Calibrating\" until your ring has recorded resting heart rate, HRV or skin temperature on 3 of the 14 nights before. Until then it is a rough estimate, mostly made from your Sleep score."),
-            .bullet("Your 14-day average keeps settling until it has a full 14 days to look back on. The normal range for HRV and resting heart rate needs about 4 weeks of nights; until then it shows \"Learning your normal range\"."),
-            .bullet("The normal range is close to the method of published studies of HRV-guided training (\"How Readiness works\" on the Readiness card). The other rules are simple ones made for this app. Nobody has checked that they mean more than the arithmetic."),
+            .bullet("Your 14-day average keeps settling until it has a full 14 days to look back on. The usual range for HRV and resting heart rate needs about 4 weeks of nights; until then it shows \"Learning your usual range\"."),
+            .bullet("The usual range is close to the method of published studies of HRV-guided training (\"How Readiness works\" on the Readiness card). The other rules are simple ones made for this app. Nobody has checked that they mean more than the arithmetic."),
             .bullet("Every input is an estimate from a finger ring that has not been compared with a reference device."),
         ])
 
@@ -183,8 +183,8 @@ enum ExplainerText {
             .bullet("Deep sleep (15 out of 100). Deep sleep as a share of your sleep. Full marks at 16% or more, none at 5% or less."),
             .bullet("REM sleep (15 out of 100). REM (the dreaming stage) as a share of your sleep. Full marks at 20% or more, none at 8% or less."),
             .bullet("Restfulness (10 out of 100). Time awake during the night. Full marks at 15 minutes or less, none at 90 minutes."),
-            .bullet("Timing (10 out of 100). Full marks when the middle of your night falls between 00:00 and 04:00. It loses 30 marks for each hour outside that window, so none are left once it is about 3 hours 20 minutes outside."),
-            .text("These lines are the same for everyone, not your own normal."),
+            .bullet("Timing (10 out of 100). Once 14 steady nights exist, full marks when the middle of your night is within 45 minutes of your own 28-night usual midpoint, losing 30 marks for each hour past that. While learning (or with a scattered schedule), full marks is 00:00 to 04:00, losing 30 marks for each hour outside that window."),
+            .text("The other five targets are the same for everyone, not your own usual."),
         ],
         howSure: [
             .bullet("The sleep stages (deep, REM, light, awake) come from the ring's own software. They are rough and may be wrong, and this score leans on them heavily."),
@@ -267,7 +267,7 @@ enum ExplainerText {
             .text("When your body is rested, your heart often slows down more at night. Compared with your own recent nights, it is one simple hint at how rested you are."),
         ],
         howToRead: [
-            .bullet("The row compares last night with your 14-day average, the average of the 14 days before. The shaded band in Trends is your 14-day range. Readiness looks at it differently: your 7-night average against your normal range (see the Readiness card)."),
+            .bullet("The row compares last night with your 14-day average, the average of the 14 days before. The shaded band in Trends is your 14-day range. Readiness looks at it differently: your 7-night average against your usual range (see the Readiness card)."),
             .bullet("Lower than your 14-day average often means you are well rested."),
             .bullet("Higher than your 14-day average can follow a late meal, alcohol, a hard workout, a warm room or a short night. A night or two above it is common."),
             .bullet("A small difference, inside your typical night-to-night wobble, is shown in plain grey with no arrow, so it does not look like news. Bigger differences get an arrow."),
@@ -278,7 +278,7 @@ enum ExplainerText {
         ],
         howSure: [
             .text("The ring reads your heart rate every 30 minutes, so this is the lowest of only a few readings and can miss your true lowest point."),
-            .text("Your 14-day average appears once there are readings on 3 of the 14 nights before. Your normal range needs readings on 21 of the 28 nights before the last week."),
+            .text("Your 14-day average appears once there are readings on 3 of the 14 nights before. Your usual range needs readings on 21 of the 28 nights before the last week."),
         ])
 
     static let hrv = ExplainerContent(
@@ -290,17 +290,17 @@ enum ExplainerText {
             .text("Your heartbeat is not a perfect metronome. More variation at rest often goes with a relaxed, rested body. It feeds a quarter of your Readiness."),
         ],
         howToRead: [
-            .bullet("HRV is very personal. Compare it only with your own nights, never with anyone else's number. The row compares last night with your 14-day average; Readiness uses your 7-night average against your normal range."),
+            .bullet("HRV is very personal. Compare it only with your own nights, never with anyone else's number. The row compares last night with your 14-day average; Readiness uses your 7-night average against your usual range."),
             .bullet("Higher than your 14-day average often means you are well rested."),
             .bullet("Lower than your 14-day average can follow a short night, a hard workout, alcohol, travel or a busy day. One low night is common."),
             .bullet("It jumps around a lot from reading to reading, so the nightly average and the trend over a week say more than any single point."),
         ],
         whatFeedsIt: [
-            .text("The ring's HRV readings during your night, averaged. It feeds Readiness as \"HRV balance\" (25 out of 100): the average of the last 7 nights against your normal range."),
+            .text("The ring's HRV readings during your night, averaged. It feeds Readiness as \"HRV balance\" (25 out of 100): the average of the last 7 nights against your usual range."),
         ],
         howSure: [
             .text("The ring's software does not say how it works out HRV, and its readings have not been compared with a reference device."),
-            .text("Your 14-day average appears once there are readings on 3 of the 14 nights before. Your normal range needs readings on 21 of the 28 nights before the last week."),
+            .text("Your 14-day average appears once there are readings on 3 of the 14 nights before. Your usual range needs readings on 21 of the 28 nights before the last week."),
         ])
 
     static let skinTemperature = ExplainerContent(
@@ -309,7 +309,7 @@ enum ExplainerText {
             .text("How the skin on your finger last night compared with your 14-day average: warmer, cooler or about the same. The app shows the night's average in °C next to the change from your 14-day average, and the change is what counts. It is not your body temperature."),
         ],
         whyItMatters: [
-            .text("The change from your 14-day average can show that your body is working a little differently. The number on its own means little."),
+            .text("The change from your 14-day average, read over several nights, is the useful part. The number on its own means little."),
         ],
         howToRead: [
             .bullet("Closest to your 14-day average is best, in either direction."),
@@ -318,7 +318,7 @@ enum ExplainerText {
             .bullet("For some people it rises and falls in a regular monthly pattern, so look at it against your own pattern over weeks."),
         ],
         whatFeedsIt: [
-            .text("The ring's skin temperature readings during your night, averaged. It feeds Readiness (15 out of 100): full marks within 0.2 °C of your 14-day average, none at 1.0 °C away."),
+            .text("The ring's skin temperature readings during your night, averaged. It feeds Readiness (15 out of 100): once 14 nights exist, full marks runs within your own 28-night spread (between 0.15 °C and 0.50 °C, leaving out outlier nights), falling to none 0.8 °C past that edge; until then, full marks within 0.2 °C of your 14-day average, none at 1.0 °C away."),
         ],
         howSure: [
             .text("A finger is easily warmed or cooled by the room and the bedding, so single nights are noisy. The ring reads in steps of 0.1 °C, twice an hour."),
@@ -326,9 +326,9 @@ enum ExplainerText {
         ])
 
     static let bloodOxygen = ExplainerContent(
-        title: "Blood oxygen",
+        title: "Blood oxygen estimate",
         whatItIs: [
-            .text("The ring's estimate of how much oxygen your blood carries, as a percentage, averaged over your night. It is often called SpO2."),
+            .text("A number the ring works out from light shone through your finger, as a percentage, averaged over your night. The ring's maker calls it SpO2. It is an estimate from a consumer ring, not a measurement of your blood, and not a pulse oximeter reading."),
         ],
         whyItMatters: [
             .text("For most people it stays fairly steady from night to night, so the app shows it as a simple check against your 14-day average."),

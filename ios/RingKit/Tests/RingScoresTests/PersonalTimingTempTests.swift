@@ -71,5 +71,10 @@ final class PersonalTimingTempTests: XCTestCase {
                                              tempTolerance: tol)
         XCTAssertLessThan(fixed.part("temperature") ?? 100, 85)
         XCTAssertEqual(personal.part("temperature"), 100)
+
+        // Outlier fever/travel nights (> 2 SD from median) are excluded so they don't widen tolerance.
+        let steady = (0..<24).map { $0 % 2 == 0 ? 36.3 : 36.4 }
+        let withFeverWeek = steady + Array(repeating: 37.6, count: 4)
+        XCTAssertEqual(Scores.tempTolerance(withFeverWeek), 0.15, accuracy: 0.0001)
     }
 }

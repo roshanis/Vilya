@@ -13,10 +13,19 @@ struct RingScreen: View {
     @State var picking = false
     /// The folder picker is open for Your backups (this phone's own copies), not for the Mac's folder.
     @State var pickingBackups = false
+    /// The file picker is open for Ring tab > Your backups > Restore from a backup.
+    @State var pickingRestoreFile = false
     /// Which folder the open picker is for, kept apart from the two flags above, which the picker's own
     /// dismissal clears (possibly before its completion runs).
     @State var pickerIsForBackups = false
+    /// The open picker is for one backup file to restore from, not for a folder.
+    @State var pickerIsForRestore = false
     @State var scrolled = false
+    @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
+    @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
+    @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
+    @AppStorage(DisplayPreferences.hideCaloriesKey) private var hideCalories = false
+    @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
 
     var body: some View {
         NavigationStack {
@@ -49,7 +58,11 @@ struct RingScreen: View {
 
                     RingSettingsSection()
 
+                    AppleNoteSection()
+
                     HealthSection()
+
+                    DoctorReportSection()
 
 #if RING_GESTURE_TEST
                     Section {
@@ -80,9 +93,27 @@ struct RingScreen: View {
                     }
                     .listRowBackground(Surface.card)
 
-                    BackupSection(backups: ring.backups, choosing: $pickingBackups)
+                    BackupSection(backups: ring.backups, choosing: $pickingBackups, restoring: $pickingRestoreFile)
 
                     SetupCheckSection()
+
+                    Section {
+                        Picker("Units", selection: $unitSystemRaw) {
+                            ForEach(UnitSystem.allCases, id: \.rawValue) { unit in
+                                Text(unit.label).tag(unit.rawValue)
+                            }
+                        }
+                        Toggle("Compact dashboard", isOn: $compactDashboard)
+                        Toggle("Hide stress", isOn: $hideStress)
+                        Toggle("Hide calorie estimates", isOn: $hideCalories)
+                        Toggle("Privacy mode", isOn: $privacyMode)
+                    } header: {
+                        Text("Display").foregroundStyle(Ink.secondary)
+                    } footer: {
+                        Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged.")
+                            .foregroundStyle(Ink.secondary)
+                    }
+                    .listRowBackground(Surface.card)
 
                     Section {
                         if let line = AppExpiry.message(AppExpiry.status(expiration: model.appExpiryDate)) {
@@ -123,7 +154,7 @@ struct RingScreen: View {
                     // battery history with its Nights list, for a screenshot.
                     guard model.isDemo, let screen = model.demoScreen,
                           screen == "settings" || screen == "ring-mac" || screen == "ring-backups"
-                            || screen == "battery-nights" else { return }
+                            || screen == "battery-nights" || screen == "doctor-report" else { return }
                     // The battery history is in the list only once the day list has been read (as
                     // TodayView's demoScroll waits for its page).
                     for _ in 0..<30 where screen == "battery-nights" && dash.index == nil {
@@ -135,6 +166,7 @@ struct RingScreen: View {
                     case "settings": target = "ring"
                     case "battery-nights": target = "battery"
                     case "ring-backups": target = "backups"
+                    case "doctor-report": target = "doctor"
                     default: target = "mac"
                     }
                     proxy.scrollTo(target, anchor: .top)
@@ -144,25 +176,31 @@ struct RingScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Surface.page, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            // One folder picker for the tab (Your Mac's folder, or this phone's backups folder), so two
-            // pickers never compete in one view.
-            .fileImporter(isPresented: Binding(get: { picking || pickingBackups },
-                                               set: { if !$0 { picking = false; pickingBackups = false } }),
-                          allowedContentTypes: [.folder]) { result in
+            // One picker for the tab (Your Mac's folder, this phone's backups folder, or one backup file to
+            // restore from), so two pickers never compete in one view.
+            .fileImporter(isPresented: Binding(get: { picking || pickingBackups || pickingRestoreFile },
+                                               set: { if !$0 { picking = false; pickingBackups = false; pickingRestoreFile = false } }),
+                          allowedContentTypes: pickingRestoreFile ? [.data] : [.folder]) { result in
                 picking = false
                 pickingBackups = false
+                pickingRestoreFile = false
                 guard case .success(let url) = result else { return }
-                if pickerIsForBackups {
+                if pickerIsForRestore {
+                    ring.restorePhoneBackup(from: url)
+                } else if pickerIsForBackups {
                     ring.chooseBackupFolder(url)
                 } else {
                     model.usePickedFolder(url)
                 }
             }
             .onChange(of: picking) { _, open in
-                if open { pickerIsForBackups = false }
+                if open { pickerIsForBackups = false; pickerIsForRestore = false }
             }
             .onChange(of: pickingBackups) { _, open in
-                if open { pickerIsForBackups = true }
+                if open { pickerIsForBackups = true; pickerIsForRestore = false }
+            }
+            .onChange(of: pickingRestoreFile) { _, open in
+                if open { pickerIsForRestore = true }
             }
         }
     }
@@ -275,7 +313,9 @@ struct RingStatusHeader: View {
                 .disabled(!canSync)
                 if let fraction = ring.syncFraction {
                     ProgressView(value: fraction) {
-                        Text("Reading your ring…").font(.footnote).foregroundStyle(Ink.secondary)
+                        Text(ring.syncStageLabel ?? "Reading your ring…")
+                            .font(.footnote)
+                            .foregroundStyle(Ink.secondary)
                     }
                     .tint(Ink.primary)
                 }

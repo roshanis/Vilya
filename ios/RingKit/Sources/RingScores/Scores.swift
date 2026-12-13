@@ -204,7 +204,7 @@ public enum Scores {
     /// Valid nights needed in the 28.
     public static let rangeMinBaseline = 21
     /// Nights worn, one a day, until the range is ready (`scores.RANGE_LEARN_NIGHTS`): the 7-night window
-    /// plus the baseline's minimum. The "Learning your normal range" line counts towards it.
+    /// plus the baseline's minimum. The "Learning your usual range" line counts towards it.
     public static let rangeLearnNights = rangeRecentDays + rangeMinBaseline
     /// Half-width of the band in sample standard deviations.
     public static let rangeBandSD = 0.5
@@ -328,16 +328,28 @@ public enum Scores {
     }
 
     /// `scores.temp_tolerance`: personal full-marks skin-temperature half-width (deg C) from up to
-    /// 28 prior nights' sample SD, clamped to [tempTolMin, tempTolMax]; falls back to tempTolDefault
-    /// until tempRangeMinNights exist.
+    /// 28 prior nights' sample SD, leaving out outlier nights more than 2 SD from the median (e.g. fever
+    /// or travel), clamped to [tempTolMin, tempTolMax]; falls back to tempTolDefault until
+    /// tempRangeMinNights exist.
     public static func tempTolerance(_ temps: [Double?]) -> Double {
         let xs = temps.prefix(tempRangeWindowDays).compactMap { v -> Double? in
             guard let v, v.isFinite else { return nil }
             return v
         }
         guard xs.count >= tempRangeMinNights else { return tempTolDefault }
-        let mean = Py.sum(xs) / Double(xs.count)
-        let sd = (Py.sum(xs.map { ($0 - mean) * ($0 - mean) }) / Double(xs.count - 1)).squareRoot()
+        let mean0 = Py.sum(xs) / Double(xs.count)
+        let sd0 = (Py.sum(xs.map { ($0 - mean0) * ($0 - mean0) }) / Double(xs.count - 1)).squareRoot()
+        let ordered = xs.sorted()
+        let n = ordered.count
+        let med = n % 2 == 1 ? ordered[n / 2] : (ordered[n / 2 - 1] + ordered[n / 2]) / 2.0
+        let trimmed = xs.filter { abs($0 - med) <= 2.0 * sd0 }
+        let sd: Double
+        if trimmed.count >= tempRangeMinNights {
+            let mean = Py.sum(trimmed) / Double(trimmed.count)
+            sd = (Py.sum(trimmed.map { ($0 - mean) * ($0 - mean) }) / Double(trimmed.count - 1)).squareRoot()
+        } else {
+            sd = sd0
+        }
         let hi = sd > tempTolMin ? sd : tempTolMin
         return hi < tempTolMax ? hi : tempTolMax
     }

@@ -38,11 +38,11 @@ extension Scores {
         let hrvLow = ranges?.hrv.state == .below
         let restingHigh = ranges?.restingHR.state == .above
         if hrvLow && restingHigh {
-            return " Your 7-night HRV average is below your normal range, and your resting heart rate"
+            return " Your 7-night HRV average is below your usual range, and your resting heart rate"
                 + " average is above it."
         }
-        if hrvLow { return " Your 7-night HRV average is below your normal range." }
-        if restingHigh { return " Your 7-night resting heart rate average is above your normal range." }
+        if hrvLow { return " Your 7-night HRV average is below your usual range." }
+        if restingHigh { return " Your 7-night resting heart rate average is above your usual range." }
         return nil
     }
 
@@ -112,15 +112,15 @@ extension Scores {
             } else {
                 word = status.state == .below ? "Below" : (status.state == .above ? "Above" : "Within")
             }
-            return "\(word) your normal range \u{00B7} 7-night average \(avg) \(unit) "
-                + "(normal \(lo)\u{2013}\(hi))\(suffix)"
+            return "\(word) your usual range \u{00B7} 7-night average \(avg) \(unit) "
+                + "(usual \(lo)\u{2013}\(hi))\(suffix)"
         case .learning:
             var text: String
             if status.baselineNights < rangeMinBaseline {
                 // Every recorded night of the 35 counts, so the number grows each morning from the first
                 // night (the baseline alone would sit at 0 for the whole first week).
                 let have = status.recentNights + status.baselineNights
-                text = "Learning your normal range: \(min(have, rangeLearnNights - 1)) "
+                text = "Learning your usual range: \(min(have, rangeLearnNights - 1)) "
                     + "of \(rangeLearnNights) nights."
             } else {
                 text = "Needs \(rangeMinRecent) of the last \(rangeRecentDays) nights for a 7-night average "
@@ -132,7 +132,7 @@ extension Scores {
     }
 
     static let readinessNames: [String: String] = [
-        "resting_hr": "resting heart rate", "hrv": "HRV balance", "temperature": "body temperature",
+        "resting_hr": "resting heart rate", "hrv": "HRV balance", "temperature": "skin temperature",
         "sleep": "previous night's sleep", "activity_balance": "activity balance",
     ]
 

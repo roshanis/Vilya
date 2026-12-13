@@ -110,6 +110,10 @@ def test_personal_temp_tolerance_adapts_within_guardrails():
     fever = {"resting_hr": 56.0, "hrv_night": 50.0, "temp_night": 37.85}
     assert S.readiness_score(fever, base, 88, 8000, temp_tol=0.50)["parts"]["temperature"] == 0
 
+    # A fever/travel spike (> 2 SD from median) inside the 28 nights is trimmed out so it does not widen tolerance.
+    with_fever_week = [36.3 if i % 2 == 0 else 36.4 for i in range(24)] + [37.6] * 4
+    assert S.temp_tolerance(with_fever_week) == pytest.approx(0.15)
+
 
 def test_daily_wires_personal_timing_and_temp_end_to_end():
     start = date(2026, 4, 1)

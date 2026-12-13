@@ -11,6 +11,7 @@
 		7A0000000000000000000018 /* RingKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7A0000000000000000000016 /* RingKit */; };
 		7A0000000000000000000019 /* RingSync in Frameworks */ = {isa = PBXBuildFile; productRef = 7A0000000000000000000017 /* RingSync */; };
 		7A000000000000000000001C /* RingHealth in Frameworks */ = {isa = PBXBuildFile; productRef = 7A000000000000000000001B /* RingHealth */; };
+		7A0000000000000000000032 /* RingReport in Frameworks */ = {isa = PBXBuildFile; productRef = 7A0000000000000000000031 /* RingReport */; };
 		7A0000000000000000000024 /* RingDiaryCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7A0000000000000000000025 /* RingDiaryCore */; };
 		7A0000000000000000000026 /* RingWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7A000000000000000000001E /* RingWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -88,6 +89,7 @@
 				7A0000000000000000000018 /* RingKit in Frameworks */,
 				7A0000000000000000000019 /* RingSync in Frameworks */,
 				7A000000000000000000001C /* RingHealth in Frameworks */,
+				7A0000000000000000000032 /* RingReport in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -160,6 +162,7 @@
 				7A0000000000000000000016 /* RingKit */,
 				7A0000000000000000000017 /* RingSync */,
 				7A000000000000000000001B /* RingHealth */,
+				7A0000000000000000000031 /* RingReport */,
 			);
 			productName = RingDiary;
 			productReference = 7A0000000000000000000004 /* RingDiary.app */;
@@ -492,6 +495,10 @@
 		7A000000000000000000001B /* RingHealth */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RingHealth;
+		};
+		7A0000000000000000000031 /* RingReport */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RingReport;
 		};
 		7A0000000000000000000025 /* RingDiaryCore */ = {
 			isa = XCSwiftPackageProductDependency;

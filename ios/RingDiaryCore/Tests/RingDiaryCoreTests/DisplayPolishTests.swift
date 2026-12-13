@@ -1,0 +1,122 @@
+import XCTest
+@testable import RingDiaryCore
+
+final class DisplayPolishTests: XCTestCase {
+    func testUnitSystemDefaultsToMetric() {
+        XCTAssertEqual(UnitSystem.from(raw: nil), .metric)
+        XCTAssertEqual(UnitSystem.from(raw: "unknown"), .metric)
+        XCTAssertEqual(UnitSystem.from(raw: "metric"), .metric)
+        XCTAssertEqual(UnitSystem.from(raw: "imperial"), .imperial)
+    }
+
+    func testDistanceFormatting() {
+        XCTAssertEqual(UnitFormatting.distance(meters: 6210, system: .metric), "6.21 km")
+        XCTAssertEqual(UnitFormatting.distance(meters: 1609, system: .imperial), "1.00 mi")
+        XCTAssertEqual(UnitFormatting.distance(meters: 6210, system: .imperial), "3.86 mi")
+    }
+
+    func testTemperatureFormattingAndDeltas() {
+        XCTAssertEqual(UnitFormatting.temperature(celsius: 36.2, system: .metric), "36.2 °C")
+        XCTAssertEqual(UnitFormatting.temperature(celsius: 36.2, system: .imperial), "97.2 °F")
+        XCTAssertEqual(UnitFormatting.temperatureValue(celsius: 0.0, system: .imperial), 32.0, accuracy: 0.001)
+
+        XCTAssertEqual(
+            UnitFormatting.temperatureComparisonLine(valueC: 36.7, meanC: 36.2, system: .imperial),
+            "0.9 °F above your 14-day average 97.2"
+        )
+        XCTAssertEqual(
+            UnitFormatting.temperatureComparisonLine(valueC: 36.2, meanC: 36.2, system: .imperial),
+            "Same as your 14-day average 97.2 °F"
+        )
+        XCTAssertEqual(
+            UnitFormatting.temperatureComparisonLine(valueC: 36.2, meanC: nil, system: .imperial),
+            VitalKind.temperature.calibrating
+        )
+        XCTAssertEqual(
+            UnitFormatting.temperatureShortDelta(valueC: 36.7, meanC: 36.2, system: .imperial),
+            "↑0.9"
+        )
+        XCTAssertEqual(
+            UnitFormatting.temperatureShortDelta(valueC: 35.9, meanC: 36.2, system: .imperial),
+            "↓0.5"
+        )
+        XCTAssertEqual(
+            UnitFormatting.temperatureShortDelta(valueC: 36.2, meanC: 36.2, system: .imperial),
+            "same"
+        )
+    }
+
+    func testActivityDetailsMetricImperialAndHideCalories() {
+        XCTAssertEqual(
+            UnitFormatting.activityDetails(distanceM: 6210, kcal: 2140, activeHours: 7, system: .metric),
+            "6.21 km · about 2,140 kcal (estimate) · 7 active hours"
+        )
+        XCTAssertEqual(
+            UnitFormatting.activityDetails(distanceM: 6210, kcal: 2140, activeHours: 1, system: .imperial),
+            "3.86 mi · about 2,140 kcal (estimate) · 1 active hour"
+        )
+        XCTAssertEqual(
+            UnitFormatting.activityDetails(distanceM: 6210, kcal: 2140, activeHours: 7, system: .metric, hideCalories: true),
+            "6.21 km · 7 active hours"
+        )
+    }
+
+    func testScoreComparisonYesterdaySevenAndThirtyDay() {
+        var pts: [TrendScorePoint] = []
+        // 15 days from 2026-11-01 to 2026-11-15
+        for day in 1...15 {
+            let iso = String(format: "2026-11-%02d", day)
+            // Older days (1..8) = 70, recent 7 days (9..15) = 84, yesterday (15) = 88
+            let score = day == 15 ? 88 : (day >= 9 ? 84 : 70)
+            pts.append(TrendScorePoint(iso: iso, score: score))
+        }
+        // Include today itself to confirm it is excluded from prior averages
+        pts.append(TrendScorePoint(iso: "2026-11-16", score: 95))
+
+        let comp = ScoreComparison.compute(day: "2026-11-16", points: pts)
+        XCTAssertNotNil(comp)
+        XCTAssertEqual(comp?.yesterday, 88)
+        // Last 7 prior days (9..15): six 84s + one 88 -> 592 / 7 = 84.57 -> 85
+        XCTAssertEqual(comp?.last7Average, 85)
+        // All 15 prior days: eight 70s + six 84s + one 88 = 560 + 504 + 88 = 1152 / 15 = 76.8 -> 77
+        XCTAssertEqual(comp?.last30Average, 77)
+        XCTAssertEqual(comp?.lines, ["Yesterday: 88", "7-day average: 85", "30-day average: 77"])
+    }
+
+    func testScoreComparisonOmitsDuplicateMonthWhenHistoryShort() {
+        let pts = [
+            TrendScorePoint(iso: "2026-11-13", score: 78),
+            TrendScorePoint(iso: "2026-11-14", score: 80),
+            TrendScorePoint(iso: "2026-11-15", score: 82),
+        ]
+        let comp = ScoreComparison.compute(day: "2026-11-16", points: pts)
+        XCTAssertEqual(comp?.yesterday, 82)
+        XCTAssertEqual(comp?.last7Average, 80)
+        XCTAssertNil(comp?.last30Average)
+        XCTAssertEqual(comp?.lines, ["Yesterday: 82", "7-day average: 80"])
+    }
+
+    func testScoreComparisonHandlesMissingYesterdayAndEmptyHistory() {
+        XCTAssertNil(ScoreComparison.compute(day: "2026-11-16", points: []))
+        let pts = [
+            TrendScorePoint(iso: "2026-11-12", score: 76),
+            TrendScorePoint(iso: "2026-11-13", score: 80),
+            TrendScorePoint(iso: "2026-11-14", score: 84),
+        ]
+        let comp = ScoreComparison.compute(day: "2026-11-16", points: pts)
+        XCTAssertNil(comp?.yesterday)
+        XCTAssertEqual(comp?.last7Average, 80)
+        XCTAssertEqual(comp?.lines, ["7-day average: 80"])
+    }
+
+    func testSyncStageWordingHasCleanCalmLabels() {
+        for kind in SyncStageKind.allCases {
+            XCTAssertFalse(kind.label.isEmpty)
+            XCTAssertFalse(kind.label.contains("—"))
+            XCTAssertTrue(kind.label.hasSuffix("…"), kind.label)
+        }
+        XCTAssertEqual(SyncStageKind.connecting.label, "Connecting…")
+        XCTAssertEqual(SyncStageKind.sleep.label, "Reading sleep…")
+        XCTAssertEqual(SyncStageKind.updating.label, "Updating scores…")
+    }
+}
