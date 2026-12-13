@@ -132,6 +132,50 @@ async def keep_profile(client, tap, started: datetime) -> None:
           + (f"; NOT accepted: {bad}" if bad else "; verified"))
 
 
+CLOCK_FILE = HERE / ".ring-clock.local.json"  # the time zone the ring's clock was last set in (git-ignored)
+
+
+def utc_offset_min(now: datetime | None = None) -> int:
+    """This Mac's offset from UTC right now, in minutes (e.g. -360 for US Central in winter)."""
+    off = (now or datetime.now().astimezone()).utcoffset()
+    return int(off.total_seconds() // 60) if off is not None else 0
+
+
+def clock_moved_back(offset_min: int, path: Path | None = None) -> int:
+    """Minutes the ring's clock goes back compared with the last time the sync set it, because this
+    Mac's time zone moved west or daylight saving ended; 0 when it does not go back or nothing is known."""
+    path = CLOCK_FILE if path is None else path
+    try:
+        before = json.loads(path.read_text(encoding="utf-8")).get("utc_offset_min")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    return before - offset_min if type(before) is int and before > offset_min else 0
+
+
+def remember_clock(offset_min: int, path: Path | None = None) -> None:
+    path = CLOCK_FILE if path is None else path
+    try:
+        path.write_text(json.dumps({"utc_offset_min": offset_min, "set_at": datetime.now().isoformat(timespec="seconds")}))
+    except OSError as e:  # only the note above depends on it; the sync goes on
+        print(f"[{ts()}] could not note the clock's time zone ({e})")
+
+
+async def set_clock(client) -> None:
+    """Set the ring's clock to local wall time, written as if UTC so the library doesn't convert it.
+    Called only after all history has been read. When the clock goes back (travel west, end of daylight
+    saving), says so: this was seen to make the ring drop that day's activity, which the sync has
+    already saved by then. Same command as before; this only adds the note."""
+    offset = utc_offset_min()
+    back = clock_moved_back(offset)
+    if back:
+        print(f"[{ts()}] NOTE: the ring's clock goes back {back // 60} h {back % 60:02d} min (new time zone or end "
+              "of daylight saving). Its history was read first and is saved in ring.db. The ring may drop "
+              "today's activity it counted so far, so today's steps on the ring can start again from a lower number.")
+    await client.set_time(datetime.now().replace(tzinfo=timezone.utc))
+    remember_clock(offset)
+    print(f"[{ts()}] clock set to local time")
+
+
 async def sync(db, started: datetime) -> dict:
     counts, errors = {}, []
     dev = await connected_ring()
@@ -193,9 +237,7 @@ async def sync(db, started: datetime) -> dict:
             _keep(db, counts, errors, f"big:{name}", P.reassemble_bigdata(chunks) or list(chunks))
         # Set the ring's clock ONLY after pulling history so stepping the clock backward
         # (traveling west or DST fall-back) never discards today's unsynced activity data.
-        # Local wall clock, written as if UTC so the library doesn't convert it.
-        await client.set_time(datetime.now().replace(tzinfo=timezone.utc))
-        print(f"[{ts()}] clock set to local time")
+        await set_clock(client)
         bat_end = await _battery(client, db, "sync-end")
     store.record_run(db, started, "ok", bat_end.battery_level, {**counts, "errors": errors})
     if errors:

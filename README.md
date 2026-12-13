@@ -75,9 +75,11 @@ These steps are for macOS. They come from the scripts in this repository (you ca
 3. **Pin your ring, once, by hand.** With the ring next to the Mac and not connected to a phone, run `./vilya pin` (or `.venv/bin/python mac/read_connected.py --pin`) in Terminal and type the last 4 characters of the ring's name. From then on the sync, `scripts/ring_check.sh` and the hand-run tools in `tools/` (`probe.py`, `diag.py`, `unpair_ring.py`) connect only to that ring. Without a pin they connect to none. `probe.py --name` / `--address` and `diag.py <name>` choose another ring for one run only.
 4. **First sync, from Terminal.app.** Wear the ring near the Mac and run `./vilya sync` (or `./scripts/ring_sync.sh`). The first time, macOS asks whether Terminal may use Bluetooth. Allow it, then run the script again if it gave up. The script:
    - finds the ring (a ring that is advertising, or a link macOS already holds);
-   - sets the ring's clock to local time and reads the battery level;
+   - reads the battery level;
    - checks the ring's logging settings. If they differ from the Mac's settings (see **Mac settings** below; unless you change them: heart rate every 30 minutes, SpO2, stress, HRV and temperature on), it saves the old settings to `settings-backup-<date>-<time>.json` and writes the new ones;
-   - reads the history, stores it in `ring.db`, makes a backup, builds `dashboard.html` and opens it;
+   - reads the history and stores it in `ring.db`;
+   - only then sets the ring's clock to local time (see the clock note below);
+   - makes a backup, builds `dashboard.html` and opens it;
    - saves what it printed to `sync-<date>-<time>.txt`.
 
    To put back the settings the ring had before: `.venv/bin/python mac/read_connected.py --restore settings-backup-<date>-<time>.json`. The next sync sets them back to the Mac's settings, so to keep the old settings, change those to match with `./vilya settings` as well.
@@ -103,6 +105,7 @@ Where things live (all inside the project folder unless noted, and all ignored b
 | Morning notes, and what was sent to Claude | `ring.db` (table `morning_notes`) |
 | Morning note switch | `morning-note.local.json` |
 | Which ring this Mac may sync | `ring-pin.local.json` |
+| The time zone the ring's clock was last set in | `.ring-clock.local.json` |
 | Code hash of `RingSync.app`, written by `scripts/autosync_install.sh` and used by a test | `ringsync.cdhash` |
 
 ### Mac settings
@@ -122,7 +125,7 @@ For example `./vilya settings heart-rate 15`, `./vilya settings spo2 off` or `./
 - Moving the project folder: the helper app `RingSync.app` moves with it and finds `scripts/auto_sync.sh` next to itself, but the launchd job still names the app's old place. After a move, run `./scripts/autosync_install.sh` once in the new place (without `--rebuild-app`): it rewrites the launchd jobs and keeps the app, so macOS should not ask about Bluetooth again. Whether macOS keeps the Bluetooth permission for a moved app has not been tried on a Mac yet. `./vilya doctor` says when the morning sync is set up for another folder.
 - If you installed the automatic morning sync before the programs moved into `mac/` and `scripts/`, its helper app holds the full path of the old `auto_sync.sh` and the morning sync does nothing. Run `./scripts/autosync_install.sh --rebuild-app` once and allow Bluetooth for "Ring Sync" again; the installer says so when it finds such an app. This is the last rebuild a move needs. Your data (`ring.db`, `backups/`, `logs/`) stays where it is.
 - macOS can pair with the ring as if it were a mouse and then keep it connected. What triggers this is not established. `tools/probe.py`, which reads every Bluetooth characteristic of the ring, may be one cause. `tools/unpair_ring.py` removes that pairing (dry run by default). It uses an undocumented macOS interface.
-- The ring's clock is set to local time. Moving it backwards, for example after travelling west, was seen to discard that day's activity data.
+- The ring's clock is set to local time. Moving it backwards, after travelling west or when daylight saving ends, was seen to make the ring drop that day's activity. The sync therefore reads all history first and sets the clock last, so what the ring had counted is already saved in `ring.db`, and it says so when the clock goes back (it remembers the last time zone in `.ring-clock.local.json`). The ring itself may still start that day's step count again from a lower number; that is inside the ring and cannot be changed from here.
 - `scripts/ring_check.sh` and the scripts in `tools/` are diagnostics from development. To also record the Mac's keyboard, mouse and media-key events during its window, `scripts/ring_check.sh` needs two extra Python packages and the macOS Input Monitoring permission (macOS asks the first time). Install the packages with `.venv/bin/pip install -r requirements-diagnostics.txt`, which installs them together with the others so that pip picks matching versions. Without them the check still runs and says that the Mac's input events are left out.
 
 ## Supported rings

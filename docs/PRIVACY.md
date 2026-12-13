@@ -24,6 +24,7 @@ Paths are relative to the project folder unless they start with `~`. Every file 
 | The one ring this Mac may sync: its address from its advertisement, the last 4 characters of its name, and the Mac's identifier for it | `ring-pin.local.json` (and `.tmp-<random>.local.json` beside it, only if a write of it failed) | `read_connected.py --pin`, run by hand; the sync stores the Mac's identifier for that ring when it finds it advertising |
 | The ring's previous logging settings | `settings-backup-<date>-<time>.json` | `ring_sync.py`, `read_connected.py` |
 | The Mac's settings (ring logging, iCloud copy on or off); no readings | `settings.local.json` | `settings.py` (`./vilya settings`) |
+| The time zone the ring's clock was last set in, and when | `.ring-clock.local.json` | `ring_sync.py` |
 | Whether macOS held a link to the ring, and how many input devices macOS listed, every 5 minutes | `~/Library/Application Support/colmi-ring/link_log.csv` | `link_log.sh` (installed by `autosync_install.sh` or `linklog_install.sh`) |
 | Output of the diagnostic scripts | `packets-*.txt`, `ring-check-*.txt`, `tools/probe-*.log` | `read_connected.py`, `ring_check.sh`, `tools/` |
 | Code hash of your RingSync.app, used by a test | `ringsync.cdhash` | `autosync_install.sh` |
