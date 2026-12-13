@@ -58,6 +58,8 @@ struct RingScreen: View {
 
                     RingSettingsSection()
 
+                    AppleNoteSection()
+
                     HealthSection()
 
                     DoctorReportSection()
