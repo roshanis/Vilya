@@ -380,7 +380,9 @@ struct TodayView: View {
                       trends: dash.index?.trends ?? [],
                       todayISO: today,
                       leadBlock: page.readiness,
-                      demoExplainer: live ? demoExplainer : nil)
+                      demoExplainer: live ? demoExplainer : nil,
+                      minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? Date()) : nil,
+                      daySteps: page.steps)
             if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                 ScoreRevisionNoticeCard(revision: rev) {
                     shownRevision = rev

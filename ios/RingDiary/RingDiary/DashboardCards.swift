@@ -181,6 +181,12 @@ struct ScoreHero: View {
     /// Sample mode only (screenshots): the card that opens by itself once the hero is on screen
     /// (TodayView.demoExplainer). Always nil in normal use.
     var demoExplainer: Explainer? = nil
+    /// The clock now as a minute of the day, for today's page only (nil for any other day): from 18:00
+    /// the Ambient look shows the evening page (`AmbientLook`).
+    var minuteOfDay: Int? = nil
+    /// The day's steps, for the evening recap.
+    var daySteps: Int? = nil
+    @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     /// Sample mode only: the demo card has opened once this launch, so a later appear (back from another
     /// tab, a swipe to another day) never opens it again.
     @MainActor private static var demoCardOpened = false
@@ -216,6 +222,34 @@ struct ScoreHero: View {
             temperature: .init(value: day.temp, usual: day.tempBand))
     }
 
+    /// The Ambient backdrop for this day, from where the first score stands next to the person's usual
+    /// and, for today, the clock. Nil for Plain, and nil while the page is covered (Privacy mode, the
+    /// check-in wait): a tint would give away what the placeholders hide.
+    private var mood: AmbientLook.Mood? {
+        guard !redactionReasons.contains(.placeholder) else { return nil }
+        return AmbientLook.mood(look: AmbientLook.look(stored: lookRaw),
+                                standing: scores.first.flatMap { usual(for: $0) }?.standing,
+                                minuteOfDay: minuteOfDay)
+    }
+
+    /// The first score is the person's highest of the 28 days before (words in both looks, a soft halo
+    /// in Ambient). Never while covered, in progress, or for a day whose window was not read.
+    private var isBest: Bool {
+        guard !redactionReasons.contains(.placeholder), let dayISO, usualWindowLoaded,
+              let lead = scores.first, !lead.inProgress else { return false }
+        return AmbientLook.isPersonalBest(day: dayISO, score: lead.score, points: points(for: lead))
+    }
+
+    /// The sentence under the scores: what changed overnight, or from 18:00 on today's page in the
+    /// Ambient look the day's short recap. One slot, so the page keeps its shape through the day.
+    private var dayLine: String? {
+        if mood == .evening, let lead = scores.first,
+           let recap = AmbientLook.eveningRecap(steps: daySteps, readiness: lead.score, usual: usual(for: lead)) {
+            return recap
+        }
+        return overnightLine
+    }
+
     var body: some View {
         let ax = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: Space.l) {
@@ -248,7 +282,7 @@ struct ScoreHero: View {
                     Button("About \(s.title)") { explain(s) }
                 }
             }
-            if let line = overnightLine {
+            if let line = dayLine {
                 Text(line)
                     .font(DashFont.body)
                     .foregroundStyle(Ink.primary)
@@ -288,6 +322,13 @@ struct ScoreHero: View {
             }
         }
         .dashCard()
+        // Ambient look: a faint tint and horizon over the card, decoration only (AmbientBackdrop).
+        .overlay {
+            if let mood {
+                AmbientBackdrop(mood: mood, glow: isBest)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            }
+        }
         .accessibilityElement(children: .contain)
         .sheet(item: $explainer) { r in
             ExplainerCard(explainer: r.explainer, current: r.current)
@@ -399,6 +440,13 @@ struct ScoreHero: View {
                 .padding(.vertical, 6)
                 .background(Surface.hairline.opacity(line == " " ? 0 : 0.6), in: Capsule())
                 .padding(.top, Space.xs)
+            if isBest {
+                Text(AmbientLook.bestLine)
+                    .font(DashFont.caption)
+                    .foregroundStyle(Ink.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
@@ -553,6 +601,7 @@ struct ScoreHero: View {
                 // What the line under the large number shows: the usual, or "Learning your usual: 3 of 7 days".
                 let line = leadLine(s)
                 if line != " " { part += ". \(line)" }
+                if isBest { part += ". \(AmbientLook.bestLine)" }
             } else if let u = usual(for: s) {
                 part += ", \(u.shortLine)"
             }
