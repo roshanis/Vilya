@@ -4,10 +4,10 @@
 # verified local backup (still syncing to iCloud if iCloud lacks that file).
 # Never prunes. Safe to run repeatedly (same-day copy is refreshed when data changed).
 # Also copies today.json (the iPhone app's summary, docs/IPHONE.md) into the same iCloud folder.
-#   ./backup_db.sh               ring.db backups, then today.json
-#   ./backup_db.sh --today-only  only today.json (after the morning note changed it)
-#   ./backup_db.sh --no-today    only the ring.db backups (today.json is not rebuilt yet)
-cd "${0:A:h}"
+#   ./scripts/backup_db.sh               ring.db backups, then today.json
+#   ./scripts/backup_db.sh --today-only  only today.json (after the morning note changed it)
+#   ./scripts/backup_db.sh --no-today    only the ring.db backups (today.json is not rebuilt yet)
+[[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
 ICLOUD="${RING_ICLOUD_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs}"
 DEST="$ICLOUD/Colmi Ring Backups"
 

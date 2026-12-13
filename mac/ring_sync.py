@@ -71,7 +71,7 @@ def profile_drift(current: dict, profile: dict) -> list[str]:
             out.append(k)
     return out
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 DB = HERE / "ring.db"
 V2_WRITE = "de5bf72a-d711-4e47-af26-65e3012a5dc7"
 V2_NOTIFY = "de5bf729-d711-4e47-af26-65e3012a5dc7"

@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Installs the morning ring auto-sync. Undo with ./autosync_uninstall.sh
+# Installs the morning ring auto-sync. Undo with ./scripts/autosync_uninstall.sh
 set -e
-cd "${0:A:h}"; DIR="$PWD"
+[[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"; DIR="$PWD"
 APP="$DIR/RingSync.app"; LABEL=local.colmi-ring.autosync
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
@@ -25,7 +25,7 @@ cat > "$APP/Contents/Info.plist" <<PL
   <key>NSBluetoothAlwaysUsageDescription</key><string>Ring Sync reads your Colmi ring's overnight health data each morning.</string>
 </dict></plist>
 PL
-clang -O2 -o "$APP/Contents/MacOS/RingSync" -DSCRIPT="\"$DIR/auto_sync.sh\"" "$DIR/ringsync_launcher.c"
+clang -O2 -o "$APP/Contents/MacOS/RingSync" -DSCRIPT="\"$DIR/scripts/auto_sync.sh\"" "$DIR/scripts/ringsync_launcher.c"
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 codesign -dvvv "$APP" 2>&1 | sed -n 's/^CDHash=//p' > "$DIR/ringsync.cdhash"
 fi
@@ -56,7 +56,7 @@ echo "installed: $PLIST -> $APP (08:00, retries 09:00/10:30, and at login)"
 # 3) Link logger: every 5 min, record whether macOS holds the ring as a HID device.
 #    Lives in Application Support so launchd never needs access to ~/Documents.
 SUP="$HOME/Library/Application Support/colmi-ring"; mkdir -p "$SUP"
-cp "$DIR/link_log.sh" "$SUP/link_log.sh"; chmod +x "$SUP/link_log.sh"
+cp "$DIR/scripts/link_log.sh" "$SUP/link_log.sh"; chmod +x "$SUP/link_log.sh"
 LL=local.colmi-ring.linklog; LPLIST="$HOME/Library/LaunchAgents/$LL.plist"
 cat > "$LPLIST" <<PL
 <?xml version="1.0" encoding="UTF-8"?>

@@ -13,7 +13,7 @@ from pathlib import Path
 import scores
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 
 
 def _write(path: Path, header, rows) -> Path:

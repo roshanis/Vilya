@@ -11,7 +11,7 @@ from pathlib import Path
 
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 
 
 def build(path, days: int = 21, today: date | None = None, seed: int = 7):

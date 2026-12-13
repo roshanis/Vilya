@@ -558,7 +558,7 @@ def _new_strings():
     base = {"score": 72, "parts": {"hrv": 42}, "calibrating": False, "nights": 14}
     for h, r in (("below", "above"), ("below", "within"), ("within", "above")):
         texts.append(_ins({**base, "ranges": {"hrv": _state(h), "resting_hr": _state(r)}})["readiness"])
-    tpl = (REPO / "dashboard_template.html").read_text()
+    tpl = (REPO / "mac" / "dashboard_template.html").read_text()
     texts.append(re.search(r"const READINESS_METHOD = `(.*?)`;", tpl, re.S).group(1))
     texts.append(re.search(r"Readiness compares your 7-night[^<]*", tpl).group(0))
     return texts
@@ -576,7 +576,7 @@ def _plain(html: str) -> str:
 
 
 def test_method_note_is_the_same_on_the_mac_and_the_phone():
-    tpl = (REPO / "dashboard_template.html").read_text()
+    tpl = (REPO / "mac" / "dashboard_template.html").read_text()
     mac = re.search(r"const READINESS_METHOD = `(.*?)`;", tpl, re.S).group(1)
     paras = [_plain(p) for p in re.findall(r"<p>(.*?)</p>", mac, re.S)]
     assert len(paras) == 2
@@ -634,7 +634,7 @@ def test_range_text_is_escaped_in_the_page(monkeypatch):
     data = B.build_data(_established_db(), D, days=2, link_csv=False, now=datetime(2026, 9, 30, 12))
     html = B.render(data)
     assert "<img src=x" not in html                     # < inside the JSON
-    tpl = (REPO / "dashboard_template.html").read_text()
+    tpl = (REPO / "mac" / "dashboard_template.html").read_text()
     assert '<div class="rangeline">${esc(line)}</div>' in tpl
 
 
@@ -642,7 +642,7 @@ def test_range_text_is_escaped_in_the_page(monkeypatch):
 def test_score_card_draws_the_status_line_under_its_bar(tmp_path):
     """Runs the template's scoreCard in node with a made-up day: each line sits under its own bar,
     is escaped, and only the Readiness card gets the lines and the method note."""
-    tpl = (REPO / "dashboard_template.html").read_text()
+    tpl = (REPO / "mac" / "dashboard_template.html").read_text()
     pick = lambda pat: re.search(pat, tpl, re.S).group(0)  # noqa: E731
     js = "\n".join([
         pick(r"const esc = [^\n]*"),
