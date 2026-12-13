@@ -1009,7 +1009,8 @@ final class RingSyncModel: ObservableObject {
             let center = UNUserNotificationCenter.current()
             let status = await center.notificationSettings().authorizationStatus
             var added = false
-            if status == .authorized || status == .provisional {
+            // The switch may have been turned off while iOS answered.
+            if driftNoticeOn, status == .authorized || status == .provisional {
                 do {
                     try await center.add(request)
                     added = true

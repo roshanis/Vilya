@@ -1504,7 +1504,7 @@ def test_the_early_warning_notice_is_off_by_default_and_shows_no_numbers():
     assert post.index("driftSending.begin(day: day)") < post.index("try await center.add(request)")
     assert post.index("notificationSettings().authorizationStatus") < post.index("try await center.add(request)") < post.index(
         "defaults.set(sent, forKey: Key.driftNotified)")
-    assert "status == .authorized || status == .provisional" in post
+    assert "if driftNoticeOn, status == .authorized || status == .provisional" in post
     assert post.count("defaults.set(") == 1 and "driftSending.finish(added: added)" in post
     refresh = _body(model, "func refreshPhoneSummary() async")
     assert refresh.index("postDriftNoticeIfDue(snap)") < refresh.index("lastPhoneSnapshot = snap")
