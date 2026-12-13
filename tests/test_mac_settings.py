@@ -158,6 +158,7 @@ def _project(tmp_path, settings_text=None):
     shutil.copy(HERE / "mac" / "settings.py", proj / "mac" / "settings.py")
     if settings_text is not None:
         (proj / "settings.local.json").write_text(settings_text)
+        (proj / "settings.local.json").chmod(0o600)
     db = sqlite3.connect(proj / "ring.db")
     db.execute("CREATE TABLE t (x)")
     db.execute("INSERT INTO t VALUES (1)")
@@ -211,3 +212,67 @@ def test_doctor_calls_icloud_off_ok(tmp_path):
     (folder / "ring-2026-03-14.db.gz").write_bytes(b"x")
     lines = doctor.check_backups(folder, log, datetime(2026, 3, 14, 9, 0))
     assert any(level == doctor.OK and what == "iCloud copy" and "turned off" in text for level, what, text in lines)
+
+
+# ---------- review fixes: links, loose permissions, unknown keys, a broken file is not "off" ----------
+def test_a_linked_settings_file_is_not_used(cfg, tmp_path):
+    real = tmp_path / "elsewhere.json"
+    real.write_text('{"icloud_backup": false}')
+    real.chmod(0o600)
+    cfg.symlink_to(real)
+    with pytest.raises(settings.SettingsProblem, match="link"):
+        settings.read_file()
+    assert settings.main(["icloud-check"]) == settings.BROKEN
+
+
+def test_a_settings_file_others_can_change_is_not_used(cfg):
+    cfg.write_text('{"icloud_backup": false}')
+    cfg.chmod(0o666)
+    with pytest.raises(settings.SettingsProblem, match="chmod 600"):
+        settings.read_file()
+    cfg.chmod(0o600)
+    assert settings.icloud_backup() is False
+
+
+def test_written_settings_are_private_and_leave_no_temp_file(cfg, tmp_path):
+    settings.main(["spo2", "off"])
+    assert cfg.stat().st_mode & 0o077 == 0
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".tmp-")] == []
+
+
+def test_a_failed_write_leaves_no_temp_file(cfg, tmp_path, monkeypatch):
+    def boom(*_a):
+        raise OSError("disk full")
+    monkeypatch.setattr(settings.os, "replace", boom)
+    with pytest.raises(OSError):
+        settings.write_file({"schema": 1})
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".tmp-")] == []
+
+
+@pytest.mark.parametrize("text, said", [
+    ('{"logging": {"heart_rate": {"enabled": true, "interval": 15}}}', "'interval' is not part of this setting"),
+    ('{"logging": {"spo2": {"enabled": true, "every": 5}}}', "'every' is not part of this setting"),
+])
+def test_a_mistyped_key_inside_a_setting_is_reported(cfg, text, said):
+    cfg.write_text(text)
+    with pytest.raises(settings.SettingsProblem, match=said):
+        settings.logging_profile()
+
+
+@needs_zsh
+def test_a_broken_settings_file_is_logged_apart_from_off_and_doctor_flags_it(tmp_path):
+    proj, dest, r = _project(tmp_path, "{not json")
+    status = (proj / "logs" / "backup-status.txt").read_text()
+    assert "icloud-settings-error" in status and "icloud-off" not in status
+    folder = proj / "backups" / "daily"
+    lines = doctor.check_backups(folder, proj / "logs" / "backup-status.txt", datetime.now())
+    assert any(level == doctor.CHECK and what == "iCloud copy" and "could not be read" in text
+               for level, what, text in lines)
+
+
+@needs_zsh
+def test_ring_disable_icloud_still_keeps_one_run_local(tmp_path, monkeypatch):
+    monkeypatch.setenv("RING_DISABLE_ICLOUD", "1")
+    proj, dest, r = _project(tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not dest.exists() and "RING_DISABLE_ICLOUD=1" in r.stdout

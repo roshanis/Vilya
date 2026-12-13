@@ -48,7 +48,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     exe[len - tail] = '\0';  /* now the project folder */
-    if (snprintf(script, sizeof script, "%s%s", exe, SCRIPT_TAIL) >= (int)sizeof script) {
+    int written = snprintf(script, sizeof script, "%s%s", exe, SCRIPT_TAIL);
+    if (written < 0 || (size_t)written >= sizeof script) {
         fprintf(stderr, "RingSync: the project folder's path is too long\n");
         return 1;
     }

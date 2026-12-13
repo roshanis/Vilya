@@ -12,6 +12,8 @@ import argparse
 import asyncio
 import calendar
 import contextlib
+import os
+import tempfile
 import struct
 from datetime import datetime, timezone
 from pathlib import Path
@@ -145,6 +147,8 @@ def clock_moved_back(offset_min: int, path: Path | None = None) -> int:
     """Minutes the ring's clock goes back compared with the last time the sync set it, because this
     Mac's time zone moved west or daylight saving ended; 0 when it does not go back or nothing is known."""
     path = CLOCK_FILE if path is None else path
+    if path.is_symlink():  # never read through a link
+        return 0
     try:
         before = json.loads(path.read_text(encoding="utf-8")).get("utc_offset_min")
     except (OSError, ValueError, AttributeError):
@@ -153,10 +157,19 @@ def clock_moved_back(offset_min: int, path: Path | None = None) -> int:
 
 
 def remember_clock(offset_min: int, path: Path | None = None) -> None:
+    """Through a temp file of its own (mode 0600) and a rename, so a link put in its place is replaced,
+    never followed."""
     path = CLOCK_FILE if path is None else path
+    tmp = None
     try:
-        path.write_text(json.dumps({"utc_offset_min": offset_min, "set_at": datetime.now().isoformat(timespec="seconds")}))
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-clock-", suffix=".local.json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"utc_offset_min": offset_min, "set_at": datetime.now().isoformat(timespec="seconds")}))
+        os.replace(tmp, path)
     except OSError as e:  # only the note above depends on it; the sync goes on
+        if tmp:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
         print(f"[{ts()}] could not note the clock's time zone ({e})")
 
 

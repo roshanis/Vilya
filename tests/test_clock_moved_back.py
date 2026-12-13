@@ -65,3 +65,13 @@ def test_an_unreadable_note_is_treated_as_unknown(monkeypatch, capsys):
     S.CLOCK_FILE.write_text("{not json")
     client = _run(monkeypatch, -360)
     assert len(client.sent) == 1 and "goes back" not in capsys.readouterr().out
+
+
+def test_the_clock_note_is_private_and_replaces_a_link_instead_of_following_it(monkeypatch, tmp_path):
+    target = tmp_path / "someone-elses-file"
+    target.write_text("keep me")
+    S.CLOCK_FILE.symlink_to(target)
+    assert S.clock_moved_back(-360) == 0  # never read through a link
+    _run(monkeypatch, -360)
+    assert target.read_text() == "keep me"
+    assert not S.CLOCK_FILE.is_symlink() and S.CLOCK_FILE.stat().st_mode & 0o077 == 0

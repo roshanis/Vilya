@@ -135,6 +135,9 @@ def check_backups(folder: Path, status_log: Path, now: datetime):
         tail = f", {ago(when, now)}" if when else ""
         if result == "icloud-off":  # turned off on purpose (./vilya settings icloud off): not a problem
             lines.append((OK, "iCloud copy", f"turned off in the settings{tail}"))
+        elif result == "icloud-settings-error":  # settings.local.json could not be used: the copy stopped
+            lines.append((CHECK, "iCloud copy", f"skipped because the settings file could not be read{tail} "
+                                                "(./vilya settings says why)"))
         else:
             lines.append((OK if result in ("icloud-ok", "icloud-unchanged") else CHECK, "iCloud copy",
                           f"last copy {said}{tail}"))
@@ -162,7 +165,7 @@ def check_autosync(agents: Path, home: Path | None = None):
                 args = plistlib.load(f).get("ProgramArguments") or []
         except (OSError, plistlib.InvalidFileException, ValueError, AttributeError):
             return [(CHECK, "Auto sync", "installed, but its launchd job cannot be read")]
-        if not args or str(args[-1]).rstrip("/") != str(home / "RingSync.app"):
+        if not args or Path(str(args[-1])).resolve() != (home / "RingSync.app").resolve():  # /var vs /private/var
             return [(PROBLEM, "Auto sync", "installed for another folder (moved?): run ./scripts/autosync_install.sh "
                      "in this folder")]
         launcher = home / "RingSync.app" / "Contents" / "MacOS" / "RingSync"

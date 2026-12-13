@@ -22,7 +22,8 @@ Change it with ./vilya settings (no need to open the file):
     ./vilya settings icloud off            keep backups on this Mac only
     ./vilya settings reset                 back to the defaults
 
-A settings file that cannot be used is never guessed at: the sync then leaves the ring's settings as
+A settings file that cannot be used (also: a link to another file, or one other users can change) is
+never guessed at: the sync then leaves the ring's settings as
 they are (and still reads the history), and the backup skips the iCloud copy (the local copy is still
 made). Both say why.
 
@@ -31,8 +32,10 @@ This module imports nothing for Bluetooth, so backup_db.sh can ask it about iClo
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -82,12 +85,28 @@ def profile_problems(profile) -> list[str]:
             out.append(f'heart_rate: "interval_min" is {want["interval_min"]!r}, not one of 5, 10, ... 60')
         elif name != "heart_rate" and "interval_min" in want:
             out.append(f'{name}: "interval_min" is only for heart_rate')
+        elif set(want) - ({"enabled", "interval_min"} if name == "heart_rate" else {"enabled"}):
+            extra = sorted(set(want) - {"enabled", "interval_min"})
+            out.append(f"{name}: {', '.join(map(repr, extra))} is not part of this setting")
     return out
 
 
 def read_file(path: Path | None = None) -> dict:
     """The settings file as written ({} when there is none). Raises SettingsProblem when it is unusable."""
     path = SETTINGS_FILE if path is None else Path(path)
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return {}
+    except OSError as e:
+        raise SettingsProblem(f"{path.name} cannot be read ({getattr(e, 'strerror', None) or e})")
+    # It decides what is written to the ring and what goes to iCloud: only a plain file that only you can change.
+    if stat.S_ISLNK(st.st_mode):
+        raise SettingsProblem(f"{path.name} is a link to another file, which is not used")
+    if not stat.S_ISREG(st.st_mode):
+        raise SettingsProblem(f"{path.name} is not a plain file")
+    if st.st_mode & 0o022:
+        raise SettingsProblem(f"{path.name} can be changed by other users of this Mac (run: chmod 600 {path.name})")
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -134,10 +153,15 @@ def write_file(data: dict, path: Path | None = None) -> None:
     """Through a temp file of its own in the same folder, then a rename: a cut-off write never leaves
     half a file. The temp name ends in .local.json, so git ignores it too."""
     path = SETTINGS_FILE if path is None else Path(path)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-settings-", suffix=".local.json")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(json.dumps(data, indent=2) + "\n")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-settings-", suffix=".local.json")  # mode 0600
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def change(typed_name: str, value: str, path: Path | None = None) -> str:

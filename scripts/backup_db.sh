@@ -21,11 +21,12 @@ DEST="$ICLOUD/Colmi Ring Backups"
 # The iCloud copy can be turned off: ./vilya settings icloud off (settings.local.json, mac/settings.py).
 # A settings file that cannot be used turns the copy off for this run and says why; the local copy is still made.
 PY=.venv/bin/python; [[ -x "$PY" ]] || PY=python3
-USE_ICLOUD=1; ICLOUD_WHY=""
+USE_ICLOUD=1; ICLOUD_WHY=""; ICLOUD_OFF_TOKEN=icloud-off
 ICLOUD_MSG=$("$PY" mac/settings.py icloud-check 2>&1); case $? in
   0) ;;
   1) USE_ICLOUD=0; ICLOUD_WHY="turned off (./vilya settings icloud on turns it back on)" ;;
-  *) USE_ICLOUD=0; ICLOUD_WHY="skipped: the settings could not be read (${ICLOUD_MSG:-no message})" ;;
+  *) USE_ICLOUD=0; ICLOUD_OFF_TOKEN=icloud-settings-error  # ./vilya doctor shows this as CHECK
+     ICLOUD_WHY="skipped: the settings could not be read (${ICLOUD_MSG:-no message})" ;;
 esac
 if [[ "${RING_DISABLE_ICLOUD:-0}" == "1" ]]; then  # the same switch for one run, from the environment
   USE_ICLOUD=0; ICLOUD_WHY="turned off for this run (RING_DISABLE_ICLOUD=1)"
@@ -136,7 +137,7 @@ if icloud_ok; then
   [[ $NO_TODAY -eq 1 ]] || copy_today
 elif [[ $USE_ICLOUD -eq 0 ]]; then
   mkdir -p logs
-  echo "$(date '+%F %T') $LOCAL_RES icloud-off" >> logs/backup-status.txt
+  echo "$(date '+%F %T') $LOCAL_RES $ICLOUD_OFF_TOKEN" >> logs/backup-status.txt
   echo "backup: $LOCAL_RES ($TARGET; iCloud copy $ICLOUD_WHY)"
 else
   echo "backup: $LOCAL_RES ($TARGET; iCloud Drive not found)"
