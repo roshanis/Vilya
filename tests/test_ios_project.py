@@ -1508,11 +1508,15 @@ def test_app_and_widget_each_have_a_privacy_manifest():
         synced = re.search(r"fileSystemSynchronizedGroups = \((.*?)\);", _target(text, target), re.S).group(1)
         assert groups[folder] in synced, target
     assert "PrivacyInfo" not in text
-    # The app keeps its own settings in UserDefaults (reason CA92.1: read and written by this app only); it
-    # tracks nothing, collects nothing and has no tracking domains.
+    # The app keeps its own settings in UserDefaults (reason CA92.1: read and written by this app only), and reads
+    # file dates and sizes (C617.1: files in its own container, such as its build's date and its database;
+    # 3B52.1: the backups folder the person picked). It tracks nothing, collects nothing and has no tracking
+    # domains (Antigravity's App Store note on PR 61, ITMS-91053).
     assert plistlib.loads(APP_PRIVACY.read_bytes()) == {**NO_TRACKING, "NSPrivacyAccessedAPITypes": [
         {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
-         "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]}]}
+         "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]},
+        {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+         "NSPrivacyAccessedAPITypeReasons": ["C617.1", "3B52.1"]}]}
     # The widget reads only the keychain entry: no API that needs a reason (its code never names UserDefaults).
     assert plistlib.loads(WIDGET_PRIVACY.read_bytes()) == {**NO_TRACKING, "NSPrivacyAccessedAPITypes": []}
     for path in _widget_swift():
