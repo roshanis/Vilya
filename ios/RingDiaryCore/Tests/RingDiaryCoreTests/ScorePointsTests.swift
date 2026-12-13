@@ -108,6 +108,41 @@ final class ScorePointsTests: XCTestCase {
         }
     }
 
+    func testAPartAt100NeverPaysForAnotherPartsShortfall() {
+        // Codex's case: no activity balance, Readiness 99, only temperature below 100.
+        let p = ScorePoints.compute(score: 99, parts: [("resting_hr", 100), ("hrv", 100), ("temperature", 96),
+                                                      ("sleep", 100)])!
+        let byName = Dictionary(uniqueKeysWithValues: p.rows.map { ($0.name, $0) })
+        XCTAssertEqual(byName["temperature"]?.lost, 1)
+        for name in ["resting_hr", "hrv", "sleep"] { XCTAssertEqual(byName[name]?.lost, 0, name) }
+        XCTAssertEqual(p.rows.first?.name, "temperature")
+        XCTAssertEqual(p.summary, "The missing point came from skin temperature.")
+    }
+
+    func testEveryMixOfMissingPartsKeepsFullPartsFull() {
+        let all = ["resting_hr", "hrv", "temperature", "sleep", "activity_balance"]
+        var seed: UInt64 = 99
+        func next(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
+        for mask in 1..<32 {
+            let names = all.indices.filter { mask & (1 << $0) != 0 }.map { all[$0] }
+            for _ in 0..<60 {
+                // About half the parts at 100, the rest anywhere.
+                let parts = names.map { (name: $0, value: next(2) == 0 ? 100 : next(101)) }
+                let weight = parts.reduce(0) { $0 + ScorePoints.weights[$1.name]! }
+                let exact = parts.reduce(0.0) { $0 + Double(ScorePoints.weights[$1.name]! * $1.value) } / Double(weight)
+                let score = Int(exact.rounded())
+                let p = ScorePoints.compute(score: score, parts: parts)!
+                XCTAssertEqual(p.rows.reduce(0) { $0 + $1.earned }, score)
+                XCTAssertEqual(p.rows.reduce(0) { $0 + $1.available }, 100)
+                XCTAssertTrue(p.rows.allSatisfy { $0.lost >= 0 && $0.earned >= 0 })
+                let shortfall = parts.contains { $0.value < 100 }
+                for row in p.rows where row.value == 100 && shortfall {
+                    XCTAssertEqual(row.lost, 0, "\(parts) \(score)")
+                }
+            }
+        }
+    }
+
     func testNothingToShow() {
         XCTAssertNil(ScorePoints.compute(score: nil, parts: readiness))
         XCTAssertNil(ScorePoints.compute(score: 84, parts: []))

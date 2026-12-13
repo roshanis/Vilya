@@ -90,13 +90,25 @@ public struct ScorePoints: Equatable, Sendable {
             known.append((part.name, max(0, min(part.value, 100)), weight))
         }
         let total = known.reduce(0) { $0 + $1.weight }
-        // The 100 points shared out by weight, then the score shared out by weight times value, each never
-        // above what its part can give.
+        // The 100 points shared out by weight. Then the MISSING points (100 minus the score) shared out by
+        // each part's own shortfall (weight times what its value lacks of 100), never more than the part can
+        // give, and what a part gave is what it can give minus that. So a part at 100 always keeps all its
+        // points, and one part's shortfall is never charged to another through rounding. Only when the
+        // shortfalls cannot hold every missing point (a score a point lower than its parts round to) does
+        // the rest go to the other parts.
         let available = share(100, by: known.map { Double($0.weight) / Double(total) * 100 }, caps: nil)
-        let earned = share(score, by: known.map { Double($0.weight * $0.value) / Double(total) }, caps: available)
+        let deficits = known.map { Double($0.weight * (100 - $0.value)) / Double(total) }
+        let ownCaps = known.indices.map { deficits[$0] > 0 ? available[$0] : 0 }
+        var lost = share(100 - score, by: deficits, caps: ownCaps)
+        let unplaced = (100 - score) - lost.reduce(0, +)
+        if unplaced > 0 {
+            let room = known.indices.map { available[$0] - lost[$0] }
+            let extra = share(unplaced, by: known.map { _ in 0 }, caps: room)
+            lost = known.indices.map { lost[$0] + extra[$0] }
+        }
         let rows = known.indices.map { i in
             Row(name: known[i].name, label: DashboardWording.partLabel(known[i].name), value: known[i].value,
-                available: available[i], earned: earned[i])
+                available: available[i], earned: available[i] - lost[i])
         }
         let order = rows.indices.sorted { a, b in
             rows[a].lost != rows[b].lost ? rows[a].lost > rows[b].lost : a < b
