@@ -24,6 +24,7 @@ struct RingScreen: View {
     @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
     @AppStorage(CardFolding.enabledKey) private var foldCards = true
+    @AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false
     @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
     @AppStorage(DisplayPreferences.hideCaloriesKey) private var hideCalories = false
     @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
@@ -106,13 +107,15 @@ struct RingScreen: View {
                         }
                         Toggle("Compact dashboard", isOn: $compactDashboard)
                         Toggle("Fold cards on Today", isOn: $foldCards)
+                        Toggle(CheckInFirst.switchTitle, isOn: $checkInFirst)
                         Toggle("Hide stress", isOn: $hideStress)
                         Toggle("Hide calorie estimates", isOn: $hideCalories)
                         Toggle("Privacy mode", isOn: $privacyMode)
                     } header: {
                         Text("Display").foregroundStyle(Ink.secondary)
                     } footer: {
-                        Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged.")
+                        Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged. "
+                             + "\(CheckInFirst.switchTitle): \(CheckInFirst.switchNote)")
                             .foregroundStyle(Ink.secondary)
                     }
                     .listRowBackground(Surface.card)
