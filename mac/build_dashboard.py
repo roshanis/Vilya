@@ -50,6 +50,8 @@ def day_baseline(metrics_for, d: date) -> dict:
     out = {}
     for k in BASELINE_KEYS:
         xs = [h[k] for h in hist if h.get(k) is not None]
+        if k in ("resting_hr", "hrv_night", "temp_night"):
+            xs = [v for v in xs if scores.body_value(v) is not None]
         if len(xs) < scores.MIN_BASELINE_NIGHTS:
             out[k] = None
             continue

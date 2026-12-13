@@ -11,7 +11,7 @@ The random-input checks are in tests/test_promises.py (they need `hypothesis`). 
 import re
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -112,6 +112,147 @@ def test_N2_doctor_line_from_5_nights_not_at_4():
     assert body_drift.compute(DAY, run_of(5))["doctor_line"] == "If this continues, a chat with your doctor may help."
 
 
+# ------------------------------------------------------------------ S5 to S10, N7 to N8 (combined list)
+
+def _night(bed, minutes, stage="light"):
+    return {"start": bed, "end": bed + timedelta(minutes=minutes), "stages": [(bed, stage, minutes)]}
+
+
+def test_S5_hand_worked_examples():
+    """Worked out by hand from docs/SCORES.md, not by running the code (the phone has the same ones)."""
+    # Sleep: 480 min light from midnight = duration 100 (35) + efficiency 100 (15) + deep 0 + REM 0
+    # + restfulness 100 (10) + timing 100 (10) = 70.
+    assert scores.sleep_score(_night(datetime(2026, 11, 30, 0, 0), 480))["score"] == 70
+    # Activity: 5,000 steps = 50 (60 %), 8 active hours = 80 (40 %): 30 + 32 = 62.
+    assert scores.activity_score({"steps": 5000, "active_hours": 8})["score"] == 62
+    # Readiness: resting HR at usual = 85, HRV 5 ms below usual = 70, equal weights: 77.5 -> 78.
+    base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": None, "nights": 3}
+    r = scores.readiness_score({"resting_hr": 55.0, "hrv_night": 35.0}, base, None, None)
+    assert r["parts"] == {"resting_hr": 85, "hrv": 70} and r["score"] == 78
+
+
+@pytest.mark.parametrize("bad", [0.0, -5.0, float("inf"), float("nan")])
+def test_S6_an_impossible_reading_never_moves_your_usual(bad):
+    hist = [{"resting_hr": bad}] + [{"resting_hr": 55.0}] * 3
+    b = scores.baseline(hist)
+    assert b["resting_hr"] == 55.0 and b["nights"] == 3
+    all_bad = scores.baseline([{"resting_hr": bad, "hrv_night": bad, "temp_night": bad}] * 14)
+    r = scores.readiness_score({"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": 35.0}, all_bad, None, None)
+    assert r["calibrating"] is True
+
+
+def test_S7_a_later_day_is_never_read():
+    seen = []
+
+    def get(d):
+        seen.append(d)
+        return {"date": d.isoformat(), "steps": 8000, "distance_m": None, "active_hours": 5,
+                "resting_hr": 55.0, "hrv_night": 40.0, "temp_night": 35.0, "sleep": None}
+    scores.daily(get, DAY)
+    body_drift.compute(DAY, get)
+    assert seen and max(seen) <= DAY
+
+
+def test_S8_unknown_minutes_never_count_in_a_mixed_night():
+    bed = datetime(2026, 11, 29, 23, 0)
+    clean = {"start": bed, "end": bed + timedelta(minutes=240),
+             "stages": [(bed, "light", 150), (bed + timedelta(minutes=150), "deep", 45),
+                        (bed + timedelta(minutes=195), "rem", 45)]}
+    mixed = {**clean, "stages": clean["stages"] + [(bed + timedelta(minutes=240), "0x05", 120)]}
+    assert scores.sleep_score(mixed)["parts"]["total"] == scores.sleep_score(clean)["parts"]["total"]
+    assert scores.sleep_score(_night(bed, 420, "stage_9"))["score"] is None
+
+
+def test_S9_no_cliffs_at_the_edges():
+    for s in (1, 999, 4999, 5999, 9999, 14999, 15000):
+        a = scores.activity_score({"steps": s, "active_hours": 8})["score"]
+        b = scores.activity_score({"steps": s + 1, "active_hours": 8})["score"]
+        assert abs(b - a) <= 2, (s, a, b)
+    base = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 35.5, "steps": 10000.0, "nights": 14}
+    today = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 35.5}
+    for s in (1, 5999, 6000, 14999, 15000, 15001):     # around 0.6 and 1.5 times your usual steps
+        a = scores.readiness_score(today, base, 85, s)["score"]
+        b = scores.readiness_score(today, base, 85, s + 1)["score"]
+        assert abs(b - a) <= 2, (s, a, b)
+    for rhr in range(40, 90):
+        a = scores.readiness_score({**today, "resting_hr": float(rhr)}, base, 85, 9000)["score"]
+        b = scores.readiness_score({**today, "resting_hr": float(rhr + 1)}, base, 85, 9000)["score"]
+        assert abs(b - a) <= 2, (rhr, a, b)
+    bed = datetime(2026, 11, 29, 23, 0)
+    for mins in (180, 239, 240, 359, 419, 420, 539, 540, 600, 719):
+        a = scores.sleep_score(_night(bed, mins))["score"]
+        b = scores.sleep_score(_night(bed, mins + 1))["score"]
+        assert abs(b - a) <= 2, (mins, a, b)
+
+
+def test_S10_compared_only_with_you():
+    # Resting heart rate: a 45 bpm person and a 72 bpm person, at their usual and 5 bpm above it.
+    low = [45.0 + (i % 5 - 2) for i in range(28)]
+    high = [72.0 + (i % 5 - 2) for i in range(28)]
+    for delta in (0.0, 5.0):
+        a = scores.normal_range("resting_hr", [45.0 + delta] * 7 + low)
+        b = scores.normal_range("resting_hr", [72.0 + delta] * 7 + high)
+        assert a["state"] == b["state"] and abs(a["points"] - b["points"]) < 1e-9
+    # HRV: 25 ms and 80 ms people at 85 % and 100 % of their own usual.
+    lo_hrv = [25.0 * (0.9 + 0.05 * (i % 5)) for i in range(28)]
+    hi_hrv = [80.0 * (0.9 + 0.05 * (i % 5)) for i in range(28)]
+    for mult in (0.85, 1.0):
+        a = scores.normal_range("hrv", [25.0 * mult] * 7 + lo_hrv)
+        b = scores.normal_range("hrv", [80.0 * mult] * 7 + hi_hrv)
+        assert a["state"] == b["state"] and abs(a["points"] - b["points"]) < 1e-6
+    # Skin temperature: 0.4 C above your own usual scores the same at 35.0 and 36.2 C.
+    def temp_part(usual):
+        base = {"resting_hr": 55.0, "hrv_night": 50.0, "temp_night": usual, "steps": 8000.0, "nights": 14}
+        return scores.readiness_score({"resting_hr": 55.0, "hrv_night": 50.0, "temp_night": usual + 0.4},
+                                      base, 85, 8000)["parts"]["temperature"]
+    assert temp_part(35.0) == temp_part(36.2)
+    # Sleep timing: an early sleeper, a night owl and a day sleeper each get full marks on their own schedule.
+    on_time = []
+    for bed_h in (21, 2, 9):
+        nights = []
+        for i in range(29):
+            d = DAY - timedelta(days=28 - i)
+            bed = datetime(d.year, d.month, d.day, bed_h) - (timedelta(days=1) if bed_h >= 18 else timedelta())
+            nights.append(_night(bed, 460))
+        usual = scores.usual_sleep_midpoint(nights[:28])
+        on_time.append(scores.sleep_score(nights[28], usual_midpoint=usual)["parts"]["timing"])
+    assert on_time == [100, 100, 100]
+
+
+@pytest.mark.parametrize("spiked", ["resting_hr", "hrv_night", "temp_night"])
+def test_N7_one_spiked_reading_with_the_others_steady_never_nudges(spiked):
+    far = {"resting_hr": 75.0, "hrv_night": 15.0, "temp_night": 37.5}
+
+    def get(d):
+        i = (DAY - d).days
+        if not 0 <= i < 60:
+            return {}
+        row = {"resting_hr": 55.0, "hrv_night": 50.0, "temp_night": 35.2}
+        if i < 5:
+            row[spiked] = far[spiked]
+        return row
+    assert body_drift.compute(DAY, get) is None
+
+
+@pytest.mark.parametrize("hr,hrv,temp,off", [
+    (57.99, 34.0, 35.0, False), (58.0, 34.0, 35.0, True), (58.01, 34.0, 35.0, True),     # +3 bpm
+    (60.0, 34.01, 35.0, False), (60.0, 34.0, 35.0, True), (60.0, 33.99, 35.0, True),     # -15 % of 40 ms
+    (60.0, 40.0, 35.29, False), (60.0, 40.0, 35.3, True), (60.0, 40.0, 35.31, True),     # +0.3 C
+])
+def test_N8_exactly_on_the_limit_counts(hr, hrv, temp, off):
+    """Usual: 55 bpm, 40 ms, 35.0 C. Three nights of the values given; each row has exactly one more
+    signal than the first one (resting heart rate 60 = +5) off, so the nudge shows only when the
+    signal under test counts."""
+    def get(d):
+        i = (DAY - d).days
+        if not 0 <= i < 60:
+            return {}
+        if i < 3:
+            return {"resting_hr": hr, "hrv_night": hrv, "temp_night": temp}
+        return {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": 35.0}
+    assert (body_drift.compute(DAY, get) is not None) == off
+
+
 # ------------------------------------------------------------------ S5 and the list itself
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="sum() of floats changed in Python 3.12")
@@ -121,13 +262,33 @@ def test_S5_promise_golden_is_current():
     assert r.returncode == 0, "run tools/make_promise_golden.py"
 
 
+def _ids(text):
+    """S1, N10, R1-R3 style ids in `text`, ranges expanded."""
+    out = set()
+    for a, b in re.findall(r"\b([SNRDPVW]\d+)(?:\s*(?:-|to|\u2013)\s*([SNRDPVW]?\d+))?\b", text):
+        if not b:
+            out.add(a)
+            continue
+        letter, lo = a[0], int(a[1:])
+        hi = int(b[1:] if b[0].isalpha() else b)
+        out |= {f"{letter}{n}" for n in range(lo, hi + 1)}
+    return out
+
+
 def test_promises_doc_lists_every_promise_tested():
+    """Every promise in docs/PROMISES.md has a test (Python, or Swift for the phone-only ones) unless it
+    is on the doc's "Waiting for their tests" line, and every promise a test names is listed."""
     doc = (ROOT / "docs" / "PROMISES.md").read_text(encoding="utf-8")
-    listed = set(re.findall(r"\*\*([SN]\d+)\*\*", doc))
+    listed = set(re.findall(r"\*\*([SNRDPVW]\d+)\*\*", doc))
+    waiting_line = next((l for l in doc.splitlines() if l.startswith("Waiting for their tests:")), "")
+    waiting = _ids(waiting_line.split(":", 1)[1]) if waiting_line else set()
     tested = set()
-    for path in (ROOT / "tests" / "test_promises.py", Path(__file__)):
-        for name in re.findall(r"^def test_(\w+)", path.read_text(encoding="utf-8"), re.M):
-            tested |= {p for p in name.split("_") if re.fullmatch(r"[SN]\d+", p)}
+    paths = [ROOT / "tests" / "test_promises.py", Path(__file__)]
+    paths += sorted((ROOT / "ios").glob("*/Tests/*/Promise*Tests.swift"))
+    for path in paths:
+        for name in re.findall(r"(?:def|func) test_(\w+)", path.read_text(encoding="utf-8")):
+            tested |= {p for p in name.split("_") if re.fullmatch(r"[SNRDPVW]\d+", p)}
     assert tested, "no promise tests found"
     assert tested <= listed, f"tested but not in docs/PROMISES.md: {sorted(tested - listed)}"
-    assert listed <= tested, f"in docs/PROMISES.md but never tested: {sorted(listed - tested)}"
+    assert not (tested & waiting), f"tested but still on the waiting line: {sorted(tested & waiting)}"
+    assert listed <= tested | waiting, f"in docs/PROMISES.md but never tested: {sorted(listed - tested - waiting)}"

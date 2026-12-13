@@ -41,9 +41,9 @@ public struct DayBaseline: Equatable, Sendable {
     public static func compute(day: RingDay, metricsFor: (RingDay) -> DayMetrics) -> DayBaseline {
         let hist = (1...days).compactMap { day.adding(days: -$0) }.map(metricsFor)
         return DayBaseline(
-            restingHR: stat(hist.compactMap(\.restingHR)),
-            hrvNight: stat(hist.compactMap(\.hrvNight)),
-            tempNight: stat(hist.compactMap(\.tempNight)),
+            restingHR: stat(hist.compactMap { Scores.bodyValue($0.restingHR) }),
+            hrvNight: stat(hist.compactMap { Scores.bodyValue($0.hrvNight) }),
+            tempNight: stat(hist.compactMap { Scores.bodyValue($0.tempNight) }),
             spo2Night: stat(hist.compactMap(\.spo2Night)),
             stressDay: stat(hist.compactMap(\.stressDay)))
     }

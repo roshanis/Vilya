@@ -8,7 +8,7 @@ All three scores run from 0 to 100. Each is a weighted mean of a few contributor
 
 ## Inputs for one day
 
-These come from `store.day_metrics`.
+These come from `store.day_metrics`. For the scores, your usual, the normal range and the early-warning nudge, a resting heart rate, HRV or skin temperature of 0, below 0 or not a real number counts as missing (promise S6). A recorded 0-step day still counts.
 
 - **Night:** the longest sleep session that ended on that day. If there is none, 00:00 to 07:00 of that day is used for the night values.
 - **Resting heart rate:** the median of the lowest 3 valid heart-rate readings in the night (protects against a single loose-fit low reading; with 2 readings their mean, with 1 that reading).
@@ -183,7 +183,7 @@ iPhone app only, not part of any score. Source of truth: `body_drift.py`; the ph
 
 - **Signals:** for each wake day, the night's resting heart rate, HRV and skin temperature (the same values as the Vitals card).
 - **Your usual:** for each signal, the median of its values over the 28 wake days that end 7 days before the day, so the nights of a run never count in their own usual. It needs at least 14 of those 28 nights.
-- **Off:** resting heart rate at least 3 bpm above usual; HRV at least 15 % below usual; skin temperature at least 0.3 °C above usual. A night needs at least 2 signals with a value and a usual to be judged, and counts as off when at least 2 signals are off.
+- **Off:** resting heart rate at least 3 bpm above usual; HRV at least 15 % below usual; skin temperature at least 0.3 °C above usual. A value exactly on the limit counts (promise N8: 35.3 °C against a usual of 35.0 °C is off). A night needs at least 2 signals with a value and a usual to be judged, and counts as off when at least 2 signals are off.
 - **When it shows:** on a day whose night and the nights just before it are off at least 3 nights in a row (at most 14 are counted). A missing night ends the run. With the 7-day gap, the first possible nudge comes after about 24 nights of readings.
 - **What it says:** "Your body seems to be working harder than usual for the last N nights. Consider extra rest today." From 5 nights in a row it adds: "If this continues, a chat with your doctor may help." "What changed" lists the signals off on that night.
 - **Wording rules:** fixed sentences only. It names no condition, never calls a value abnormal, gives no treatment advice and changes no score (FDA general wellness guidance, January 2026). Everything is worked out on the phone; nothing is sent anywhere.

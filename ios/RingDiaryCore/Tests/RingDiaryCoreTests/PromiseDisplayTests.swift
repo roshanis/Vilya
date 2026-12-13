@@ -1,0 +1,78 @@
+// The promises in docs/PROMISES.md that live only on the phone's screens (S8's chart, S11 to S13),
+// with answers worked out by hand. S8 and S11 adapted from Codex's IPhoneDataPromiseTests (vilya PR 71),
+// S12 from Antigravity's CardioStrain test (vilya PR 70). Synthetic data only.
+import Foundation
+import XCTest
+@testable import RingDiaryCore
+
+final class PromiseDisplayTests: XCTestCase {
+    func test_S8_unknownStageLeavesAGapInTheChart() {
+        for stage in ["", "unreadable", "0x05", "254"] {
+            let spans = ["light", stage, "deep", "rem", "awake"]
+            XCTAssertEqual(SleepStagesState.drawnSpans(spans), [0, 2, 3, 4])
+            XCTAssertEqual(SleepStagesState.connectors(spans), [3, 4])
+            XCTAssertEqual(SleepStagesState.of(totals: [stage: 45]), .unreadable(unknownMinutes: 45))
+        }
+    }
+
+    func test_S11_pointsAddUpToTheScore() throws {
+        // The same hand-worked examples as S5: Activity 62, Readiness 78, Sleep 70.
+        let activity = try XCTUnwrap(ScorePoints.compute(score: 62, parts: [("steps", 50), ("movement", 80)]))
+        XCTAssertEqual(activity.rows.map(\.available), [60, 40])
+        XCTAssertEqual(activity.rows.map(\.earned), [30, 32])
+        let readiness = try XCTUnwrap(ScorePoints.compute(score: 78, parts: [("resting_hr", 85), ("hrv", 70)]))
+        XCTAssertEqual(readiness.rows.map(\.available), [50, 50])
+        let sleep = try XCTUnwrap(ScorePoints.compute(score: 70, parts: [
+            ("total", 100), ("efficiency", 100), ("deep", 0), ("rem", 0), ("restfulness", 100), ("timing", 100)
+        ]))
+        for points in [activity, readiness, sleep] {
+            XCTAssertEqual(points.rows.reduce(0) { $0 + $1.earned }, points.score)
+            XCTAssertEqual(points.rows.reduce(0) { $0 + $1.available }, 100)
+        }
+        // Many made-up part values: the points always add up to the score they are given.
+        var seed: UInt64 = 7
+        func next(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int(seed >> 33) % n }
+        let names = ["resting_hr", "hrv", "temperature", "sleep", "activity_balance"]
+        for _ in 0..<500 {
+            let parts = names.filter { _ in next(3) > 0 }.map { (name: $0, value: next(101)) }
+            guard !parts.isEmpty else { continue }
+            let weights = ["resting_hr": 25.0, "hrv": 25, "temperature": 15, "sleep": 25, "activity_balance": 10]
+            let total = parts.reduce(0.0) { $0 + weights[$1.name]! }
+            let score = Int((parts.reduce(0.0) { $0 + Double($1.value) * weights[$1.name]! } / total).rounded())
+            let p = try XCTUnwrap(ScorePoints.compute(score: score, parts: parts))
+            XCTAssertEqual(p.rows.reduce(0) { $0 + $1.earned }, score, "\(parts)")
+            XCTAssertEqual(p.rows.reduce(0) { $0 + $1.available }, 100, "\(parts)")
+        }
+    }
+
+    func test_S12_noPushDayWhenTheBodySaysTakeItEasy() {
+        for r in 0...100 {
+            let target = DynamicDailyTarget.forDay(readiness: r, flagged: true)
+            XCTAssertNotEqual(target.tier, .push, "flagged readiness \(r)")
+            XCTAssertNotEqual(target.title, "Push day")
+        }
+        XCTAssertNotEqual(DynamicDailyTarget.forDay(readiness: nil, flagged: true).tier, .push)
+    }
+
+    func test_S13_comparedWithYouUsesOnlyYourOwn28DaysBefore() throws {
+        func pts(_ values: [(String, Int?)]) -> [TrendScorePoint] { values.map { TrendScorePoint(iso: $0.0, score: $0.1) } }
+        // 7 days before: 70, 72, 74, 76, 78, 80, 90 -> median 76. 85 is 9 above.
+        let week = [70, 72, 74, 76, 78, 80, 90].enumerated().map { ("2026-11-\(String(format: "%02d", 23 + $0.offset))", Optional($0.element)) }
+        let c = try XCTUnwrap(UsualComparison.compute(day: "2026-11-30", score: 85, points: pts(week)))
+        XCTAssertEqual(c.usual, 76)
+        XCTAssertEqual(c.delta, 9)
+        XCTAssertEqual(c.line, "Compared with you: 9 above your usual")
+        // The day itself never counts, nor does a later day.
+        let withSelfAndLater = pts(week + [("2026-11-30", 10), ("2026-12-01", 10)])
+        XCTAssertEqual(UsualComparison.compute(day: "2026-11-30", score: 85, points: withSelfAndLater)?.usual, 76)
+        // A day 29 days back is outside the window; one 28 days back is inside.
+        let old = pts(Array(week.dropLast()) + [("2026-11-01", 100)])
+        XCTAssertNil(UsualComparison.compute(day: "2026-11-30", score: 85, points: old))
+        let edge = pts(Array(week.dropLast()) + [("2026-11-02", 100)])
+        XCTAssertEqual(UsualComparison.compute(day: "2026-11-30", score: 85, points: edge)?.days, 7)
+        // 6 scored days (a blank one does not count): still learning, no comparison.
+        let six = pts(Array(week.dropLast()) + [("2026-11-29", nil)])
+        XCTAssertNil(UsualComparison.compute(day: "2026-11-30", score: 85, points: six))
+        XCTAssertEqual(UsualComparison.learningLine(day: "2026-11-30", points: six), "Learning your usual: 6 of 7 days")
+    }
+}

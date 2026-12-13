@@ -12,6 +12,11 @@ import math
 from datetime import timedelta
 
 
+def body_value(v):
+    """Positive finite body reading, or missing. A step count has its own rules."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 else None
+
+
 def _clamp(x, lo=0.0, hi=100.0):
     return max(lo, min(hi, x))
 
@@ -98,7 +103,7 @@ def temp_tolerance(temps: list) -> float:
     leaving out outlier nights more than 2 SD from the median (e.g. fever or travel), clamped to
     [TEMP_TOL_MIN, TEMP_TOL_MAX]. Falls back to TEMP_TOL_DEFAULT until TEMP_RANGE_MIN_NIGHTS exist."""
     xs = [float(v) for v in temps[:TEMP_RANGE_WINDOW_DAYS]
-          if v is not None and not isinstance(v, bool) and math.isfinite(float(v))]
+          if body_value(v) is not None]
     if len(xs) < TEMP_RANGE_MIN_NIGHTS:
         return TEMP_TOL_DEFAULT
     mean0 = sum(xs) / len(xs)
@@ -161,14 +166,14 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
     its range points; otherwise its version 1 value is used, unchanged. `temp_tol` is the personal
     full-marks skin-temperature half-width from `temp_tolerance`, or None to use TEMP_TOL_DEFAULT."""
     def rel(key, good_dir, span):
-        v, b = today.get(key), baseline.get(key)
+        v, b = body_value(today.get(key)), body_value(baseline.get(key))
         if v is None or b is None:
             return None
         delta = (v - b) * good_dir  # positive = better than baseline
         return _clamp(85 + delta / span * 15)
 
     temp = None
-    if today.get("temp_night") is not None and baseline.get("temp_night") is not None:
+    if body_value(today.get("temp_night")) is not None and body_value(baseline.get("temp_night")) is not None:
         tol = TEMP_TOL_DEFAULT if temp_tol is None else temp_tol
         temp = _ramp(abs(today["temp_night"] - baseline["temp_night"]), tol + TEMP_RAMP_SPAN, tol)
     balance = None
@@ -198,7 +203,7 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
         "activity_balance": (balance, 10),
     }) if has_overnight else {"score": None, "parts": {}}
     # Calibrating = no body-signal baseline yet (fewer than MIN_BASELINE_NIGHTS nights).
-    out["calibrating"] = all(baseline.get(k) is None for k in ("resting_hr", "hrv_night", "temp_night"))
+    out["calibrating"] = all(body_value(baseline.get(k)) is None for k in ("resting_hr", "hrv_night", "temp_night"))
     out["nights"] = baseline.get("nights", 0)
     if ranges is not None:
         out["ranges"] = {}
@@ -363,10 +368,10 @@ def baseline(history: list[dict]) -> dict:
     two quiet first days don't make a normal walk look like a big jump in activity balance."""
     out = {}
     for k in ("resting_hr", "hrv_night", "temp_night", "steps"):
-        xs = [h[k] for h in history if h.get(k) is not None]
+        xs = [h[k] for h in history if h.get(k) is not None and (k == "steps" or body_value(h[k]) is not None)]
         need = STEPS_MIN_BASELINE_DAYS if k == "steps" else MIN_BASELINE_NIGHTS
         out[k] = sum(xs) / len(xs) if len(xs) >= need else None
-    out["nights"] = sum(1 for h in history if h.get("resting_hr") is not None)
+    out["nights"] = sum(1 for h in history if body_value(h.get("resting_hr")) is not None)
     return out
 
 
