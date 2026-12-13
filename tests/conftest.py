@@ -44,6 +44,15 @@ def _private_tx_log(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_mac_settings_or_clock_note(tmp_path, monkeypatch):
+    """Tests must never read the real settings.local.json or write the real .ring-clock.local.json."""
+    import ring_sync
+    import settings
+    monkeypatch.setattr(settings, "SETTINGS_FILE", tmp_path / "settings.local.json")
+    monkeypatch.setattr(ring_sync, "CLOCK_FILE", tmp_path / ".ring-clock.local.json")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_link_log(tmp_path, monkeypatch):
     """Tests must never read the real link logger CSV in ~/Library."""
     import store

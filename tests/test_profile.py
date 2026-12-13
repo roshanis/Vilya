@@ -65,8 +65,11 @@ def test_profile_problems_says_what_is_wrong(profile, said):
 
 
 def _keep(ring, monkeypatch, tmp_path, profile=PROFILE):
+    """The profile goes where a person's choice lives: the "logging" part of settings.local.json."""
+    import settings
     monkeypatch.setattr(S, "HERE", tmp_path)
-    monkeypatch.setattr(S, "PROFILE", profile)
+    monkeypatch.setattr(settings, "SETTINGS_FILE", tmp_path / "settings.local.json")
+    (tmp_path / "settings.local.json").write_text(json.dumps({"schema": 1, "logging": profile}))
     asyncio.run(S.keep_profile(None, ring, datetime(2026, 3, 14, 8, 0, 5)))
 
 
@@ -100,7 +103,7 @@ def test_keep_profile_writes_nothing_for_a_profile_with_a_problem(monkeypatch, t
     _keep(ring, monkeypatch, tmp_path, profile)  # must not raise: the sync goes on and reads the history
     assert ring.sent == [] and list(tmp_path.glob("settings-backup-*")) == []
     out = capsys.readouterr().out
-    assert "PROFILE in ring_sync.py was not used" in out and said in out
+    assert "the logging settings were not used" in out and said in out
     assert "The ring's logging settings were left as they are." in out
 
 

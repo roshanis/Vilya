@@ -12,6 +12,7 @@ individual script:
   ./vilya note [args...]           manage morning note settings / status
   ./vilya import-phone <path>      add-only import of a phone backup (.db or .db.gz)
   ./vilya probe [--json]           sanitized environment report (no paths, names, or readings)
+  ./vilya settings [NAME VALUE]    show or change the Mac's settings (ring logging, iCloud copy)
 """
 from __future__ import annotations
 
@@ -106,6 +107,13 @@ def _cmd_import_phone(args: list[str]) -> int:
     return import_phone_backup.main(args)
 
 
+def _cmd_settings(args: list[str]) -> int:
+    if str(MAC) not in sys.path:
+        sys.path.insert(0, str(MAC))
+    import settings
+    return settings.main(args)
+
+
 def _cmd_probe(args: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="vilya probe", description="Print sanitized environment info.")
     ap.add_argument("--json", dest="as_json", action="store_true", help="Print JSON output")
@@ -131,6 +139,7 @@ COMMANDS = {
     "note": ("Manage the morning note", _cmd_note),
     "import-phone": ("Add-only import of a phone backup (.db or .db.gz) into ring.db", _cmd_import_phone),
     "probe": ("Print sanitized environment info for compatibility reports", _cmd_probe),
+    "settings": ("Show or change the Mac's settings (ring logging, iCloud copy)", _cmd_settings),
 }
 
 
