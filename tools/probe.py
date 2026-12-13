@@ -13,15 +13,16 @@
 
 Writes nothing to the ring except the steps query. No settings, no firmware.
 
-Possible side effect on macOS: this reads every readable characteristic,
-including the ring's HID service, and reading a protected characteristic can
-make macOS pair with a device. Once paired, macOS treats the ring as an input
-device and holds the Bluetooth link whenever the ring is in range. That pairing
-was seen during development; whether this probe caused it is not established.
-Run this only when you need a full service dump.
+Possible side effect on macOS: reading a protected characteristic can make
+macOS pair with a device. Once paired, macOS treats the ring as an input device
+("mouse") and holds the Bluetooth link whenever the ring is in range. That
+pairing was seen during development; whether this probe caused it is not
+established. So by default the probe lists the ring's HID service (0x1812) but
+neither reads nor subscribes to it. --all also reads it, with that risk.
 
 Usage:
   .venv/bin/python tools/probe.py                       # the pinned ring
+  .venv/bin/python tools/probe.py --all                 # also read the HID service (may pair, see above)
   .venv/bin/python tools/probe.py --name R09_XXXX       # a ring chosen by name, this run only
   .venv/bin/python tools/probe.py --address <CoreBluetooth UUID>
 """
@@ -46,6 +47,14 @@ CMD_NAMES = {
     0x43: "steps", 0x48: "sport_realtime", 0x69: "realtime_reading",
     0x73: "notify/push", 0x02: "camera?", 0x01: "set_time",
 }
+
+
+HID_SERVICE = "00001812-0000-1000-8000-00805f9b34fb"  # Bluetooth "Human Interface Device"
+
+
+def is_hid_service(uuid: str) -> bool:
+    u = str(uuid).lower()
+    return u == HID_SERVICE or u in ("1812", "0x1812")
 
 
 def ts() -> str:
@@ -89,6 +98,10 @@ async def main(args: argparse.Namespace) -> None:
             notify_chars = []
             for svc in client.services:
                 out(f"SERVICE {svc.uuid}  {svc.description}")
+                if is_hid_service(svc.uuid) and not args.all:
+                    out("  (HID service: not read and not subscribed to, as reading it may make macOS pair "
+                        "with the ring as a mouse; --all reads it)")
+                    continue
                 for ch in svc.characteristics:
                     props = ",".join(ch.properties)
                     value = ""
@@ -139,4 +152,6 @@ if __name__ == "__main__":
     p.add_argument("--name", help="choose a ring by the start of its name, this run only (default: the pinned ring)")
     p.add_argument("--address")
     p.add_argument("--seconds", type=float, default=60)
+    p.add_argument("--all", action="store_true",
+                   help="also read and subscribe to the HID service (may make macOS pair with the ring as a mouse)")
     asyncio.run(main(p.parse_args()))

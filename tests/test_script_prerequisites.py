@@ -94,3 +94,13 @@ def test_diagnostics_requirements_install_together_with_the_others():
              if l.strip() and not l.startswith("#")]
     assert lines[0] == "-r requirements.txt"
     assert {"hidapi", "pyobjc-framework-Quartz"} <= set(lines)
+
+
+@needs_zsh
+def test_ring_check_never_sets_the_rings_clock(tmp_path):
+    """Setting the clock before the history is read can make the ring drop the day's activity."""
+    proj = _project(tmp_path, "ring_check.sh")
+    _fake_venv(proj, imports_ok=True)
+    _run(["/bin/zsh", "scripts/ring_check.sh", "5"], proj)
+    args = (proj / "python-args.txt").read_text()
+    assert "mac/read_connected.py" in args and "--set-time" not in args

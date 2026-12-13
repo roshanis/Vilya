@@ -136,3 +136,77 @@ def test_unpair_without_a_pin_takes_the_only_ring_and_never_guesses_between_two(
 def test_unpair_with_nothing_held_does_nothing():
     ring, why = pick_unpair_target([], PIN)
     assert ring is None and "Nothing to do" in why
+
+
+# ---------- probe.py leaves the HID ("mouse") service alone unless --all ----------
+class _Char:
+    def __init__(self, uuid, props):
+        self.uuid, self.properties, self.description = uuid, props, ""
+
+
+class _Svc:
+    def __init__(self, uuid, chars):
+        self.uuid, self.characteristics, self.description = uuid, chars, ""
+
+
+HID = "00001812-0000-1000-8000-00805f9b34fb"
+UART_SVC = "6e40fff0-b5a3-f393-e0a9-e50e24dcca9e"
+
+
+def _run_probe(monkeypatch, tmp_path, *argv):
+    probe = _load_tool("probe")
+    touched = []
+
+    class FakeClient:
+        services = [_Svc(HID, [_Char("00002a4d-0000-1000-8000-00805f9b34fb", ["read", "notify"])]),
+                    _Svc(UART_SVC, [_Char("6e400003-b5a3-f393-e0a9-e50e24dcca9e", ["notify"]),
+                                    _Char("00002a26-0000-1000-8000-00805f9b34fb", ["read"])])]
+
+        def __init__(self, _dev):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def read_gatt_char(self, ch):
+            touched.append(("read", ch.uuid))
+            return b"x"
+
+        async def start_notify(self, ch, _handler):
+            touched.append(("notify", ch.uuid))
+
+        async def write_gatt_char(self, *_a, **_k):
+            touched.append(("write",))
+
+    async def found(_name, _address):
+        return "ring"
+
+    async def no_wait(_s):
+        return None
+
+    monkeypatch.setattr(probe, "BleakClient", FakeClient)
+    monkeypatch.setattr(probe, "guard_writes", lambda c: None)
+    monkeypatch.setattr(probe, "find_address", found)
+    monkeypatch.setattr(probe.asyncio, "sleep", no_wait)
+    monkeypatch.setattr(probe, "__file__", str(tmp_path / "probe.py"))  # the log goes to tmp_path
+    import argparse
+    args = argparse.Namespace(name=None, address=None, seconds=0, all="--all" in argv)
+    asyncio.run(probe.main(args))
+    return touched
+
+
+def test_probe_does_not_read_or_subscribe_to_the_hid_service_by_default(monkeypatch, tmp_path):
+    touched = _run_probe(monkeypatch, tmp_path)
+    assert not any(uuid.startswith("00002a4d") for _what, *rest in touched for uuid in rest)
+    assert ("read", "00002a26-0000-1000-8000-00805f9b34fb") in touched  # the rest is still read
+    assert ("notify", "6e400003-b5a3-f393-e0a9-e50e24dcca9e") in touched
+    assert "not read and not subscribed" in next(tmp_path.glob("probe-*.log")).read_text()
+
+
+def test_probe_with_all_reads_the_hid_service_too(monkeypatch, tmp_path):
+    touched = _run_probe(monkeypatch, tmp_path, "--all")
+    assert ("read", "00002a4d-0000-1000-8000-00805f9b34fb") in touched
+    assert ("notify", "00002a4d-0000-1000-8000-00805f9b34fb") in touched
