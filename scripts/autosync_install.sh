@@ -10,8 +10,19 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 # 1) Tiny app bundle: macOS only grants Bluetooth to an app that declares why.
 #    FROZEN once built: rebuilding/re-signing changes its code hash and can drop the
 #    Bluetooth grant. Only rebuilt when missing, or with --rebuild-app.
+#    It holds no folder path: it finds scripts/auto_sync.sh next to its own place, so a moved
+#    project folder needs only this installer run again (it rewrites the launchd jobs), no rebuild.
+#    An app built before that holds the full path of auto_sync.sh; it is reported when that path
+#    is no longer this folder's.
+BIN="$APP/Contents/MacOS/RingSync"
 if [[ -d "$APP" && "$1" != "--rebuild-app" ]]; then
   echo "RingSync.app exists: not rebuilding (keeps its Bluetooth permission)"
+  if [[ -f "$BIN" ]] && ! grep -q -a -F "/RingSync.app/Contents/MacOS/RingSync" "$BIN" \
+       && ! grep -q -a -F "$DIR/scripts/auto_sync.sh" "$BIN"; then
+    echo "PROBLEM: this RingSync.app is an older one that runs auto_sync.sh from another place, so the morning"
+    echo "  sync would do nothing. Run ./scripts/autosync_install.sh --rebuild-app once (macOS then asks again"
+    echo "  whether \"Ring Sync\" may use Bluetooth). After that, moving the folder needs no rebuild."
+  fi
 else
 mkdir -p "$APP/Contents/MacOS"
 cat > "$APP/Contents/Info.plist" <<PL
@@ -27,7 +38,7 @@ cat > "$APP/Contents/Info.plist" <<PL
   <key>NSBluetoothAlwaysUsageDescription</key><string>Ring Sync reads your Colmi ring's overnight health data each morning.</string>
 </dict></plist>
 PL
-clang -O2 -o "$APP/Contents/MacOS/RingSync" -DSCRIPT="\"$DIR/scripts/auto_sync.sh\"" "$DIR/scripts/ringsync_launcher.c"
+clang -O2 -o "$BIN" "$DIR/scripts/ringsync_launcher.c"
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 codesign -dvvv "$APP" 2>&1 | sed -n 's/^CDHash=//p' > "$DIR/ringsync.cdhash"
 fi

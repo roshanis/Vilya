@@ -10,6 +10,7 @@ and never changes a setting. Its output holds no readings, no ring name or addre
 error text and no personal paths, so it can be pasted into a bug report as it is.
 """
 import argparse
+import plistlib
 import sqlite3
 import sys
 from datetime import datetime, timedelta
@@ -147,9 +148,22 @@ def check_phone_summary(path: Path, now: datetime):
     return [(OK if now - when <= SYNC_LATE else CHECK, "Phone summary", f"today.json updated {ago(when, now)}")]
 
 
-def check_autosync(agents: Path):
-    on = (agents / f"{AUTOSYNC_LABEL}.plist").is_file()
-    return [(OK if on else CHECK, "Auto sync", "installed" if on else "not installed (./scripts/autosync_install.sh)")]
+def check_autosync(agents: Path, home: Path | None = None):
+    """Installed or not, and whether the launchd job still starts the RingSync.app in this folder (after
+    the project folder was moved it starts one that is no longer there). Prints no path."""
+    plist = agents / f"{AUTOSYNC_LABEL}.plist"
+    if not plist.is_file():
+        return [(CHECK, "Auto sync", "not installed (./scripts/autosync_install.sh)")]
+    if home is not None:
+        try:
+            with plist.open("rb") as f:
+                args = plistlib.load(f).get("ProgramArguments") or []
+        except (OSError, plistlib.InvalidFileException, ValueError, AttributeError):
+            return [(CHECK, "Auto sync", "installed, but its launchd job cannot be read")]
+        if not args or str(args[-1]).rstrip("/") != str(home / "RingSync.app"):
+            return [(PROBLEM, "Auto sync", "installed for another folder (moved?): run ./scripts/autosync_install.sh "
+                     "in this folder")]
+    return [(OK, "Auto sync", "installed")]
 
 
 def run(db_path: Path, home: Path = HERE, agents: Path = LAUNCH_AGENTS, now: datetime | None = None):
@@ -165,7 +179,7 @@ def run(db_path: Path, home: Path = HERE, agents: Path = LAUNCH_AGENTS, now: dat
         db.close()
     lines += check_backups(home / "backups" / "daily", home / "logs" / "backup-status.txt", now)
     lines += check_phone_summary(home / "today.json", now)
-    lines += check_autosync(agents)
+    lines += check_autosync(agents, home)
     return lines
 
 

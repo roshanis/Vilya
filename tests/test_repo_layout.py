@@ -111,7 +111,8 @@ def test_the_launcher_starts_the_program_in_mac():
 
 def test_the_installer_builds_the_helper_for_the_script_in_scripts():
     text = (SCRIPTS / "autosync_install.sh").read_text(encoding="utf-8")
-    assert '-DSCRIPT="\\"$DIR/scripts/auto_sync.sh\\"" "$DIR/scripts/ringsync_launcher.c"' in text
+    assert 'clang -O2 -o "$BIN" "$DIR/scripts/ringsync_launcher.c"' in text  # no path built in
+    assert '"/scripts/auto_sync.sh"' in (SCRIPTS / "ringsync_launcher.c").read_text(encoding="utf-8")
     assert 'APP="$DIR/RingSync.app"' in text  # the helper app stays in the project folder
     assert 'cp "$DIR/scripts/link_log.sh"' in text
 
