@@ -177,6 +177,21 @@ Three phone-only summaries (`ios/RingDiaryCore/Sources/RingDiaryCore/WellnessIns
 
 Today's page on the phone asks "How did you feel this morning?" with four faces: Poor, Okay, Good, Great (`ios/RingDiaryCore/Sources/RingDiaryCore/MorningCheckIn.swift`). Once answered, the card folds to one line ("This morning: Good") with Change; tapping the chosen face again clears it. From 14 mornings that have both an answer and a Readiness score in the last 30 days, it says on how many they lined up: Poor with Readiness under 75, Okay with 65 to 84, Good with 75 and up, Great with 80 and up. It is never part of a score and is not sent with the morning note. Kept in `morning-checkins.json` next to `ring.db`. With Ring tab > Display > "Check in before the score" on (off by default), today's page shows this card first and covers its numbers until an answer or "Skip for today" (`CheckInFirst.swift`); the answer and the scores are stored exactly as before.
 
+## Where a score can jump
+
+Most small changes move a score by a point or two, but not all. These are real cases (found in Codex's
+review of the promises, 2026-12-13), kept as tests in `tests/test_scores_jumps.py` so they don't change
+by accident:
+
+- **Sleep:** the first minute of a stage adds that stage's part. A 5-minute record of light sleep scores
+  35; one more minute of deep sleep makes it 50.
+- **Readiness, heart rate:** with resting heart rate as the only part, 1 bpm is worth 5 points, and
+  rounding can add 1 (usual 72.5: 88 bpm scores 8, 89 bpm scores 2). Once a normal range is set, a narrow
+  range makes small changes count more: 55 bpm for 4 weeks, then 57, 57 and 57 scores 80; the same with
+  58 today scores 73.
+- **Activity:** the step that makes an hour reach 250 steps adds an active hour: 249 steps scores 1,
+  250 scores 6.
+
 ## Early-warning nudge
 
 iPhone app only, not part of any score. Source of truth: `body_drift.py`; the phone's copy is `ios/RingKit/Sources/RingScores/BodyDrift.swift`, and both are checked against `ios/RingKit/Tests/RingScoresTests/Golden/body_drift.json`.

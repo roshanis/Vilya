@@ -44,11 +44,6 @@ N10 and D6 once the early-warning notice and the plain data export are merged.)
 - **S7** A reading from a later day never changes the score or the nudge of an earlier day.
 - **S8** Sleep-stage codes the app does not know count as neither sleep nor awake, and the chart
   leaves a gap for them. A night with only unknown codes has no Sleep score.
-- **S9** No cliffs: 1 more step (from 1 step up), 1 more minute of sleep or 1 bpm more never moves
-  a score by more than 6 points. (6 is the most it can be: with resting heart rate as Readiness's only
-  part, 1 bpm is worth 5 points, plus 1 when both scores round the other way; and the step that makes
-  an hour reach 250 steps adds up to 5 to Activity. The owner chose to state this rather than change
-  the scores, 2026-12-13.)
 - **S10** Compared only with you: two people with different usual levels (45 and 72 bpm, 25 and
   80 ms, 35.0 and 36.2 °C, an early sleeper and a night owl) get the same points for the same
   change from their own usual.
@@ -57,6 +52,9 @@ N10 and D6 once the early-warning notice and the plain data export are merged.)
   take it easy.
 - **S13** "Compared with you" uses the median of your own scores on the 28 days before the day
   shown. The day itself never counts, and it needs 7 scored days first.
+
+(There is no S9. It said a 1-unit change never moved a score much, but a score can jump in rare cases;
+the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Where a score can jump".)
 
 ## The early-warning nudge and its notice
 
@@ -129,7 +127,7 @@ N10 and D6 once the early-warning notice and the plain data export are merged.)
 
 | Promise | Mac (Python) | Phone (Swift) |
 |---|---|---|
-| S1 to S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
+| S1 to S8, S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
 | S8 (the chart), S11 to S13 | | `PromiseDisplayTests` (RingDiaryCore) |
 
 The random months come from `tools/make_promise_golden.py`. After a deliberate change to
