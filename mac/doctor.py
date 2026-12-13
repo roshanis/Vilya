@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Setup check (#129): is the Mac side readable, and when did it last hear from the ring?
 
-    .venv/bin/python doctor.py            # checks ring.db next to this file
-    .venv/bin/python doctor.py --db PATH
+    .venv/bin/python mac/doctor.py            # checks ring.db in the project folder
+    .venv/bin/python mac/doctor.py --db PATH
 
 It prints one line per check, OK / CHECK / PROBLEM, and exits 1 when any line is a PROBLEM.
 It only reads: ring.db is opened read-only, it never talks to the ring, never writes a file
@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 OK, CHECK, PROBLEM = "OK", "CHECK", "PROBLEM"
 # The tables every ring.db must have (store.SCHEMA); a missing one means a damaged or foreign file.
 NEEDED_TABLES = ("samples", "sleep_sessions", "sleep_stages", "raw_packets", "sync_runs", "battery_log")
@@ -144,9 +144,20 @@ def check_phone_summary(path: Path, now: datetime):
     return [(OK if now - when <= SYNC_LATE else CHECK, "Phone summary", f"today.json updated {ago(when, now)}")]
 
 
-def check_autosync(agents: Path):
+def check_autosync(agents: Path, home: Path | None = None):
+    """Installed or not. With `home`, also whether the helper app starts the script where it is now:
+    an app built before the scripts moved into scripts/ starts a file that is gone, and syncs nothing."""
     on = (agents / f"{AUTOSYNC_LABEL}.plist").is_file()
-    return [(OK if on else CHECK, "Auto sync", "installed" if on else "not installed (./autosync_install.sh)")]
+    if on and home is not None:
+        launcher = home / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
+        try:
+            stale = str(home / "scripts" / "auto_sync.sh").encode() not in launcher.read_bytes()
+        except OSError:
+            stale = False  # no helper app to read: nothing to say about it here
+        if stale:
+            return [(PROBLEM, "Auto sync", "the helper app points at an old place, so the morning sync does nothing "
+                                           "(./scripts/autosync_install.sh --rebuild-app)")]
+    return [(OK if on else CHECK, "Auto sync", "installed" if on else "not installed (./scripts/autosync_install.sh)")]
 
 
 def run(db_path: Path, home: Path = HERE, agents: Path = LAUNCH_AGENTS, now: datetime | None = None):
@@ -162,7 +173,7 @@ def run(db_path: Path, home: Path = HERE, agents: Path = LAUNCH_AGENTS, now: dat
         db.close()
     lines += check_backups(home / "backups" / "daily", home / "logs" / "backup-status.txt", now)
     lines += check_phone_summary(home / "today.json", now)
-    lines += check_autosync(agents)
+    lines += check_autosync(agents, home)
     return lines
 
 
