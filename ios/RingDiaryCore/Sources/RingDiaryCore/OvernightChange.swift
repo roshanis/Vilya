@@ -85,22 +85,26 @@ public enum OvernightChange {
         return words.joined(separator: " ")
     }
 
-    /// The one reading worth a sentence: one outside its usual range first (resting heart rate, HRV, skin
-    /// temperature, in that order), then a resting heart rate or HRV on one side of its range, else that
-    /// all were in their usual range. Nil when no reading has a range yet.
+    /// The readings worth a sentence: every one outside its usual range first (resting heart rate, HRV,
+    /// skin temperature, in that order; those above and those below are both named), then a resting heart
+    /// rate or HRV on one side of its range, else that all were in their usual range. Nil when no reading
+    /// has a range yet.
     static func readingLine(restingHR: Reading, hrv: Reading, temperature: Reading) -> String? {
         let all: [(name: String, place: Reading.Place?)] = [
             ("resting heart rate", restingHR.place), ("HRV", hrv.place), ("skin temperature", temperature.place),
         ]
         let known = all.filter { $0.place != nil }
         guard !known.isEmpty else { return nil }
-        let outside = known.filter { $0.place == .above || $0.place == .below }
-        if let first = outside.first {
-            let rest = outside.dropFirst()
-            if let second = rest.first, second.place == first.place {
-                return "Your \(first.name) and \(second.name) were \(word(first.place)) your usual range."
-            }
-            return "Your \(first.name) was \(word(first.place)) your usual range."
+        let above = known.filter { $0.place == .above }.map(\.name)
+        let below = known.filter { $0.place == .below }.map(\.name)
+        switch (above.isEmpty, below.isEmpty) {
+        case (false, true): return "Your \(list(above)) \(verb(above)) above your usual range."
+        case (true, false): return "Your \(list(below)) \(verb(below)) below your usual range."
+        case (false, false):
+            // Both directions on one night: name both, so the line never tells half of it.
+            return "Your \(list(above)) \(verb(above)) above your usual range and your \(list(below)) "
+                + "\(verb(below)) below it."
+        case (true, true): break
         }
         if let side = known.first(where: { $0.name != "skin temperature" && ($0.place == .lowSide || $0.place == .highSide) }) {
             return "Your \(side.name) was on the \(side.place == .lowSide ? "lower" : "higher") side of your usual range."
@@ -109,5 +113,11 @@ public enum OvernightChange {
                                 : "Your overnight readings were in your usual range."
     }
 
-    private static func word(_ place: Reading.Place?) -> String { place == .above ? "above" : "below" }
+    /// "HRV", "resting heart rate and HRV", "resting heart rate, HRV and skin temperature".
+    static func list(_ names: [String]) -> String {
+        guard names.count > 2 else { return names.joined(separator: " and ") }
+        return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+
+    private static func verb(_ names: [String]) -> String { names.count == 1 ? "was" : "were" }
 }
