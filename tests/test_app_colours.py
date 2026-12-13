@@ -193,7 +193,7 @@ def test_the_macs_dashboard_keeps_its_own_dark_and_shares_the_light_surfaces():
     # The design system says so in the comment on Surface (Shared/Palette.swift).
     assert "Light mode has the Mac dashboard's page, card and line colours" in DESIGN
     assert "the Mac's dashboard keeps its own dark colours" in DESIGN
-    html = (HERE / "dashboard_template.html").read_text()
+    html = (HERE / "mac" / "dashboard_template.html").read_text()
     light = re.search(r":root\{\s*--bg:#(\w{6});--card:#(\w{6});.*?--line:#(\w{6});", html, re.S)
     assert light, "the dashboard's first :root block changed"
     assert tuple(v.upper() for v in light.groups()) == (

@@ -28,7 +28,7 @@ from conftest import RUN_MARK
 REPO = Path(__file__).resolve().parent.parent
 DAY = date(2026, 11, 15)
 FAST_LADDER = ((signal.SIGINT, 0.5), (signal.SIGTERM, 0.5), (signal.SIGKILL, 0.5))
-PROMPT = (REPO / "note_prompt.txt").read_text(encoding="utf-8")
+PROMPT = (REPO / "mac" / "note_prompt.txt").read_text(encoding="utf-8")
 
 RAW_A = ("Your ring's sleep record last night was {night_length}, from {bedtime} to {wake_time}. "
          "Yesterday your ring counted {steps_yesterday}.")
@@ -188,7 +188,7 @@ sys.exit(morning_note.main(cfg["args"]))
 def write_runner(tmp_path, name, args, candidates=(), argv_log=None, call_limit=2):
     """A script that runs morning_note.main(args) in a child Python with the test paths."""
     cfg = {
-        "repo": str(REPO), "args": list(args), "candidates": [str(c) for c in candidates],
+        "repo": str(REPO / "mac"), "args": list(args), "candidates": [str(c) for c in candidates],
         "workdir": str(note_ai.WORKDIR), "argv_log": str(argv_log) if argv_log else None,
         "note_ai": {"AUTH_LIMIT_S": 2, "CALL_LIMIT_S": call_limit, "CALL_MIN_S": 1,
                     "LADDER": [[int(s), g] for s, g in FAST_LADDER],
@@ -772,10 +772,10 @@ def test_self_test_not_installed(notes):
 
 STUB_PYTHON = """#!/bin/sh
 case "$1" in
-  ring_pin.py) exec "$REAL_PYTHON" "$@" ;;
-  ring_sync.py) echo "made-up sync output"; exit "${STUB_SYNC_EXIT:-0}" ;;
-  build_dashboard.py) echo built >> "$STUB_DIR/builds.txt"; exit "${STUB_DASH_EXIT:-0}" ;;
-  morning_note.py) echo "$*" >> "$STUB_DIR/note-started.txt"; exec sleep "300.$STUB_MARK" ;;
+  mac/ring_pin.py) exec "$REAL_PYTHON" "$@" ;;
+  mac/ring_sync.py) echo "made-up sync output"; exit "${STUB_SYNC_EXIT:-0}" ;;
+  mac/build_dashboard.py) echo built >> "$STUB_DIR/builds.txt"; exit "${STUB_DASH_EXIT:-0}" ;;
+  mac/morning_note.py) echo "$*" >> "$STUB_DIR/note-started.txt"; exec sleep "300.$STUB_MARK" ;;
 esac
 exit 0
 """
@@ -796,14 +796,16 @@ def _good_pin() -> str:
 def _zsh_project(tmp_path, switch=True, sync_exit=0, backup_exit=0, dashboard_exit=0, pin=None, pinned=True):
     proj = tmp_path / "proj"
     (proj / ".venv" / "bin").mkdir(parents=True)
+    (proj / "scripts").mkdir(parents=True)
+    (proj / "mac").mkdir(parents=True)
     stubs = tmp_path / "stub-bin"
     stubs.mkdir()
-    text = (REPO / "auto_sync.sh").read_text(encoding="utf-8")
+    text = (REPO / "scripts" / "auto_sync.sh").read_text(encoding="utf-8")
     assert text.count("{1..70}") == 1
-    (proj / "auto_sync.sh").write_text(text.replace("{1..70}", "{1..2}"), encoding="utf-8")
-    files = {proj / ".venv" / "bin" / "python": STUB_PYTHON, proj / "backup_db.sh": f"#!/bin/sh\nexit {backup_exit}\n",
+    (proj / "scripts" / "auto_sync.sh").write_text(text.replace("{1..70}", "{1..2}"), encoding="utf-8")
+    files = {proj / ".venv" / "bin" / "python": STUB_PYTHON, proj / "scripts" / "backup_db.sh": f"#!/bin/sh\nexit {backup_exit}\n",
              stubs / "sqlite3": STUB_SQLITE, stubs / "osascript": '#!/bin/sh\necho "$*" >> "$STUB_DIR/notified.txt"\n',
-             proj / "ring_pin.py": (REPO / "ring_pin.py").read_text(encoding="utf-8"),
+             proj / "mac" / "ring_pin.py": (REPO / "mac" / "ring_pin.py").read_text(encoding="utf-8"),
              stubs / "stat": "#!/bin/sh\necho 0\n"}
     for path, body in files.items():
         path.write_text(body, encoding="utf-8")
@@ -822,7 +824,7 @@ def _run_zsh(proj, env, args=()):
     """Run auto_sync.sh under zsh. After zsh exits, wait (up to 5 s) for the rest of its process
     group, such as the timestamping logger, to finish writing the log; only then stop what is left."""
     t = time.monotonic()
-    p = subprocess.Popen([shutil.which("zsh"), str(proj / "auto_sync.sh"), *args], env=env, cwd=str(proj),
+    p = subprocess.Popen([shutil.which("zsh"), str(proj / "scripts" / "auto_sync.sh"), *args], env=env, cwd=str(proj),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
         code = p.wait(timeout=15)
@@ -851,7 +853,7 @@ def test_auto_sync_runs_the_note_step_last_and_stops_it(tmp_path):              
     assert code == 0 and elapsed < 15
     assert "ok: battery 80%" in log
     assert "note: stopped after" in log
-    assert _lines(proj / "note-started.txt") == ["morning_note.py --after-sync"]
+    assert _lines(proj / "note-started.txt") == ["mac/morning_note.py --after-sync"]
     assert _lines(proj / "builds.txt") == ["built", "built"]
     assert (proj / "logs" / "last-clean-autosync.txt").exists()
     out = subprocess.run(["ps", "-eo", "args="], capture_output=True, text=True).stdout
@@ -909,7 +911,7 @@ def test_auto_sync_without_a_pin_never_runs_the_sync(tmp_path):
         code, elapsed, log = _run_zsh(proj, env, args)
         assert code == 0 and elapsed < 10
         assert "no ring pinned on this Mac, so not syncing" in log
-        assert ".venv/bin/python read_connected.py --pin" in log
+        assert ".venv/bin/python mac/read_connected.py --pin" in log
         assert "made-up sync output" not in log and "sync failed" not in log
         assert not (proj / "builds.txt").exists() and not (proj / "note-started.txt").exists()
         assert not list((proj / "logs").glob(".fails-*"))  # not counted as a failed morning
@@ -928,7 +930,7 @@ def test_auto_sync_with_a_pin_that_cannot_be_used_never_runs_the_sync(tmp_path):
         assert len(said) == 1 and said[0].endswith(
             f"| not syncing: {proj / 'ring-pin.local.json'}: this ring pin cannot be used (its schema is 2, not 1). "
             "This Mac connects to no ring until it is pinned again. To pin the ring again, run this in Terminal "
-            "on this Mac: .venv/bin/python read_connected.py --pin")
+            "on this Mac: .venv/bin/python mac/read_connected.py --pin")
         assert "made-up sync output" not in log and "sync failed" not in log
         assert not (proj / "builds.txt").exists() and not (proj / "note-started.txt").exists()
         assert not list((proj / "logs").glob(".fails-*"))  # not counted as a failed morning
@@ -943,7 +945,7 @@ def test_auto_sync_logs_an_unusable_pin_on_one_line(tmp_path):
     assert code == 0
     said = [ln for ln in log.splitlines() if "not syncing" in ln]
     assert len(said) == 1 and "(its schema is 'x\\ny\\x0bz', not 1)" in said[0]
-    assert said[0].endswith(".venv/bin/python read_connected.py --pin")
+    assert said[0].endswith(".venv/bin/python mac/read_connected.py --pin")
     assert "\x0b" not in log and not any(ln.startswith("y") for ln in log.splitlines())
 
 
@@ -952,7 +954,7 @@ def test_auto_sync_note_selftest_argument(tmp_path):                           #
     proj, env = _zsh_project(tmp_path, switch=False)
     code, elapsed, log = _run_zsh_with_args(proj, env, ["-psn_0_1", "--note-selftest"])
     assert code == 0
-    assert _lines(proj / "note-started.txt") == ["morning_note.py --self-test-background"]
+    assert _lines(proj / "note-started.txt") == ["mac/morning_note.py --self-test-background"]
     assert not (proj / "builds.txt").exists()                     # no sync, no build
 
 

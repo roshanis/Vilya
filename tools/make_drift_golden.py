@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "mac"))
 import body_drift  # noqa: E402
 
 OUT = ROOT / "ios" / "RingKit" / "Tests" / "RingScoresTests" / "Golden" / "body_drift.json"

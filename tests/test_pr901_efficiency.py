@@ -141,9 +141,9 @@ def test_uart_incremental_cursor_collects_only_matching_packets():
 
 
 def test_auto_sync_sets_busy_timeout_and_filters_null_battery():
-    text = (REPO / "auto_sync.sh").read_text(encoding="utf-8")
+    text = (REPO / "scripts" / "auto_sync.sh").read_text(encoding="utf-8")
     assert text.count("PRAGMA busy_timeout=5000;") == 2
     assert "WHERE percent IS NOT NULL" in text
     if shutil.which("zsh"):
-        res = subprocess.run([shutil.which("zsh"), "-n", str(REPO / "auto_sync.sh")], capture_output=True, text=True)
+        res = subprocess.run([shutil.which("zsh"), "-n", str(REPO / "scripts" / "auto_sync.sh")], capture_output=True, text=True)
         assert res.returncode == 0, res.stderr

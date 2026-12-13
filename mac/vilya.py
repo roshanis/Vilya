@@ -24,7 +24,9 @@ import sqlite3
 import subprocess
 import sys
 
-HERE = Path(__file__).resolve().parent
+MAC = Path(__file__).resolve().parent
+HERE = MAC.parent
+SCRIPTS = HERE / "scripts"
 
 
 def _python_bin() -> str:
@@ -61,7 +63,7 @@ def probe_report() -> dict:
 def _cmd_demo(args: list[str]) -> int:
     open_after = "--open" in args
     rest = [a for a in args if a != "--open"]
-    rc = _run([_python_bin(), str(HERE / "build_dashboard.py"), "--demo", *rest])
+    rc = _run([_python_bin(), str(MAC / "build_dashboard.py"), "--demo", *rest])
     if rc == 0 and open_after and platform.system() == "Darwin":
         _run(["open", str(HERE / "demo-dashboard.html")])
     return rc
@@ -69,35 +71,37 @@ def _cmd_demo(args: list[str]) -> int:
 
 def _cmd_sync(args: list[str]) -> int:
     if args:
-        return _run([_python_bin(), str(HERE / "ring_sync.py"), *args])
-    return _run(["zsh", str(HERE / "ring_sync.sh")])
+        return _run([_python_bin(), str(MAC / "ring_sync.py"), *args])
+    return _run(["zsh", str(SCRIPTS / "ring_sync.sh")])
 
 
 def _cmd_pin(args: list[str]) -> int:
-    return _run([_python_bin(), str(HERE / "read_connected.py"), "--pin", *args])
+    return _run([_python_bin(), str(MAC / "read_connected.py"), "--pin", *args])
 
 
 def _cmd_dashboard(args: list[str]) -> int:
-    return _run([_python_bin(), str(HERE / "build_dashboard.py"), *args])
+    return _run([_python_bin(), str(MAC / "build_dashboard.py"), *args])
 
 
 def _cmd_doctor(args: list[str]) -> int:
-    return _run([_python_bin(), str(HERE / "doctor.py"), *args])
+    return _run([_python_bin(), str(MAC / "doctor.py"), *args])
 
 
 def _cmd_backup(args: list[str]) -> int:
-    return _run(["zsh", str(HERE / "backup_db.sh"), *args])
+    return _run(["zsh", str(SCRIPTS / "backup_db.sh"), *args])
 
 
 def _cmd_export(args: list[str]) -> int:
-    return _run([_python_bin(), str(HERE / "export_csv.py"), *args])
+    return _run([_python_bin(), str(MAC / "export_csv.py"), *args])
 
 
 def _cmd_note(args: list[str]) -> int:
-    return _run([_python_bin(), str(HERE / "morning_note.py"), *args])
+    return _run([_python_bin(), str(MAC / "morning_note.py"), *args])
 
 
 def _cmd_import_phone(args: list[str]) -> int:
+    if str(MAC) not in sys.path:
+        sys.path.insert(0, str(MAC))
     import import_phone_backup
     return import_phone_backup.main(args)
 

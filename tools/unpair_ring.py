@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mac"))
 from bleak import BleakScanner  # noqa: E402
 from CoreBluetooth import CBUUID  # noqa: E402
 
@@ -69,7 +69,7 @@ async def main(do_unpair: bool) -> None:
     await asyncio.sleep(10)
     still = agent.isPeerPaired_(ring) if agent.respondsToSelector_("isPeerPaired:") else "unknown"
     print(f"After unpair: paired={still}, HID entries={hid_entries()}")
-    print("If HID entries are still > 0, use the blueutil fallback; then run ./ring_sync.sh to test a filtered sync.")
+    print("If HID entries are still > 0, use the blueutil fallback; then run ./vilya sync to test a filtered sync.")
 
 
 if __name__ == "__main__":

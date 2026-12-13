@@ -11,9 +11,9 @@ import battery_stats
 import scores
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 
-TEMPLATE = (HERE / "dashboard_template.html").read_text()
+TEMPLATE = (Path(__file__).resolve().parent / "dashboard_template.html").read_text()
 CHART_JS = HERE / "vendor" / "chart.umd.js"  # Chart.js, inlined so the page needs no network
 _UNSAFE_IN_SCRIPT = re.compile(r"</script|<!--", re.IGNORECASE)
 # The vendored file ends with a source-map comment; the page has no .map file next to it
