@@ -1,6 +1,6 @@
 # Scores, version 2
 
-This page describes what `scores.py` computes today (and the phone's port of it, `ios/RingKit/Sources/RingScores`, which must give the same numbers). The method is version 2. Version 2 changed only the HRV and resting heart rate contributors of Readiness; everything else is as in version 1. The method may change again. The scores are simple heuristics chosen for this project. Nobody has checked whether they mean anything beyond the arithmetic below.
+This page describes what `scores.py` computes today (and the phone's port of it, `ios/RingKit/Sources/RingScores`, which must give the same numbers). The rules every score and the early-warning nudge must always keep, and the random-input tests that check them, are in [PROMISES.md](PROMISES.md). The method is version 2. Version 2 changed only the HRV and resting heart rate contributors of Readiness; everything else is as in version 1. The method may change again. The scores are simple heuristics chosen for this project. Nobody has checked whether they mean anything beyond the arithmetic below.
 
 All three scores run from 0 to 100. Each is a weighted mean of a few contributors, each also 0 to 100. If a contributor's inputs are missing, it is left out and the remaining weights are scaled up to fill the gap. If every contributor is missing, the score is empty (shown as no score, not as 0). Scores and contributors are rounded to whole numbers.
 

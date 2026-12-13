@@ -69,6 +69,7 @@ Generator scripts under `tools/` keep Python and Swift aligned without duplicati
 | `tools/make_import_golden.py` | Add-only history import and conflict counting (`HistoryImport`) |
 | `tools/make_scores_golden.py` | Daily Sleep / Readiness / Activity scores (`scores.py` <-> `RingScores`) |
 | `tools/make_drift_golden.py` | Multi-night body-drift early-warning nudge (`body_drift.py` <-> `RingScores`) |
+| `tools/make_promise_golden.py` | 40 random made-up months through the scores and the nudge, with the promises in `docs/PROMISES.md` checked on both sides |
 | `tools/make_note_wording_golden.py` | Plain morning-note sentences (`note_facts.py` <-> `NoteWording`) |
 | `tools/make_dashboard_golden.py` | Dashboard day metrics, trends, and battery overview |
 | `tools/make_e2e_golden.py` | End-to-end raw packet ingest -> SQLite -> scores replay |

@@ -119,7 +119,7 @@ Where things live (all inside the project folder unless noted, and all ignored b
 5. After a sync, `backup_db.sh` checks the database, makes a compacted copy with SQLite's `VACUUM INTO`, checks the copy, compresses it with gzip and checks that, and only then puts it in `backups/daily/` (no new file when nothing changed since the last copy).
 6. `build_dashboard.py` computes the scores (`scores.py`) and writes an HTML page that opens without a network connection. The charting library is bundled in `vendor/`.
 
-More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mac + Swift layout and cross-language golden tests), [docs/PROTOCOL.md](docs/PROTOCOL.md) (the bytes on the wire), [docs/SCORES.md](docs/SCORES.md) (how the scores are computed), [docs/IPHONE.md](docs/IPHONE.md) (the iPhone app), [docs/PROVENANCE.md](docs/PROVENANCE.md) (how the code was written).
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mac + Swift layout and cross-language golden tests), [docs/PROTOCOL.md](docs/PROTOCOL.md) (the bytes on the wire), [docs/SCORES.md](docs/SCORES.md) (how the scores are computed), [docs/PROMISES.md](docs/PROMISES.md) (the rules the scores and the early-warning nudge must always keep, and the tests that check them), [docs/IPHONE.md](docs/IPHONE.md) (the iPhone app), [docs/PROVENANCE.md](docs/PROVENANCE.md) (how the code was written).
 
 ## Privacy
 

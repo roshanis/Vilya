@@ -45,6 +45,22 @@ and to every pull request, however small:
 
 A pull request without these is sent back or reworked before it merges.
 
+## Promises
+
+`docs/PROMISES.md` lists the rules the scores and the early-warning
+nudge must always keep (for example "every score is 0 to 100 or blank"
+and "the nudge never shows before 3 nights in a row").
+`tests/test_promises.py` and the phone's `PromiseGoldenTests` check them.
+
+- Never weaken, skip or delete a promise test to make a change pass.
+- If a change really needs a promise to change, say so at the top of
+  the pull request. It needs the repository owner's OK in a comment of
+  their own, and `docs/PROMISES.md` and its tests change in the same
+  pull request.
+- After a deliberate change to `scores.py` or `body_drift.py`, run
+  `tools/make_promise_golden.py` and check the phone's copy gives the
+  same numbers.
+
 ## Cross-review before merge
 
 No coding agent reviews its own pull request alone. Before Claude merges
