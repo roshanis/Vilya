@@ -23,6 +23,8 @@ The screenshot shows synthetic demo data, not readings from a real person.
 
 ## Try it without a ring
 
+Download the [morning check-in prototype](docs/Vilya-Mornings.html) and open it in a browser to try three fictional mornings offline. This design preview runs independently of the iPhone app.
+
 Demo mode needs no ring and no Bluetooth. It writes made-up data to `demo.db` and builds `demo-dashboard.html` from it.
 
 You need git and Python 3.11 or 3.12. If Terminal says `git` is missing, macOS offers to install the Command Line Tools: accept. Install Python 3.12 from python.org (macOS installer) or with Homebrew (`brew install python@3.12`).

@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Vilya · Morning preview</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--canvas:#eeeae1;--base:#f8f7f2;--card:#fffefa;--ink:#192e2c;--muted:#576866;--hair:#e2e5dd;--accent:#116753;--soft:#e2efe7;--sl:#524f9a;--orange:#a34b2e;--hi:#fff;--primary:#193f38;--hero:#f7ddbd;--sky:#f7ead5;--face:#fffaf0;--sand:#e8c084;--line:#cbd6cb;--shade:#0003;--mid:#df926b;--hill:#ac6660;--near:#634353;--front:#333846}
+:root.dark{color-scheme:dark;--canvas:#0c191a;--base:#102424;--card:#1b3030;--ink:#eff6f1;--muted:#b6c7c1;--hair:#344847;--accent:#84dcb5;--soft:#234c43;--sl:#c2bafd;--orange:#ffb692;--hi:#102724;--primary:#a3e7c7;--hero:#483951;--sky:#262d4b;--face:#263535;--sand:#718099;--line:#4d6a63;--shade:#0008;--mid:#77617a;--hill:#514f6a;--near:#313c52;--front:#202937}
+html,body{margin:0;min-height:100%;font:100%/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--canvas);-webkit-font-smoothing:antialiased}
+body{min-height:100dvh;display:grid;place-items:center;background:radial-gradient(ellipse at 82% 20%,var(--hero),transparent 52%),var(--canvas)}
+button,select{cursor:pointer;min-height:44px;touch-action:manipulation;border:none;background:none;color:inherit;font:inherit;font-weight:600;padding:0;letter-spacing:inherit;border-radius:12px}
+button:active{opacity:.7}button:disabled{opacity:.24;cursor:default}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+h1,h2,h3,p{margin:0}h2,h3{font-weight:650;line-height:1.18;letter-spacing:-.032em}h2{font-size:1.44rem}h3{font-size:1.145rem}p{font-size:.93rem;line-height:1.53}small,.muted{font-size:.835rem;color:var(--muted);line-height:1.44}b,strong{font-weight:650}
+svg{display:block;flex-shrink:0}.row,.between,.brand,.actions,.round,.link,nav,nav button,.pill,.choice,.compact,.go,.metric,.left,.head,.tip{display:flex;align-items:center}.between,.metric,.compact{justify-content:space-between;gap:10px}.row,.link,.left,.actions,.tip{gap:8px}.stack{display:grid;gap:13px}.icon{width:21px;height:21px}.round{justify-content:center;width:44px;flex-shrink:0;border-radius:50%}
+.layout{display:grid;grid-template-columns:minmax(235px,318px) 414px;align-items:center;justify-content:center;gap:clamp(38px,8vw,130px);width:100%;padding:26px}
+.guide{display:grid;gap:28px}.brand{font:500 2rem/1 Georgia,serif;letter-spacing:-.06em;gap:10px}.brand svg{width:33px;height:33px}.brand small{font:550 .7rem/1.2 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.1em;text-transform:uppercase;margin-left:6px;border-left:1px solid var(--line);padding-left:13px}
+h1{font:normal clamp(2.5rem,4.1vw,3.55rem)/1.06 Georgia,serif;letter-spacing:-.055em;margin-bottom:17px;text-wrap:balance}.guide p{color:var(--muted);font-size:1rem;max-width:31ch}.guide .smallprint{font-size:.81rem;max-width:38ch}
+.eyebrow{font-size:.68rem;text-transform:uppercase;letter-spacing:.14em;font-weight:700;color:var(--muted)}.picklist{display:grid;gap:4px;margin:10px 0 0 -12px}
+.choice{width:100%;padding:10px 13px;gap:13px;text-align:left;min-height:56px;border:1px solid transparent;border-radius:16px;font-size:.97rem}.choice[aria-pressed=true]{background:var(--card);box-shadow:0 6px 18px #49331708;border-color:var(--hair)}.choice .tick{margin-left:auto;opacity:0;color:var(--accent)}.choice[aria-pressed=true] .tick{opacity:1}
+.guide .link{font-size:.84rem;font-weight:600}.guide .actions{gap:24px;border-top:1px solid var(--line);padding:9px 0 6px}.mobile{display:none}
+.device{height:clamp(660px,calc(100dvh - 52px),850px);width:100%;box-shadow:0 24px 56px -20px var(--shade),0 0 0 1px #16191421;background:var(--base);border:7px solid #202a29;border-radius:46px;position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto;font-variant-numeric:tabular-nums}
+#screen,.sheet{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;outline:none}#screen::-webkit-scrollbar,.sheet::-webkit-scrollbar{display:none}
+.sky{background:linear-gradient(180deg,var(--sky),var(--hero));position:relative;isolation:isolate;min-height:150px;padding:23px 21px 56px}.sky .art{position:absolute;inset:auto 0 0;width:100%;z-index:-1;height:105px}.headline{font:normal 2.13rem/1.14 Georgia,serif;letter-spacing:-.045em}.sky .sub{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:.8rem;font-weight:500}.sky .sub svg{width:15px;height:15px}.calendar{display:flex;gap:2px}.calendar .round{background:color-mix(in srgb,var(--card) 61%,transparent)}.calendar .round:disabled{opacity:.48}
+.content{padding:0 14px 22px;display:grid;gap:12px;margin-top:-18px;position:relative}.card{border-radius:23px;background:var(--card);border:1px solid var(--hair);padding:19px;min-width:0}
+.ask{text-align:center;padding:20px 15px 8px}.ask h2{font-size:1.32rem;margin:3px auto 17px;letter-spacing:-.035em}.ask .eyebrow{color:var(--accent);font-size:.65rem;margin:0 0 9px}.moods{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.mood{display:grid;justify-items:center;gap:7px;padding:10px 0;background:var(--base);border:1px solid var(--hair);font-size:.82rem;border-radius:17px}.mood svg{width:37px;height:37px}.mood[aria-pressed=true]{border-color:var(--accent);background:var(--soft)}.skip{display:flex;justify-content:center;gap:22px;align-items:center;margin-top:4px;color:var(--muted);font-size:.85rem}.compact{padding:5px 16px;font-size:.87rem}.compact svg{width:26px;height:26px}.compact button{color:var(--accent);min-width:44px}
+.link{color:var(--accent);font-size:.905rem;justify-content:center}.link .icon{width:17px;height:17px}.go{background:var(--primary);color:var(--hi);border-radius:15px;gap:9px;justify-content:center;min-height:48px;font-size:.935rem;width:100%;padding:8px 12px}.score{display:flex;align-items:center;gap:18px}.dial{position:relative;width:110px;flex-shrink:0}.dial svg{width:100%}.dial strong{display:grid;place-content:center;position:absolute;inset:0;font-size:2.52rem;line-height:1;letter-spacing:-.065em;font-weight:600;color:var(--accent)}
+.score h2{font-size:1.17rem}.score p{margin-top:5px;font-size:.9rem;line-height:1.35}.score .link{margin-bottom:-8px;font-size:.875rem;gap:3px}.score .link svg{width:15px}.inset{border-top:1px solid var(--hair);margin-top:17px;padding-top:15px;display:grid;gap:6px}.inset b{font-size:.9rem}.inset p{font-size:.89rem}.inset small{font-size:.8rem}.inset .link{justify-self:start}
+.rows{padding:1px 17px}.metric{width:100%;text-align:left;padding:15px 0;min-height:71px;font-weight:500;border-radius:0}.metric+.metric,.rule{border-top:1px solid var(--hair)}.metric .icon{color:var(--muted);width:16px}.metric .lead{display:grid;grid-template-columns:24px auto;gap:10px;align-items:center}.metric .lead>.icon{width:22px;height:22px;color:var(--accent)}.metric .lead>.moon{color:var(--sl)}.metric .lead>.steps{color:var(--orange)}.metric strong{font-size:1rem;letter-spacing:-.02em}.metric small{display:block;line-height:1.35;font-size:.8rem;margin-top:3px}.metric .val{text-align:right;margin-left:auto;white-space:nowrap;font-weight:620;font-size:1rem;letter-spacing:-.035em}.metric .val small{letter-spacing:0;font-weight:450}.purple{color:var(--sl)}.amber{color:var(--orange)}
+.tip{color:var(--muted);font-size:.775rem;line-height:1.4;align-items:flex-start;padding:3px 9px}.sync-note{padding:12px 14px;border-radius:14px;background:var(--soft);color:var(--ink);font-size:.875rem}
+.tip svg{width:16px;height:16px;margin-top:1px}
+nav{border-top:1px solid var(--hair);background:var(--card);padding:5px 10px max(9px,env(safe-area-inset-bottom));justify-content:space-around;gap:6px}
+nav button{flex:1;justify-content:center;flex-direction:column;gap:4px;font-size:.72rem;color:var(--muted);padding:6px 0}nav button .icon{width:23px;height:23px}nav button[aria-current=page]{color:var(--accent)}nav button[aria-current=page] svg{stroke-width:2.3}
+.wash{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(12,24,25,.42);z-index:4}.wash[hidden]{display:none}.sheet{background:var(--card);border-radius:29px 29px 0 0;max-height:92%;padding:0 21px max(28px,env(safe-area-inset-bottom))}.head{justify-content:space-between;gap:8px;position:sticky;top:0;background:var(--card);z-index:1;padding:18px 0 12px}.head h2{font-size:1.32rem}.head button{background:var(--base)}.sheet h3{margin-top:7px}.sheet .row{flex-wrap:wrap}.terms{display:grid;margin:2px 0}.term{padding:12px 0;border-bottom:1px solid var(--hair);font-size:.92rem}.term:last-child{border-bottom:0}.term strong{font-weight:630}.track{height:6px;border-radius:9px;background:var(--hair);margin-top:8px;overflow:hidden}.track i{display:block;height:100%;background:var(--accent);border-radius:9px}.chart{width:100%;height:auto;overflow:visible}.pair{display:flex;align-items:baseline;gap:9px}.big{font-size:2.1rem;letter-spacing:-.055em;line-height:1.15;color:var(--accent);font-weight:620}.fine{color:var(--muted);font-size:.835rem}.notice{text-align:center;padding:10px 0 0;color:var(--muted);font-size:.8rem}.note{padding:10px 0 2px}.charttext{font-size:11px;fill:var(--muted)}.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+@media(hover:hover){.mood:hover,.choice:hover,.round:hover{background:var(--soft)}.link:hover{text-decoration:underline}.metric:hover{color:var(--accent)}}
+@media(max-width:795px){
+ body{background:var(--base);align-items:start}.layout{display:block;max-width:510px;padding:0}.guide{display:none}.mobile{display:flex;gap:6px;align-items:center;justify-content:space-between;background:var(--card);padding:3px 11px;height:54px;border-bottom:1px solid var(--hair)}.mobile .brand{font-size:1.38rem;gap:5px}.mobile .brand svg{width:24px}.mobile select{font-size:.79rem;padding:5px 2px;min-width:0;max-width:46%;color:var(--muted)}.mobile .actions{gap:0}.device{border:0;border-radius:0;box-shadow:none;height:calc(100dvh - 54px);min-height:310px}.sky{padding-top:18px;min-height:139px}.content{padding-inline:13px}
+}
+@media(max-width:360px){.mobile .brand svg{display:none}.sky{padding-inline:15px}.ask{padding-inline:10px}.moods{gap:4px}.score{gap:10px}.dial{width:87px}.dial strong{font-size:2rem}.metric .lead{gap:5px}.metric{gap:4px}.headline{font-size:1.85rem}.card{padding-inline:13px}.content{padding-inline:9px}.compact{gap:4px}.calendar .round{background:none}}
+@media(max-width:21em){.metric,.score,.compact,.sky .between{flex-wrap:wrap}.moods{grid-template-columns:1fr 1fr}.metric .val{white-space:normal}.device{overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:no-preference){.sheet{animation:slide .2s ease-out}@keyframes slide{from{transform:translateY(22px);opacity:.85}}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="guide" aria-label="Preview options">
+<div class="brand"><span class="mark"></span>Vilya<small>iPhone preview</small></div>
+<div><h1>How does today compare?</h1><p>Pick a sample morning. Answer the check-in or skip it, then see how today compares with your own recent mornings.</p></div>
+<div><div class="eyebrow">Sample morning</div><div id="choices" class="picklist"></div></div>
+<div><div class="actions"><button class="link theme" data-do="theme"></button><button class="link reset" data-do="reset"></button></div><p class="smallprint">All readings are fictional. Your choices stay in this preview and disappear when you reload.</p></div>
+</aside>
+<div class="mobile"><div class="brand"><span class="mark"></span>Vilya</div><select id="scenario" aria-label="Sample morning"><option value="normal">Sample · Regular</option><option value="missing">Sample · Missing night</option><option value="new">Sample · Day 3</option></select><div class="actions"><button class="round theme" data-do="theme"></button><button class="round reset" data-do="reset"></button></div></div>
+<div class="device">
+<main id="screen" tabindex="-1"></main>
+<nav aria-label="Vilya"></nav>
+<div class="wash" hidden><section role="dialog" aria-modal="true" aria-labelledby="detailTitle" class="sheet"></section></div>
+<div role="status" class="sr" id="status"></div>
+</div>
+</div>
+<script>
+'use strict';
+const $=selector=>document.querySelector(selector);
+const paths={
+ sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5 M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
+ moon:'M20.7 15.5A9.2 9.2 0 0 1 8.5 3.3a9.2 9.2 0 1 0 12.2 12.2Z',
+ steps:'M5 15c-1.4-2.5-2.3-6 .6-8.6 3.1-2.7 5.1 3.8 4 7.9L5 15Zm.6 3 4-.6c.9 5.3-4 5.4-4 .6ZM19 11c1.4-2.5 2.3-6-.6-8.6-3.1-2.7-5.1 3.8-4 7.9L19 11Zm-.6 3-4-.6c-.9 5.3 4 5.4 4 .6Z',
+ trend:'M3 19V5m0 14h18M6 14l4-5 4 3 7-8m-4 0h4v4',
+ ring:'M20 12a8 10 30 1 0-16 0 8 10 30 1 0 16 0M17 12a5 7 30 1 1-10 0 5 7 30 1 1 10 0',
+ reset:'M4 5v5h5M4 10a8.5 8.5 0 1 1 1.5 7',
+ right:'m9 5 7 7-7 7',left:'m15 5-7 7 7 7',close:'M6 6l12 12M6 18 18 6',check:'m4 12 5 5L20 6',
+ missing:'M3 3l18 18M8 4a8 8 0 0 1 12 11M4 8a8 8 0 0 0 12 12',early:'M12 21V10m0 5C4 16 3 10 3 7c6 0 9 3 9 8Zm0-4c0-5 3-8 9-8 0 5-3 8-9 8Z',
+ lock:'M6 10h12a1 1 0 0 1 1 1v9H5v-9a1 1 0 0 1 1-1ZM8 10V7a4 4 0 1 1 8 0v3m-4 4v2',
+ cloud:'M7 18H6a4 4 0 1 1 0-8 6 6 0 0 1 12 0 4 4 0 1 1 0 8h-1M12 13v4m0 3v.1'
+};
+function svg(body,box='0 0 24 24',cl=''){return '<svg aria-hidden="true" class="'+cl+'" viewBox="'+box+'" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75">'+body+'</svg>'}
+const ic=k=>svg('<path d="'+paths[k]+'"/>','0 0 24 24','icon '+k);
+const mark=svg('<ellipse cx="16" cy="16" rx="10" ry="14.4" transform="rotate(-33 16 16)"/><ellipse cx="16" cy="16" rx="10" ry="14.4" transform="rotate(33 16 16)"/>','0 0 32 32');
+document.querySelectorAll('.mark').forEach(m=>m.innerHTML=mark);
+const art='<svg class="art" viewBox="0 0 400 105" preserveAspectRatio="none" aria-hidden="true"><circle cx="285" cy="57" r="49" fill="#fff5d8" opacity=".17"/><circle cx="285" cy="57" r="34" fill="#fff5d8" opacity=".28"/><circle cx="285" cy="57" r="22" fill="#fff2c3"/><path fill="var(--sand)" d="M0 72 Q36 68 77 61T164 58Q220 73 269 62T340 59L400 46V105H0Z"/><path fill="var(--mid)" d="M0 65 46 56Q78 46 103 56T185 74Q244 61 272 69T354 56L400 37V105H0Z"/><path fill="var(--hill)" d="M0 42Q38 43 73 64T167 78Q194 73 236 79T325 62Q346 51 400 56V105H0Z"/><path fill="var(--near)" d="M0 61Q48 59 91 77T212 83Q251 80 284 83T400 64V105H0Z"/><path fill="var(--front)" d="M0 70Q57 77 112 88T243 90Q298 81 322 82T400 68V105H0Z"/><path stroke="var(--ink)" opacity=".58" fill="none" stroke-linecap="round" stroke-width="1.3" d="M193 38q4-1 7 3 1-5 6-6m9-11q3 0 5 3 2-4 5-4m-3 17q3-1 5 2 1-3 4-4"/></svg>';
+const names=['Poor','Okay','Good','Great'];
+const scenarios=[['normal','Regular morning','sun'],['missing','Missing overnight data','cloud'],['new','Third day with the ring','early']];
+function face(i){
+ const mouths=['M13 26Q20 18 27 26','M14 25h12','M13 23Q20 31 27 23','M12 22H28Q20 35 12 22Z'];
+ return svg('<circle cx="20" cy="20" r="18" fill="'+['#efc4ae','#f4d89e','#c8e1c4','#9ed5bd'][i]+'" stroke="none"/><g stroke="#293d35" stroke-width="2.2"><path d="'+(i===3?'M11 17q2-5 5 0m8 0q2-5 5 0':'M14 15v2m12-2v2')+'"/><path d="'+mouths[i]+'"/></g>','0 0 40 40')
+}
+// Synthetic history. The extra day keeps each date's retrospective window at 28 days.
+const previous=[81,73,81,84,79,77,86,82,74,78,null,85,80,71,77,82,83,78,76,84,80,73,81,78,85,74,79,82,76];
+const sleepMins=[423,396,424,445,420,414,458,440,410,423,null,444,431,392,418,438,454,419,415,455,427,411,450,422,444,408,420,434,409];
+const feelings=[2,0,2,3,1,2,3,2,1,2,2,null,2,0,1,2,3,1,1,2,null,0,2,2,3,1,2,2,1];
+const valid=a=>a.filter(x=>x!==null);
+function median(a){let v=valid(a).sort((x,y)=>x-y),n=v.length;return n?(v[Math.floor((n-1)/2)]+v[Math.floor(n/2)])/2:null}
+const duration=n=>Math.floor(Math.round(n)/60)+'h '+String(Math.round(n)%60).padStart(2,'0')+'m';
+const delta=(n,unit)=>n===0?'Same as usual':Math.abs(n)+' '+unit+(n>0?' above':' below')+' usual';
+let scenario='normal',tab='Today',past=false,choice=null,skipped=false,editing=false,synced=false;
+let dark=matchMedia('(prefers-color-scheme: dark)').matches;
+const main=$('#screen'),shade=$('.wash'),sheet=$('.sheet');
+const early=()=>scenario==='new',gap=()=>scenario==='missing'&&!synced;
+const pending=()=>!past&&!skipped&&choice===null;
+const sampleTime=()=>synced&&!past?'7:48 AM':'7:42 AM';
+function before(a){return early()?a.slice(-2,past?-1:undefined):a.slice(past?0:-28,past?-1:undefined)}
+function ready(){return past?76:gap()?null:early()?82:84}
+function asleep(){return past?409:gap()?null:early()?430:451}
+function fmtDay(){return past?'Friday, Dec 11':'Saturday, Dec 12'}
+function controls(){
+ document.documentElement.classList.toggle('dark',dark);
+ $('#scenario').value=scenario;
+ $('#choices').innerHTML=scenarios.map(([k,label,i])=>'<button class="choice" data-do="case-'+k+'" aria-pressed="'+(k===scenario)+'">'+ic(i)+label+'<span class="tick">'+ic('check')+'</span></button>').join('');
+ for(const [sel,icon,label] of [['.theme',dark?'sun':'moon',dark?'Light mode':'Dark mode'],['.reset','reset','Reset sample']]){
+  document.querySelectorAll(sel).forEach(el=>{el.setAttribute('aria-label',label);el.innerHTML=ic(icon)+(el.closest('.guide')?label:'')})
+ }
+}
+function sky(){
+ const date=tab==='Today',title=date?(past?'Yesterday':'Today'):tab;
+ const when=past&&date?fmtDay():gap()?'Last sync yesterday, 9:30 PM':(synced?'Sample sync complete · ':'Synced at ')+sampleTime();
+ return '<div class="sky">'+art+'<div class="between"><div><h2 class="headline">'+title+'</h2><div class="sub">'+(gap()&&!(past&&date)?ic('cloud'):ic('check'))+(date&&!past&&!gap()?'Dec 12 · ':'')+when+'</div></div>'+(date?'<div class="calendar"><button class="round" data-do="prev" aria-label="Yesterday, December 11" '+(past?'disabled':'')+'>'+ic('left')+'</button><button class="round" data-do="next" aria-label="Today, December 12" '+(!past?'disabled':'')+'>'+ic('right')+'</button></div>':'')+'</div></div>'
+}
+function checkin(){
+ if(past)return '<div class="card compact" style="min-height:50px"><span class="row">'+face(1)+'Morning check-in</span><strong>Okay</strong></div>';
+ if(!pending()&&!editing)return '<div class="card compact"><span class="row">'+(choice===null?'Check-in skipped':face(choice)+'This morning · '+names[choice])+'</span><button data-do="edit">'+(choice===null?'Check in':'Edit')+'</button></div>';
+ return '<section class="card ask"><div class="eyebrow">Morning check-in · Dec 12</div><h2>How do you feel this morning?</h2><div class="moods">'+names.map((n,i)=>'<button data-do="answer-'+i+'" class="mood" aria-pressed="'+(choice===i)+'">'+face(i)+n+'</button>').join('')+'</div><div class="skip">'+(editing?'<button data-do="cancel">Cancel</button>':'')+'<button data-do="skip">'+(choice===null?'Skip for now':'Clear answer')+'</button></div></section>'
+}
+function whyButton(){return '<button class="link" data-do="why">Why this score? '+ic('right')+'</button>'}
+function syncButton(){return '<button class="go" data-do="sync">'+ic('reset')+'Try sample sync</button>'}
+function hero(){
+ const r=ready();
+ if(r===null)return '<section class="card stack"><h2>Waiting for overnight data</h2><p>Yesterday’s steps can’t tell us how your night went. Try syncing again to see whether your ring recorded it.</p>'+syncButton()+'</section>';
+ if(pending())return synced
+  ? '<div class="tip sync-note">'+ic('check')+'<span><b>Overnight data received.</b> Answer or skip to see Readiness.</span></div>'
+  : '';
+ const last=before(previous).at(-1),m=median(before(previous));
+ const comparison=early()?'<div class="inset"><b>Learning your usual range</b><p>'+ (past?'2':'3')+' of 7 sample mornings recorded. Your eighth morning can be compared with the first seven.</p></div>':'<div class="inset"><div class="between"><b>Compared with you</b><small>'+valid(before(previous)).length+' mornings</small></div><p>'+r+(past?' that morning':' today')+' · '+delta(r-m,'points').toLowerCase()+' (median '+m+').</p><small>Sleep was '+Math.abs(asleep()-Math.round(median(before(sleepMins))))+' min '+(asleep()>=median(before(sleepMins))?'longer':'shorter')+' than your median.</small></div>';
+ return '<section class="card"><div class="score"><div class="dial"><svg viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="48" fill="none" stroke="var(--soft)" stroke-width="8"/><circle cx="55" cy="55" r="48" fill="none" stroke="var(--accent)" stroke-width="8" pathLength="100" stroke-linecap="round" stroke-dasharray="'+r+' 100" transform="rotate(-90 55 55)"/></svg><strong>'+r+'<span class="sr"> out of 100</span></strong></div><div><h2>Readiness</h2><p>'+(early()?'Based on sleep only.':Math.abs(r-last)+' points '+(r>last?'higher':'lower')+' than '+(past?'Thursday':'yesterday')+'.')+'</p>'+whyButton()+'</div></div>'+comparison+'</section>'
+}
+function metric(icon,label,sub,value,action,cls=''){return '<button data-do="'+action+'" class="metric"><span class="lead">'+ic(icon)+'<span><strong>'+label+'</strong><small>'+sub+'</small></span></span><span class="val '+cls+'">'+value+'</span>'+ic('right')+'</button>'}
+function today(){
+ const sl=asleep();
+ return checkin()+hero()+'<section class="card rows">'+metric('moon','Sleep',sl===null?'No night recorded':past?'Thursday night':'Last night',sl===null?'—':duration(sl),'sleep','purple')+metric('steps','Activity',past?'Full day':'As of '+sampleTime(),past?'8,436<small>steps</small>':'642<small>steps</small>','activity','amber')+metric('trend','Through the day','Sleep and movement','','timeline')+'</section><div class="tip">'+ic('lock')+'<span>'+(pending()&&!gap()&&!synced?'Answer or skip to reveal Readiness. ':'')+'The check-in never changes your score. This demo forgets answers on reload.</span></div>'
+}
+function term(label,v,percent){return '<div class="term"><div class="between"><span>'+label+'</span><strong>'+v+'</strong></div>'+(percent===undefined?'':'<div class="track"><i style="width:'+percent+'%"></i></div>')+'</div>'}
+function chart(values){
+ const x=i=>12+46*i,y=v=>15+(90-v)*2.4;
+ let marks='';
+ values.forEach((v,i)=>{
+  if(v!==null){if(i&&values[i-1]!==null)marks+='<path d="M'+x(i-1)+' '+y(values[i-1])+'L'+x(i)+' '+y(v)+'" stroke="var(--accent)" stroke-width="2.5"/>';
+   marks+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3.2" fill="var(--accent)"/>'}
+  marks+='<text x="'+x(i)+'" y="'+(v===null?45:y(v)-9)+'" class="charttext">'+(v??'–')+'</text><text class="charttext" x="'+x(i)+'" y="96">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][i]+'</text>';
+ });
+ return '<svg role="img" aria-label="Readiness from Sunday to Saturday, '+values.map(v=>v??'unavailable').join(', ')+'" class="chart" viewBox="0 0 300 102" text-anchor="middle" fill="none"><path d="M8 80H292" stroke="var(--hair)"/>'+marks+'</svg>';
+}
+function trends(){
+ const history=before(previous),moods=before(feelings),visible=!pending()&&ready()!==null;
+ const scores=history.concat(visible?ready():null),answers=moods.concat(choice);
+ const groups=[[],[]];scores.forEach((r,i)=>{if(r!==null&&answers[i]!==null)groups[+(answers[i]>=2)].push(r)});
+ const n=groups[0].length+groups[1].length,enabled=n>=14&&groups.every(g=>g.length>=4);
+ const vals=[...Array(7).fill(null),...scores].slice(-7);
+ const trend='<section class="card stack"><h2>Readiness this week</h2><div class="pair"><strong class="big">'+median(vals)+'</strong><small>median · '+valid(vals).length+' of 7 days</small></div>'+chart(vals)+'<small>'+(pending()?'Answer or skip on Today to include this morning.':gap()?'Saturday is blank until a night is available.':'Only recorded scores count toward the median.')+'</small></section>';
+ const comparison=enabled?'<p>Median Readiness on days you checked in</p><div>'+[1,0].map(i=>term((i?'Good or Great':'Poor or Okay')+'<small> · '+groups[i].length+' mornings</small>',median(groups[i]),median(groups[i]))).join('')+'</div><p class="fine">'+n+' mornings with both a score and a check-in. This describes your history. It can’t tell you what caused a difference.</p>':'<p>'+n+' of 14 mornings with both a score and a check-in. We need at least four mornings in each group to show a comparison.</p>';
+ return trend+'<section class="card stack"><h2>My patterns</h2>'+comparison+'<button class="link" data-do="method">How are mornings counted? '+ic('right')+'</button></section>';
+}
+function ring(){
+ return '<section class="card stack"><h2>Sample ring</h2><p>'+(gap()?'No overnight readings have arrived.':synced?'Your sample night is available.':'The sample night is up to date.')+'</p>'+(gap()?syncButton():'')+'</section><section class="card stack"><h2>About this preview</h2><p>These sample readings live in this tab. Nothing connects to a ring, writes to Apple Health, or creates a backup.</p><p>Switch samples to explore a missed night or the first few days of wearing a ring.</p><button class="go" data-do="reset">Restart this morning</button></section>';
+}
+function render(reset=true){
+ main.innerHTML=sky()+'<div class="content">'+(tab==='Today'?today():tab==='Trends'?trends():ring())+'</div>';
+ $('nav').innerHTML=['Today','Trends','Ring'].map((name,i)=>'<button data-do="tab-'+name+'" '+(tab===name?'aria-current="page"':'')+'>'+ic(['sun','trend','ring'][i])+name+'</button>').join('');
+ if(reset)main.scrollTop=0;
+}
+function detail(k){
+ const t=asleep(),r=ready();
+ if(k==='why'){
+  const points=early()?[r]:past?[17,19,15,15,10]:[21,20,18,15,10],cap=early()?[100]:[25,25,25,15,10];
+  return ['Why this score?', '<div class="pair"><strong class="big">'+r+'</strong> Readiness out of 100</div><p>'+(early()?'Only sleep is available, so it carries the entire score.':past?'Sleep and heart rate variability contributed the fewest points relative to their weights.':'Compared with yesterday, sleep added 4 points, heart rate variability added 3, and resting heart rate added 1.')+'</p><div>'+points.map((v,i)=>term(['Sleep','Resting heart rate','Heart rate variability','Temperature','Activity balance'][i],v+' / '+cap[i],v/cap[i]*100)).join('')+'</div><small>Illustrative point breakdown. Your check-in has no weight in the calculation.</small>'];
+ }
+ if(k==='sleep')return ['Sleep',t===null?'<p>No overnight data yet. You can still view steps.</p>'+syncButton():'<div class="big">'+duration(t)+'</div><p>'+(early()?'We’re still learning your usual sleep duration.':'Your median over '+valid(before(sleepMins)).length+' recorded nights was '+duration(median(before(sleepMins)))+'.')+'</p>'+term('Fell asleep',past?'12:01 AM':early()?'11:40 PM':'11:19 PM')+term('Woke up','6:50 AM')];
+ if(k==='activity')return ['Activity','<div class="big">'+(past?'8,436':'642')+' steps</div><p>'+(past?'Recorded through Friday evening.':'Recorded by '+sampleTime()+'. The rest of the day is still ahead.')+'</p>'+(r===null?'<small>Steps stay visible when overnight readings are missing.</small>':'')];
+ if(k==='timeline')return ['Through the day','<p>'+fmtDay()+'</p><div>'+(t===null?term('Overnight','No readings'):term('6:50 AM','Woke up'))+term(sampleTime(),'642 steps')+(past?term('12:00 PM','3,215 steps')+term('9:30 PM','8,436 steps'):'')+'</div><small>Each step count is the total up to that time.</small>'];
+ if(k==='method')return ['How comparisons work','<h3>Compared with you</h3><p>Today compares your score and sleep with the median of the prior 28 days. In this sample, comparisons start after seven recorded mornings. Missing nights are left out.</p><h3>My patterns</h3><p>Each morning counts once if you have both a score and an answer. An edit replaces the answer. Skips and gaps don’t count.</p><p>The preview needs 14 paired mornings, including at least four in each group. The median is the middle value after sorting, or the average of the two middle values.</p>'];
+}
+let trigger;
+function show(k,button){
+ const [title,content]=detail(k);trigger=button;
+ sheet.innerHTML='<div class="head"><h2 id="detailTitle">'+title+'</h2><button class="round" aria-label="Close" data-do="close">'+ic('close')+'</button></div><div class="stack">'+content+'</div>';
+ shade.hidden=false;sheet.scrollTop=0;
+ for(const el of [main,$('nav'),$('.guide'),$('.mobile')])el.inert=true;
+ sheet.querySelector('button').focus({preventScroll:true});
+}
+function closeSheet(){
+ if(shade.hidden)return;
+ shade.hidden=true;
+ for(const el of [main,$('nav'),$('.guide'),$('.mobile')])el.inert=false;
+ if(trigger&&trigger.isConnected)trigger.focus({preventScroll:true});
+}
+function reset(s){
+ scenario=s;tab='Today';past=false;choice=null;editing=false;skipped=false;synced=false;
+ controls();render();$('#status').textContent='Sample reset. '+scenarios.find(a=>a[0]===scenario)[1];
+}
+$('#scenario').addEventListener('change',e=>reset(e.target.value));
+document.addEventListener('keydown',e=>{
+ if(shade.hidden)return;
+ if(e.key==='Escape')closeSheet();
+ if(e.key==='Tab'){const buttons=[...sheet.querySelectorAll('button')],i=buttons.indexOf(document.activeElement);e.preventDefault();buttons[(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus()}
+});
+document.addEventListener('click',e=>{
+ if(e.target===shade){closeSheet();return}
+ const b=e.target.closest('[data-do]');if(!b||b.disabled)return;
+ const [action,value]=b.dataset.do.split('-');
+ if(action==='close'){closeSheet();return}
+ if(action==='theme'){dark=!dark;controls();return}
+ if(action==='reset'||action==='case'){reset(value||scenario);return}
+ if(['sleep','activity','why','timeline','method'].includes(action)){show(action,b);return}
+ let msg='';
+ if(action==='tab'){tab=value;past=false;editing=false;msg=value}
+ if(action==='prev'||action==='next'){past=action==='prev';editing=false;msg=fmtDay()}
+ if(action==='answer'){choice=Number(value);editing=false;skipped=false;msg='Check-in saved in the preview. '+names[choice]+'.'}
+ if(action==='skip'){choice=null;skipped=true;editing=false;msg='No answer recorded.'}
+ if(action==='edit')editing=true;
+ if(action==='cancel')editing=false;
+ if(action==='sync'){closeSheet();synced=true;tab='Today';past=false;msg=pending()?'Overnight data received. Answer or skip to see Readiness.':'Sample night received.'}
+ render();main.focus({preventScroll:true});$('#status').textContent=msg;
+});
+reset('normal');
+</script>
+</body>
+</html>

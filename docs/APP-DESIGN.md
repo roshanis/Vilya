@@ -11,6 +11,29 @@ names, and no copied competitor screens.
 
 ---
 
+### Morning experience preview
+
+Download [Vilya-Mornings.html](Vilya-Mornings.html) and open it in a browser.
+This standalone prototype shows a proposed Today screen. It uses fictional
+readings, keeps answers in memory and resets when you reload. It never connects
+to a ring. The native app and its scoring rules are unchanged.
+
+The preview’s warm landscape is a candidate visual direction distinct from the monochrome design specified in Section 0.
+
+| Sample morning | What to try | What to look for |
+| --- | --- | --- |
+| Regular morning | Choose **Good**, then **Why this score?** | Readiness is 84, up 8 from yesterday and 5 above the median of the prior 27 recorded mornings. Editing or clearing the answer leaves 84 unchanged. |
+| Missing overnight data | Skip the check-in, then choose **Try sample sync** | Steps remain visible without a score. The simulated sync fills the gap. |
+| Third day with the ring | Answer, then open **Trends** | The score uses sleep alone. The app shows progress while it learns what is usual for you. |
+
+**My patterns** compares median Readiness for two groups of mornings, Good or
+Great and Poor or Okay. This preview requires 14 mornings with both an answer
+and a score, including at least four in each group. Skips and missing scores
+do not count. These thresholds and the sample point breakdown are design
+proposals.
+
+---
+
 ## 0. The idea in one paragraph
 
 The owner picked **07 Through the day**. It works for six reasons, and this spec turns them into the rules for every
