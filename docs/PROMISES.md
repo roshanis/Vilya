@@ -45,7 +45,10 @@ N10 and D6 once the early-warning notice and the plain data export are merged.)
 - **S8** Sleep-stage codes the app does not know count as neither sleep nor awake, and the chart
   leaves a gap for them. A night with only unknown codes has no Sleep score.
 - **S9** No cliffs: 1 more step (from 1 step up), 1 more minute of sleep or 1 bpm more never moves
-  a score by more than 2 points.
+  a score by more than 6 points. (6 is the most it can be: with resting heart rate as Readiness's only
+  part, 1 bpm is worth 5 points, plus 1 when both scores round the other way; and the step that makes
+  an hour reach 250 steps adds up to 5 to Activity. The owner chose to state this rather than change
+  the scores, 2026-12-13.)
 - **S10** Compared only with you: two people with different usual levels (45 and 72 bpm, 25 and
   80 ms, 35.0 and 36.2 °C, an early sleeper and a night owl) get the same points for the same
   change from their own usual.
