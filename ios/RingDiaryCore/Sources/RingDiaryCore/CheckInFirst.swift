@@ -34,6 +34,19 @@ public enum CheckInFirst {
         }
     }
 
+    /// The answer to use for `day`: what the check-in card last reported counts only for the day it was
+    /// reported for. Any other day (midnight with the app open, the next morning) starts as unknown, so a
+    /// new day's numbers are covered from its first frame.
+    public static func answer(for day: String, reportedDay: String?, reported: Answer) -> Answer {
+        reportedDay == day ? reported : .unknown
+    }
+
+    /// Whether a report should count as a skip for the day: an answer that was given and then cleared
+    /// ("Change", then the chosen face again). The numbers were already seen, so they stay shown.
+    public static func clearedAfterAnswer(was: Answer, now: Answer) -> Bool {
+        was == .answered && now == .notYet
+    }
+
     public static let prompt = "How do you feel this morning?"
     public static let waitingLine = "Today's numbers are ready. Answer first, or skip to see them now."
     public static let skip = "Skip for today"
@@ -41,5 +54,5 @@ public enum CheckInFirst {
     public static let spokenCovered = "Today's numbers are covered until you check in or skip."
     /// The switch and its footnote on the Ring tab.
     public static let switchTitle = "Check in before the score"
-    public static let switchNote = "Today asks how you feel before it shows the morning's numbers. You can always skip."
+    public static let switchNote = "Today asks how you feel before it shows the morning's numbers, and you can always skip."
 }

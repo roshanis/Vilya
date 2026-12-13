@@ -31,6 +31,20 @@ final class CheckInFirstTests: XCTestCase {
         XCTAssertTrue(waits(answer: .unknown))
     }
 
+    func testAnAnswerCountsOnlyForTheDayItWasReportedFor() {
+        XCTAssertEqual(CheckInFirst.answer(for: "2026-12-13", reportedDay: "2026-12-13", reported: .answered), .answered)
+        // Yesterday's answer never uncovers today, not even for one frame.
+        XCTAssertEqual(CheckInFirst.answer(for: "2026-12-13", reportedDay: "2026-12-12", reported: .answered), .unknown)
+        XCTAssertEqual(CheckInFirst.answer(for: "2026-12-13", reportedDay: nil, reported: .answered), .unknown)
+        XCTAssertTrue(waits(answer: CheckInFirst.answer(for: "2026-12-13", reportedDay: "2026-12-12", reported: .answered)))
+    }
+
+    func testClearingAnAnswerDoesNotCoverNumbersAlreadySeen() {
+        XCTAssertTrue(CheckInFirst.clearedAfterAnswer(was: .answered, now: .notYet))
+        XCTAssertFalse(CheckInFirst.clearedAfterAnswer(was: .unknown, now: .notYet))
+        XCTAssertFalse(CheckInFirst.clearedAfterAnswer(was: .answered, now: .answered))
+    }
+
     func testWordingStaysPlain() {
         for text in [CheckInFirst.prompt, CheckInFirst.waitingLine, CheckInFirst.skip, CheckInFirst.spokenCovered,
                      CheckInFirst.switchTitle, CheckInFirst.switchNote] {

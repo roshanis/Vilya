@@ -14,7 +14,11 @@ def test_off_unless_turned_on_and_the_rule_is_the_core_one():
     ring = _code(APP / "RingScreen.swift")
     assert "@AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false" in ring
     assert "Toggle(CheckInFirst.switchTitle, isOn: $checkInFirst)" in ring
-    assert CARDS.count("CheckInFirst.waits(") == 1
+    # One decision for the dashboard and for the phone summary shown before it: the Core rule, with the
+    # answer counted only for the day it was reported for.
+    assert TODAY.count("CheckInFirst.waits(") == 1 and TODAY.count("checkInWaits(day:") == 3
+    assert TODAY.count("CheckInFirst.answer(for: day, reportedDay: checkInAnswerDay, reported: checkInAnswer)") == 2
+    assert "Text(CheckInFirst.switchTitle" not in ring and "CheckInFirst.switchNote" in ring
     core = _code(CORE / "CheckInFirst.swift")
     for word in ["import SQLite", "RingKit", "FileManager", "URLSession"]:
         assert word not in core, word
@@ -27,7 +31,8 @@ def test_the_check_in_comes_first_and_everything_else_is_covered_not_removed():
     # One card while waiting, one when not: never both, never neither.
     assert CARDS.count("MorningCheckInCard(") == 2 and "if isToday, !waiting {" in CARDS
     tail = CARDS[CARDS.index('.id("tags")'):]
-    for line in [".redacted(reason: waiting ? .placeholder : [])", ".allowsHitTesting(!waiting)",
+    # Privacy mode stays honoured inside the group, with the check-in on or off.
+    for line in [".redacted(reason: (privacyMode || waiting) ? .placeholder : [])", ".allowsHitTesting(!waiting)",
                  ".accessibilityHidden(waiting)"]:
         assert line in tail, line
     # Every card of the page is still built inside the covered group.
@@ -42,9 +47,28 @@ def test_skip_is_always_offered_while_waiting_and_counts_for_the_day():
     waiting = card[card.index("if waiting {"):]
     assert "Button(CheckInFirst.skip) { onSkip() }" in waiting
     assert "onSkip: { checkInSkippedDay = page.iso }" in CARDS
+    assert CARDS.count("onAnswer: { noteCheckIn($0, day: page.iso) }") == 2
+    assert "if CheckInFirst.clearedAfterAnswer(was: was, now: answer) { checkInSkippedDay = day }" in TODAY
     # Today learns the answer after each read and each pick, and an unreadable file reports as such.
     assert card.count("report()") >= 4
     assert "return onAnswer(.unreadable)" in card
+
+
+def test_the_phone_summary_shown_before_the_dashboard_waits_too_and_honours_privacy_mode():
+    phone = _body(TODAY, "func phoneContent(")
+    fallback = phone[phone.index("} else if let s = ring.phoneSummary {"):phone.index("} else if dash.failed {\n            PageHeader")]
+    assert "let waiting = checkInWaits(day: day, isToday: true)" in fallback
+    card = fallback.index("MorningCheckInCard(")
+    cards = fallback.index("summaryCards(s, proxy: proxy)")
+    assert fallback.index("if waiting {") < card < cards
+    after = fallback[cards:]
+    for line in [".redacted(reason: (privacyMode || waiting) ? .placeholder : [])", ".allowsHitTesting(!waiting)",
+                 ".accessibilityHidden(waiting)"]:
+        assert line in after, line
+    assert "onSkip: { checkInSkippedDay = day }" in fallback
+    # The Mac's summary is another path and is left as it was.
+    mac = _body(TODAY, "func macContent(")
+    assert "checkInWaits" not in mac and "MorningCheckInCard(" not in mac
 
 
 def test_docs_and_the_screenshot():

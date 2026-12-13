@@ -114,7 +114,8 @@ struct RingScreen: View {
                     } header: {
                         Text("Display").foregroundStyle(Ink.secondary)
                     } footer: {
-                        Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged.")
+                        Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged. "
+                             + "\(CheckInFirst.switchTitle): \(CheckInFirst.switchNote)")
                             .foregroundStyle(Ink.secondary)
                     }
                     .listRowBackground(Surface.card)

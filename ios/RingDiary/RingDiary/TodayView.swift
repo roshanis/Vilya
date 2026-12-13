@@ -110,6 +110,26 @@ struct TodayView: View {
     @AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false
     @AppStorage(CheckInFirst.skippedDayKey) private var checkInSkippedDay = ""
     @State private var checkInAnswer = CheckInFirst.Answer.unknown
+    /// The day `checkInAnswer` was reported for: it counts for that day only.
+    @State private var checkInAnswerDay: String? = nil
+
+    /// The check-in card's report for `day`. An answer cleared after it was given counts as a skip, so
+    /// numbers already seen are not covered again.
+    private func noteCheckIn(_ answer: CheckInFirst.Answer, day: String) {
+        let was = CheckInFirst.answer(for: day, reportedDay: checkInAnswerDay, reported: checkInAnswer)
+        if CheckInFirst.clearedAfterAnswer(was: was, now: answer) { checkInSkippedDay = day }
+        checkInAnswer = answer
+        checkInAnswerDay = day
+    }
+
+    /// Whether `day`'s numbers wait for the check-in (CheckInFirst), on the dashboard and on the phone
+    /// summary shown before the dashboard is read.
+    private func checkInWaits(day: String, isToday: Bool, demoCheckIn: Bool = false) -> Bool {
+        CheckInFirst.waits(enabled: checkInFirst || demoCheckIn, isToday: isToday,
+                           sample: ring.isDemo && !demoCheckIn,
+                           answer: CheckInFirst.answer(for: day, reportedDay: checkInAnswerDay, reported: checkInAnswer),
+                           skippedDay: checkInSkippedDay, day: day)
+    }
 
     private var sectionSpacing: CGFloat { compactDashboard ? Space.m : Space.xl }
 
@@ -240,7 +260,20 @@ struct TodayView: View {
             PageHeader(title: "Today", subtitle: ring.lastSync.map { RingWording.fromRing(syncedAt: $0.at) },
                        updating: ring.isSyncing)
             banners
-            summaryCards(s, proxy: proxy)
+            // The same check-in decision as the dashboard, so this page never shows the morning's numbers
+            // first. It is today's page by its title; Privacy mode covers it as well.
+            let day = String(WallClock.isoMinute(DashboardDates.fixedNow ?? Date()).prefix(10))
+            let waiting = checkInWaits(day: day, isToday: true)
+            if waiting {
+                MorningCheckInCard(day: day, trends: [], saves: !ring.isDemo, readsFile: !ring.isDemo, waiting: true,
+                                   onAnswer: { noteCheckIn($0, day: day) }, onSkip: { checkInSkippedDay = day })
+            }
+            Group {
+                summaryCards(s, proxy: proxy)
+            }
+            .redacted(reason: (privacyMode || waiting) ? .placeholder : [])
+            .allowsHitTesting(!waiting)
+            .accessibilityHidden(waiting)
         } else if dash.failed {
             PageHeader(title: "Today", subtitle: nil)
             banners
@@ -319,14 +352,12 @@ struct TodayView: View {
         // With "Check in before the score" on, today's page asks first and keeps its numbers covered until
         // an answer or Skip (CheckInFirst). The sample screen "checkin-first" shows that state.
         let demoCheckIn = ring.isDemo && model.demoScreen == "checkin-first"
-        let waiting = CheckInFirst.waits(enabled: checkInFirst || demoCheckIn, isToday: isToday,
-                                         sample: ring.isDemo && !demoCheckIn, answer: checkInAnswer,
-                                         skippedDay: checkInSkippedDay, day: page.iso)
+        let waiting = checkInWaits(day: page.iso, isToday: isToday, demoCheckIn: demoCheckIn)
         VStack(alignment: .leading, spacing: sectionSpacing) {
             if isToday, waiting {
                 MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
                                    saves: live && !ring.isDemo, readsFile: !ring.isDemo, waiting: true,
-                                   onAnswer: { checkInAnswer = $0 }, onSkip: { checkInSkippedDay = page.iso })
+                                   onAnswer: { noteCheckIn($0, day: page.iso) }, onSkip: { checkInSkippedDay = page.iso })
                     .id("checkin")
             }
             Group {
@@ -359,7 +390,7 @@ struct TodayView: View {
                 // Near the top, folded to one line once answered (docs/SCORES.md "Morning check-in").
                 MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
                                    saves: live && !ring.isDemo, readsFile: !ring.isDemo,
-                                   onAnswer: { checkInAnswer = $0 })
+                                   onAnswer: { noteCheckIn($0, day: page.iso) })
                     .id("checkin")
             }
             if live, isToday, !ring.isDemo {
@@ -435,7 +466,7 @@ struct TodayView: View {
             }
             .id("tags")
             }
-            .redacted(reason: waiting ? .placeholder : [])
+            .redacted(reason: (privacyMode || waiting) ? .placeholder : [])
             .allowsHitTesting(!waiting)
             .accessibilityHidden(waiting)
         }
