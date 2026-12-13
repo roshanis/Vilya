@@ -25,6 +25,7 @@ def test_the_cross_review_rule_is_in_both_rule_files():
     assert "| Google Antigravity | Codex and Claude |" in agents
     assert "| Codex | Google Antigravity and Claude |" in agents
     assert "| Claude | Google Antigravity and Codex |" in agents
+    assert "only\n  the repository owner may waive a missing review" in agents or "waive a missing review" in agents
 
 
 def test_the_readme_names_what_the_ring_tab_offers():

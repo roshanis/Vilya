@@ -64,6 +64,9 @@ agents who did not author it:
 - Only Claude merges into `main`, after both peer reviews are on the
   pull request (and any blocking findings are resolved or explicitly
   waived by the repository owner).
+- When a reviewer agent does not answer, the pull request waits; only
+  the repository owner may waive a missing review, in a comment of
+  their own.
 
 ## Content rules
 
