@@ -186,13 +186,16 @@ struct ScoreHero: View {
     @MainActor private static var demoCardOpened = false
     @Environment(\.dynamicTypeSize) var typeSize
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.redactionReasons) private var redactionReasons
     @State var noteExpanded = false
     @State var explainer: ExplainerRequest? = nil
     @State var pointsRequest: ScorePointsRequest? = nil
 
     /// The first score's parts as points, when they are known and the score is not in progress.
     private var leadPoints: ScorePointsRequest? {
-        guard let lead = scores.first, !lead.inProgress, let block = leadBlock,
+        // With Privacy mode on the page shows placeholders, so the sheet with its numbers is not offered.
+        guard !redactionReasons.contains(.placeholder),
+              let lead = scores.first, !lead.inProgress, let block = leadBlock,
               let points = ScorePoints.compute(score: lead.score,
                                                parts: block.parts.map { (name: $0.name, value: $0.value) })
         else { return nil }
@@ -205,9 +208,9 @@ struct ScoreHero: View {
     /// whose 28 earlier days were not all read (as the usual line).
     private var overnightLine: String? {
         guard let dayISO, usualWindowLoaded, let day = trends.first(where: { $0.iso == dayISO }) else { return nil }
-        let earlier = trends.filter { $0.iso < dayISO }.sorted { $0.iso < $1.iso }.compactMap(\.asleepMinutes)
         return OvernightChange.sentence(
-            asleepMinutes: day.asleepMinutes, earlierAsleep: earlier,
+            day: dayISO, asleepMinutes: day.asleepMinutes,
+            nights: trends.map { OvernightChange.Night(iso: $0.iso, asleepMinutes: $0.asleepMinutes) },
             restingHR: .init(value: day.restingHR, usual: day.restingBand),
             hrv: .init(value: day.hrv, usual: day.hrvBand),
             temperature: .init(value: day.temp, usual: day.tempBand))

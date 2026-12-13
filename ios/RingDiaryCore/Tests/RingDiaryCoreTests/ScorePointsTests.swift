@@ -76,6 +76,38 @@ final class ScorePointsTests: XCTestCase {
         }
     }
 
+    func testTheSummarySaysMostOnlyForMoreThanHalfTheLoss() {
+        // Codex's case: 85 from 88, 88, 80, 88, 70 loses 3 points from each part.
+        let even = ScorePoints.compute(score: 85, parts: [("resting_hr", 88), ("hrv", 88), ("temperature", 80),
+                                                         ("sleep", 88), ("activity_balance", 70)])!
+        XCTAssertEqual(even.rows.map(\.lost), [3, 3, 3, 3, 3])
+        XCTAssertEqual(even.summary, "The missing 15 points were spread evenly across 5 parts.")
+        // One part holds back more than half.
+        let one = ScorePoints.compute(score: 88, parts: [("resting_hr", 60), ("hrv", 100), ("temperature", 100),
+                                                        ("sleep", 96), ("activity_balance", 90)])!
+        XCTAssertEqual(one.summary, "Most of the missing 12 points came from resting heart rate.")
+        // No one or two parts pass half: the largest share, never "most".
+        let spread = ScorePoints.compute(score: 80, parts: [("resting_hr", 76), ("hrv", 80), ("temperature", 80),
+                                                           ("sleep", 84), ("activity_balance", 80)])!
+        XCTAssertEqual(spread.rows.map(\.lost), [6, 5, 4, 3, 2])
+        XCTAssertEqual(spread.summary, "Most of the missing 20 points came from resting heart rate and HRV balance.")
+        let flat = ScorePoints.compute(score: 85, parts: [("resting_hr", 84), ("hrv", 88), ("temperature", 80),
+                                                         ("sleep", 88), ("activity_balance", 80)])!
+        XCTAssertEqual(flat.rows.map(\.lost), [4, 3, 3, 3, 2])
+        XCTAssertEqual(flat.summary, "The largest share of the missing 15 points came from resting heart rate.")
+        // Whatever it names with "most" really is more than half.
+        var seed: UInt64 = 7
+        func next() -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % 101) }
+        for _ in 0..<500 {
+            let parts = ["resting_hr", "hrv", "temperature", "sleep", "activity_balance"].map { (name: $0, value: next()) }
+            let exact = parts.reduce(0.0) { $0 + Double(ScorePoints.weights[$1.name]! * $1.value) } / 100
+            let p = ScorePoints.compute(score: Int(exact.rounded()), parts: parts)!
+            guard p.summary.hasPrefix("Most of") else { continue }
+            let named = p.rows.filter { p.summary.contains(ScorePoints.inSentence($0.label)) }
+            XCTAssertGreaterThan(named.reduce(0) { $0 + $1.lost } * 2, 100 - p.score, p.summary)
+        }
+    }
+
     func testNothingToShow() {
         XCTAssertNil(ScorePoints.compute(score: nil, parts: readiness))
         XCTAssertNil(ScorePoints.compute(score: 84, parts: []))

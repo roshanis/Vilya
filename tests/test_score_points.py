@@ -52,7 +52,11 @@ def test_the_sheet_only_shares_out_the_score_on_the_page():
         assert word not in sheet.lower(), word
     cards = _code(APP / "DashboardCards.swift")
     assert "ScorePoints.compute(score: lead.score," in cards
-    assert "guard let lead = scores.first, !lead.inProgress, let block = leadBlock" in cards
+    assert "let lead = scores.first, !lead.inProgress, let block = leadBlock" in cards
+    # Privacy mode (placeholders on the page): the sheet with its numbers is not offered.
+    assert "guard !redactionReasons.contains(.placeholder)," in cards
+    # The sheet opens on past days too, so its total is never called "Today".
+    assert 'Text("Total")' in sheet and 'Text("Today")' not in sheet
     assert 'Text("Why this score?")' in cards
     assert "ScorePointsSheet(request: r)" in cards
     # The score cards keep their contributor bars.
@@ -71,7 +75,9 @@ def test_the_docs_say_what_the_sheet_does():
 def test_the_overnight_sentence_reads_only_what_the_page_already_has():
     cards = _code(APP / "DashboardCards.swift")
     assert "OvernightChange.sentence(" in cards
-    assert "trends.filter { $0.iso < dayISO }" in cards
+    assert "nights: trends.map { OvernightChange.Night(iso: $0.iso, asleepMinutes: $0.asleepMinutes) }" in cards
+    # The 1 to 28 day cut-off is by date, in the core, before missing nights are dropped.
+    assert "(1...windowNights).contains(daysBack)" in _code(CORE / "OvernightChange.swift")
     assert "guard let dayISO, usualWindowLoaded, let day = trends.first" in cards
     change = _code(CORE / "OvernightChange.swift")
     for word in ["import SQLite", "RingKit", "UserDefaults", "FileManager", "URLSession"]:

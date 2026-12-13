@@ -55,7 +55,7 @@ struct ScorePointsSheet: View {
                 }
                 Hairline()
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Today").font(DashFont.body.weight(.semibold)).foregroundStyle(Ink.primary)
+                    Text("Total").font(DashFont.body.weight(.semibold)).foregroundStyle(Ink.primary)
                     Spacer(minLength: Space.s)
                     Text(points.totalLine)
                         .font(DashFont.body.weight(.semibold).monospacedDigit())

@@ -36,23 +36,42 @@ public enum OvernightChange {
     /// A difference under this many minutes reads as "about as long as your usual".
     public static let sameMinutes = 15
 
+    /// A night before the day shown: the day it ended on and its time asleep (nil when there was none).
+    public struct Night: Equatable, Sendable {
+        public let iso: String
+        public let asleepMinutes: Int?
+
+        public init(iso: String, asleepMinutes: Int?) {
+            self.iso = iso
+            self.asleepMinutes = asleepMinutes
+        }
+    }
+
     /// The sentence(s), or nil when there is nothing to compare with yet.
     /// - Parameters:
-    ///   - asleepMinutes: last night's time asleep.
-    ///   - earlierAsleep: time asleep on the nights before, newest last (only the last 28 count; the caller
-    ///     passes nights strictly before the day shown).
-    public static func sentence(asleepMinutes: Int?, earlierAsleep: [Int], restingHR: Reading, hrv: Reading,
-                                temperature: Reading) -> String? {
+    ///   - day: the day shown.
+    ///   - asleepMinutes: its night's time asleep.
+    ///   - nights: the other nights the caller holds, in any order. Only nights that ended 1 to 28 calendar
+    ///     days before `day` count, by date and before missing ones are dropped (as `UsualComparison`), so
+    ///     a gap never pulls in an older night.
+    public static func sentence(day: String, asleepMinutes: Int?, nights: [Night], restingHR: Reading,
+                                hrv: Reading, temperature: Reading) -> String? {
         var parts: [String] = []
-        if let line = sleepLine(asleepMinutes: asleepMinutes, earlierAsleep: earlierAsleep) { parts.append(line) }
+        if let line = sleepLine(day: day, asleepMinutes: asleepMinutes, nights: nights) { parts.append(line) }
         if let line = readingLine(restingHR: restingHR, hrv: hrv, temperature: temperature) { parts.append(line) }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
-    static func sleepLine(asleepMinutes: Int?, earlierAsleep: [Int]) -> String? {
-        let earlier = earlierAsleep.suffix(windowNights).filter { $0 > 0 }
-        guard let asleepMinutes, asleepMinutes > 0, earlier.count >= minimumNights else { return nil }
-        let delta = asleepMinutes - UsualComparison.median(Array(earlier))
+    static func sleepLine(day: String, asleepMinutes: Int?, nights: [Night]) -> String? {
+        guard let asleepMinutes, asleepMinutes > 0, let target = DayFormatters.parse(day) else { return nil }
+        let earlier: [Int] = nights.compactMap { night in
+            guard let minutes = night.asleepMinutes, minutes > 0, let date = DayFormatters.parse(night.iso)
+            else { return nil }
+            let daysBack = Int((target.timeIntervalSince(date) / 86_400).rounded())
+            return (1...windowNights).contains(daysBack) ? minutes : nil
+        }
+        guard earlier.count >= minimumNights else { return nil }
+        let delta = asleepMinutes - UsualComparison.median(earlier)
         if abs(delta) < sameMinutes { return "You slept about as long as your usual." }
         return "You slept \(duration(abs(delta))) \(delta > 0 ? "longer" : "less") than your usual."
     }
