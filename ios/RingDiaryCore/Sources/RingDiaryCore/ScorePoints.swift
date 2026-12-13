@@ -39,11 +39,16 @@ public struct ScorePoints: Equatable, Sendable {
     /// "84 of 100 points".
     public var totalLine: String { "\(score) of 100 points" }
 
-    /// One sentence on where the missing points went. It says "most" only when the parts it names held
-    /// back more than half of them: "Most of the missing 16 points came from HRV balance and previous
-    /// night." Otherwise "The largest share of the missing 15 points came from HRV balance.", or, when
-    /// every part that held back points held back the same number, "The missing 15 points were spread
-    /// evenly across 5 parts." A full score reads "Every part gave all its points."
+    /// One sentence on where the missing points went. It never says more than the rows show:
+    /// - "Every part gave all its points." for a full score, "The missing 4 points came from HRV balance."
+    ///   when one part held back all of them, "… were spread evenly across 5 parts." when every part that
+    ///   held back points held back the same number.
+    /// - "Most of the missing 16 points came from HRV balance and previous night." only when the one or two
+    ///   parts it names held back more than half.
+    /// - "The largest share of the missing 15 points came from resting heart rate." only when one part alone
+    ///   held back the most.
+    /// - Otherwise the parts tied for the most are all named: "The missing 15 points were split across 4
+    ///   parts, led by resting heart rate, HRV balance and previous night."
     public var summary: String {
         let missing = 100 - score
         let lossy = rows.filter { $0.lost > 0 }
@@ -53,15 +58,25 @@ public struct ScorePoints: Equatable, Sendable {
         if lossy.allSatisfy({ $0.lost == first.lost }) {
             return "\(points) were spread evenly across \(lossy.count) parts."
         }
-        // The first row alone, or with the second when the two together pass half and the first alone does not.
-        var named = [first]
-        if first.lost * 2 <= missing, lossy[1].lost < first.lost || lossy.count == 2 || lossy[2].lost < lossy[1].lost {
-            named.append(lossy[1])
+        let leaders = lossy.filter { $0.lost == first.lost }
+        func names(_ rows: [Row]) -> String {
+            let labels = rows.map { Self.inSentence($0.label) }
+            return labels.count <= 2 ? labels.joined(separator: " and ")
+                                     : labels.dropLast().joined(separator: ", ") + " and " + labels[labels.count - 1]
         }
-        let total = named.reduce(0) { $0 + $1.lost }
-        let names = Self.inSentence(named.map(\.label).joined(separator: " and "))
-        if total * 2 > missing { return "Most of the missing \(missing) points came from \(names)." }
-        return "The largest share of the missing \(missing) points came from \(Self.inSentence(first.label))."
+        func most(_ rows: [Row]) -> String? {
+            rows.reduce(0) { $0 + $1.lost } * 2 > missing
+                ? "Most of the missing \(missing) points came from \(names(rows))." : nil
+        }
+        if leaders.count == 1 {
+            if let line = most([first]) { return line }
+            // With the runner-up, when it is alone in second place.
+            let second = lossy[1]
+            if lossy.count == 2 || lossy[2].lost < second.lost, let line = most([first, second]) { return line }
+            return "The largest share of the missing \(missing) points came from \(names([first]))."
+        }
+        if leaders.count == 2, let line = most(leaders) { return line }
+        return "\(points) were split across \(lossy.count) parts, led by \(names(leaders))."
     }
 
     /// Lower-case inside a sentence, except names that are written in capitals ("HRV", "REM").

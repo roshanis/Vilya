@@ -295,6 +295,10 @@ struct ScoreHero: View {
         .sheet(item: $pointsRequest) { r in
             ScorePointsSheet(request: r)
         }
+        // Privacy mode turned on while the sheet is open: the sheet goes too.
+        .onChange(of: redactionReasons.contains(.placeholder)) { _, hidden in
+            if hidden { pointsRequest = nil }
+        }
         .task {
             // Sample mode only: open one card, as a tap would, once the page has settled. Once per launch.
             guard let demo = demoExplainer, !Self.demoCardOpened else { return }

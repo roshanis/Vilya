@@ -108,7 +108,44 @@ final class ScorePointsTests: XCTestCase {
         }
     }
 
+    func testTiesForTheMostAreAllNamed() {
+        // Antigravity's cases. Three tied at 4 of 15: no single "largest share".
+        let three = ScorePoints.compute(score: 85, parts: [("resting_hr", 84), ("hrv", 84), ("temperature", 80),
+                                                          ("sleep", 84), ("activity_balance", 100)])!
+        XCTAssertEqual(three.rows.map(\.lost), [4, 4, 4, 3, 0])
+        XCTAssertEqual(three.summary, "The missing 15 points were split across 4 parts, led by resting heart rate, "
+                                      + "HRV balance and previous night.")
+        // Two tied at 4 of 16: exactly half is not "most", and neither is dropped.
+        let two = ScorePoints.compute(score: 84, parts: [("resting_hr", 84), ("hrv", 84), ("temperature", 80),
+                                                        ("sleep", 88), ("activity_balance", 80)])!
+        XCTAssertEqual(two.rows.map(\.lost), [4, 4, 3, 3, 2])
+        XCTAssertEqual(two.summary, "The missing 16 points were split across 5 parts, led by resting heart rate "
+                                    + "and HRV balance.")
+        // "The largest share" always names a part that alone held back the most.
+        var seed: UInt64 = 5
+        func next() -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return 60 + Int((seed >> 33) % 41) }
+        for _ in 0..<800 {
+            let parts = ["resting_hr", "hrv", "temperature", "sleep", "activity_balance"].map { (name: $0, value: next()) }
+            let exact = parts.reduce(0.0) { $0 + Double(ScorePoints.weights[$1.name]! * $1.value) } / 100
+            let p = ScorePoints.compute(score: Int(exact.rounded()), parts: parts)!
+            if p.summary.hasPrefix("The largest share") {
+                XCTAssertGreaterThan(p.rows[0].lost, p.rows[1].lost, p.summary)
+            }
+            let top = p.rows[0].lost
+            for row in p.rows where row.lost == top && top > 0 && !p.summary.contains("evenly") {
+                XCTAssertTrue(p.summary.contains(ScorePoints.inSentence(row.label)), "\(p.summary) \(p.rows.map(\.lost))")
+            }
+        }
+    }
+
     func testAPartAt100NeverPaysForAnotherPartsShortfall() {
+        // Antigravity's case: no temperature, 100 / 98 / 98 / 100, Readiness 99.
+        let q = ScorePoints.compute(score: 99, parts: [("resting_hr", 100), ("hrv", 98), ("sleep", 98),
+                                                      ("activity_balance", 100)])!
+        for row in q.rows where row.value == 100 { XCTAssertEqual(row.lost, 0, row.name) }
+        XCTAssertEqual(q.rows.reduce(0) { $0 + $1.lost }, 1)
+        XCTAssertTrue(["hrv", "sleep"].contains(q.rows[0].name))
+
         // Codex's case: no activity balance, Readiness 99, only temperature below 100.
         let p = ScorePoints.compute(score: 99, parts: [("resting_hr", 100), ("hrv", 100), ("temperature", 96),
                                                       ("sleep", 100)])!
