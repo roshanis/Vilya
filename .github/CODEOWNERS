@@ -6,15 +6,16 @@
 *                                       @roshanis
 
 # Talking to the ring: commands, the write guard, the sync and the decoder
-/ring_guard.py                          @roshanis
-/read_connected.py                      @roshanis
-/ring_sync.py                           @roshanis
-/ring_sync.sh                           @roshanis
-/ring_pin.py                            @roshanis
-/ring_check.sh                          @roshanis
-/ringsync_launcher.c                    @roshanis
-/parsers.py                             @roshanis
-/input_listener.py                      @roshanis
+/mac/ring_guard.py                      @roshanis
+/mac/read_connected.py                  @roshanis
+/mac/ring_client.py                     @roshanis
+/mac/ring_sync.py                       @roshanis
+/scripts/ring_sync.sh                   @roshanis
+/mac/ring_pin.py                        @roshanis
+/scripts/ring_check.sh                  @roshanis
+/scripts/ringsync_launcher.c            @roshanis
+/mac/parsers.py                         @roshanis
+/mac/input_listener.py                  @roshanis
 /tools/diag.py                          @roshanis
 /tools/probe.py                         @roshanis
 /tools/scan.py                          @roshanis
@@ -27,13 +28,13 @@
 /ios/RingKit/Sources/RingDecode/        @roshanis
 
 # Health data: where it is stored, backed up, exported or sent
-/store.py                               @roshanis
-/ingest.py                              @roshanis
-/backup_db.sh                           @roshanis
-/export_csv.py                          @roshanis
-/note_ai.py                             @roshanis
-/note_prompt.txt                        @roshanis
-/morning_note.py                        @roshanis
+/mac/store.py                           @roshanis
+/mac/ingest.py                          @roshanis
+/scripts/backup_db.sh                   @roshanis
+/mac/export_csv.py                      @roshanis
+/mac/note_ai.py                         @roshanis
+/mac/note_prompt.txt                    @roshanis
+/mac/morning_note.py                    @roshanis
 /docs/PRIVACY.md                        @roshanis
 /ios/RingKit/Sources/RingStore/         @roshanis
 /ios/RingKit/Sources/RingHealth/        @roshanis
@@ -46,10 +47,10 @@
 /ios/RingDiary/RingDiary/RingDiary.entitlements   @roshanis
 /ios/RingDiary/RingDiary.xcodeproj/     @roshanis
 /tools/make_ios_local_config.py         @roshanis
-/autosync_install.sh                    @roshanis
-/autosync_uninstall.sh                  @roshanis
-/linklog_install.sh                     @roshanis
-/auto_sync.sh                           @roshanis
+/scripts/autosync_install.sh            @roshanis
+/scripts/autosync_uninstall.sh          @roshanis
+/scripts/linklog_install.sh             @roshanis
+/scripts/auto_sync.sh                   @roshanis
 
 # Repository rules, automation and policy
 /.github/                               @roshanis

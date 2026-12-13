@@ -1,7 +1,7 @@
 """Export the readings in ring.db to plain CSV files (one per data type, plus
 sleep sessions/stages, battery and daily scores). No Bluetooth.
 
-    .venv/bin/python export_csv.py            # -> exports/YYYY-MM-DD/
+    .venv/bin/python mac/export_csv.py            # -> exports/YYYY-MM-DD/
 """
 import argparse
 import contextlib
@@ -15,7 +15,7 @@ from pathlib import Path
 import scores
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 _SAFE_KIND_RE = re.compile(r"^[a-z0-9_]+$")
 _FORMULA_PREFIXES = ("=", "+", "@", "\t", "\r")
 

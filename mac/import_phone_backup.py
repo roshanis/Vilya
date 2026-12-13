@@ -10,8 +10,8 @@ Follows the same add-only rules as RingStore's HistoryImport and tools/make_impo
   transaction); conflicts are counted and the Mac's row is kept.
 
 Usage:
-  .venv/bin/python import_phone_backup.py /path/to/ring-phone-2026-11-19.db.gz
-  .venv/bin/python import_phone_backup.py /path/to/PhoneBackupsFolder --dry-run
+  .venv/bin/python mac/import_phone_backup.py /path/to/ring-phone-2026-11-19.db.gz
+  .venv/bin/python mac/import_phone_backup.py /path/to/PhoneBackupsFolder --dry-run
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from urllib.parse import quote
 
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 DEFAULT_DB = HERE / "ring.db"
 PHONE_BACKUP_KIND = "phone-backup"
 

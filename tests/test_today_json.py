@@ -177,7 +177,7 @@ needs_zsh = pytest.mark.skipif(not (shutil.which("zsh") and shutil.which("sqlite
 def _backup_project(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
-    shutil.copy(HERE / "backup_db.sh", proj / "backup_db.sh")
+    shutil.copy(HERE / "scripts" / "backup_db.sh", proj / "backup_db.sh")
     cloud = tmp_path / "cloud"
     cloud.mkdir()
     # A stand-in osascript first on PATH: on a Mac the real one would show the person a real "ring.db
@@ -237,14 +237,14 @@ def test_a_failed_integrity_check_copies_nothing(tmp_path):
 
 
 def test_auto_sync_refreshes_the_phone_copy_after_the_note():
-    lines = (HERE / "auto_sync.sh").read_text().splitlines()
-    rebuild = max(i for i, ln in enumerate(lines) if ln.strip().startswith(".venv/bin/python build_dashboard.py"))
-    assert lines[rebuild + 1].strip().startswith("./backup_db.sh --today-only || true")
+    lines = (HERE / "scripts" / "auto_sync.sh").read_text().splitlines()
+    rebuild = max(i for i, ln in enumerate(lines) if ln.strip().startswith(".venv/bin/python mac/build_dashboard.py"))
+    assert lines[rebuild + 1].strip().startswith("./scripts/backup_db.sh --today-only || true")
 
 
 def test_manual_sync_refreshes_the_phone_copy_after_the_dashboard():
-    text = (HERE / "ring_sync.sh").read_text()
-    assert text.index("build_dashboard.py") < text.index("./backup_db.sh --today-only")
+    text = (HERE / "scripts" / "ring_sync.sh").read_text()
+    assert text.index("mac/build_dashboard.py") < text.index("./scripts/backup_db.sh --today-only")
 
 
 def test_today_json_is_git_ignored():
@@ -291,14 +291,14 @@ def test_repeated_copies_leave_one_valid_file_and_no_temp_files(tmp_path):
 
 def test_each_copy_uses_its_own_temp_file():
     """A copy that timed out may still be running; it must never write into the next run's file."""
-    text = (HERE / "backup_db.sh").read_text()
+    text = (HERE / "scripts" / "backup_db.sh").read_text()
     assert '.today.json.$$.tmp' in text and "pkill -TERM -P $CP" in text
 
 
 def test_each_database_copy_uses_its_own_temp_file_and_waits_for_a_busy_database():
     """As for today.json: this run's own temp names and the copy itself stopped on an iCloud timeout; and
     every sqlite3 call waits up to 5 s for a sync that is writing."""
-    text = (HERE / "backup_db.sh").read_text()
+    text = (HERE / "scripts" / "backup_db.sh").read_text()
     assert 'TMP="backups/daily/.ring-$DAY.db.$$.tmp"' in text
     assert 'GZTMP="backups/daily/.ring-$DAY.db.gz.$$.tmp"' in text
     assert 'ITMP="$DEST/.$TARGET_NAME.$$.tmp"' in text

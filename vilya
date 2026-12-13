@@ -3,4 +3,4 @@
 HERE="${0:A:h}"
 PY="$HERE/.venv/bin/python"
 [[ -x "$PY" ]] || PY="python3"
-exec "$PY" "$HERE/vilya.py" "$@"
+exec "$PY" "$HERE/mac/vilya.py" "$@"

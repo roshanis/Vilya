@@ -19,11 +19,20 @@ def _backup_project(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
     script = proj / "backup_db.sh"
-    shutil.copy2(HERE / "backup_db.sh", script)
+    shutil.copy2(HERE / "scripts" / "backup_db.sh", script)
     script.chmod(0o755)
     cloud = tmp_path / "icloud"
     cloud.mkdir()
-    env = {**os.environ, "RING_ICLOUD_DIR": str(cloud)}
+    # Keep backup_db.sh tests from ever posting a real macOS notification if an error branch runs.
+    stubs = tmp_path / "stub-bin"
+    stubs.mkdir()
+    (stubs / "osascript").write_text('#!/bin/sh\necho "$*" >> "$(dirname "$0")/notified.txt"\n')
+    (stubs / "osascript").chmod(0o755)
+    env = {
+        **os.environ,
+        "RING_ICLOUD_DIR": str(cloud),
+        "PATH": str(stubs) + os.pathsep + os.environ.get("PATH", ""),
+    }
     return proj, cloud / "Colmi Ring Backups", env
 
 

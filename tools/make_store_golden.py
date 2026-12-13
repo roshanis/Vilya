@@ -18,7 +18,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "mac"))
 import store  # noqa: E402
 
 OUT = ROOT / "ios" / "RingKit" / "Tests" / "Golden" / "store_ops.json"

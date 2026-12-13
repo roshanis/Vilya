@@ -57,5 +57,5 @@ def test_vilya_launcher_script_runs_help():
     launcher = REPO / "vilya"
     assert launcher.is_file()
     assert os.access(launcher, os.X_OK)
-    res = subprocess.run([sys.executable, str(REPO / "vilya.py"), "--help"], capture_output=True, text=True, check=True)
+    res = subprocess.run([sys.executable, str(REPO / "mac" / "vilya.py"), "--help"], capture_output=True, text=True, check=True)
     assert "Usage: ./vilya" in res.stdout
