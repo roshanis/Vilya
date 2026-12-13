@@ -72,7 +72,7 @@ Vilya ships two first-class clients backed by identical SQLite schemas and cross
 | **Bluetooth sync** | Direct CoreBluetooth via `RingKit` with live sync stages, pinned ring verification, configurable HR interval (`5/10/15/30 min`) and sensor toggles | CoreBluetooth sync via `mac/ring_client.py` with pinned ring (`ring-pin.local.json`), history pulled before clock sync, optional `launchd` morning auto-sync |
 | **Write safety** | `RingGuard` allow-lists every outgoing GATT packet and blocks destructive opcodes (`0x08` power-off, `0xFF` reset, settings delete) | `mac/ring_guard.py` enforces the same allow-list and logs every TX packet to `logs/ring-tx.log` |
 | **Raw-first storage** | Every raw BLE reply saved in SQLite before decoding; `RingHistory.reparse()` rebuilds decoded rows offline | `raw_packets` stored first; `mac/ring_sync.py --reparse` replays history offline without Bluetooth |
-| **Scores & insights** | Today (Readiness as one large number with "Compared with you: 5 above your usual", from your own last 28 days; Sleep and Activity in a row below it), Trends (7d / 30d), Interactive Daily Timeline, Score Revision History, Weekly Review, Daily Tags (with undo), Personal Experiments, Morning Check-in, Data Coverage Calendar, Weekend Sleep & Step Pace comparisons, Early-Warning Drift, optional on-device Apple Intelligence morning note (iOS 26+, off by default, nothing leaves the phone) | Offline `dashboard.html` (30-day scores, trends, intraday charts, battery drain & Mac link hours, bundled Chart.js) + plain or opt-in AI morning note + `tools/replay_scores.py` multi-year simulator |
+| **Scores & insights** | Today (Readiness as one large number with "Compared with you: 5 above your usual", from your own last 28 days; Sleep and Activity in a row below it; "Why this score?" shows Readiness as points per part), Trends (7d / 30d), Interactive Daily Timeline, Score Revision History, Weekly Review, Daily Tags (with undo), Personal Experiments, Morning Check-in, Data Coverage Calendar, Weekend Sleep & Step Pace comparisons, Early-Warning Drift, optional on-device Apple Intelligence morning note (iOS 26+, off by default, nothing leaves the phone) | Offline `dashboard.html` (30-day scores, trends, intraday charts, battery drain & Mac link hours, bundled Chart.js) + plain or opt-in AI morning note + `tools/replay_scores.py` multi-year simulator |
 | **Display & privacy** | Home Screen & Lock Screen widgets (`RingWidget`, reading a summary shared through Keychain), Privacy Mode redaction, Metric/Imperial units, Compact dashboard, Hide stress/calories, long-press score comparisons | Offline-only HTML page (zero external network calls), read-only `mac/doctor.py` setup check |
 | **Backups & export** | Locked phone backups sealed with an AES-256-GCM key in iCloud Keychain, in-app restore screen, Mac backup import, report for your doctor (30, 60, or 90 days as PDF and FHIR R4, made on the phone and shared only via the share sheet), per-kind Apple Health export (Sleep / Steps) | Compacted (`VACUUM INTO`) & verified `.db.gz` daily backups (skips unchanged days), add-only phone backup importer (`./vilya import-phone`), CSV export |
 
@@ -117,19 +117,19 @@ vendor/               Locally bundled Chart.js for the offline Mac dashboard
 <details>
 <summary><strong>Full macOS setup, automatic morning sync, and CLI workflow</strong></summary>
 
-1. **Install.** Clone the repo and create `.venv` as in [Quick start](#quick-start-no-ring-required).
+1. **Install.** Clone the repo and create `.venv` as in [Quick start](#quick-start-no-ring-required). The scripts use zsh and the `sqlite3` tool, which come with every Mac. A script started with `sh` or `bash` restarts itself with zsh, and when `.venv` or `sqlite3` is missing it says what to run instead of stopping with a shell error.
 2. **Free the ring.** The ring talks to one device at a time. Close any ring phone app, or turn off Bluetooth on the phone.
-3. **Pin your ring once, by hand.** With the ring next to the Mac and not connected to a phone, run `.venv/bin/python mac/read_connected.py --pin` (or `./vilya pin`) and enter the last 4 characters of the ring's advertised name.
+3. **Pin your ring once, by hand.** With the ring next to the Mac and not connected to a phone, run `.venv/bin/python mac/read_connected.py --pin` (or `./vilya pin`) and enter the last 4 characters of the ring's advertised name. From then on the sync, `scripts/ring_check.sh` and the hand-run tools in `tools/` (`probe.py`, `diag.py`, `unpair_ring.py`) connect only to that ring; without a pin they connect to none. `probe.py --name` / `--address` and `diag.py <name>` choose another ring for one run only.
 4. **First sync from Terminal.app.** Wear the ring near the Mac and run `./scripts/ring_sync.sh` (or `./vilya sync`). Allow Bluetooth when macOS prompts, then re-run if needed. A sync:
    - finds the pinned ring (advertising, or an existing macOS link);
-   - reads battery and checks logging settings against `PROFILE` in `mac/ring_sync.py` (heart rate every 30 min; SpO2, stress, HRV, and temperature on), backing up previous settings to `settings-backup-<date>-<time>.json` before writing changes;
+   - reads battery and checks logging settings against the Mac's settings (`./vilya settings`, see **Mac settings** below; by default heart rate every 30 min, SpO2, stress, HRV and temperature on), backing up previous settings to `settings-backup-<date>-<time>.json` before writing changes;
    - pulls up to 7 days of history (steps, HR, HRV, stress, SpO2, sleep, temperature) and stores raw replies first in `ring.db`;
-   - sets the ring's clock to local wall time *after* pulling history (so stepping the clock backward after travel never discards unsynced activity);
+   - sets the ring's clock to local wall time *after* pulling history (so stepping the clock backward after travel never discards unsynced activity), and says when the clock goes back;
    - writes a verified `.db.gz` backup, rebuilds `dashboard.html`, and opens it.
 
-   To restore previous ring settings: `.venv/bin/python mac/read_connected.py --restore settings-backup-<date>-<time>.json` (update `PROFILE` in `mac/ring_sync.py` as well if you want them kept on future syncs).
+   To restore previous ring settings: `.venv/bin/python mac/read_connected.py --restore settings-backup-<date>-<time>.json` (change the Mac's settings with `./vilya settings` as well if you want them kept on future syncs).
 5. **Sync at least once a week.** The ring stores roughly 7 days of history (today only for stress).
-6. **Automatic morning sync (optional).** Run `./scripts/autosync_install.sh` to build `RingSync.app` (requires `clang` from Xcode Command Line Tools) and install `launchd` jobs for 08:00 (retries at 09:00 and 10:30, plus login; skipped once a sync succeeds after 05:00) plus a 5-minute macOS HID link logger (`./scripts/linklog_install.sh` installs only the link logger). Uninstall both jobs and `RingSync.app` with `./scripts/autosync_uninstall.sh` (`~/Library/Application Support/colmi-ring/` is kept as data).
+6. **Automatic morning sync (optional).** Run `./scripts/autosync_install.sh` to build `RingSync.app` in the project folder (requires `clang` from Xcode Command Line Tools) and install `launchd` jobs for 08:00 (retries at 09:00 and 10:30, plus login; skipped once a sync succeeds after 05:00) plus a 5-minute macOS HID link logger (`./scripts/linklog_install.sh` installs only the link logger). Uninstall both jobs and `RingSync.app` with `./scripts/autosync_uninstall.sh` (`~/Library/Application Support/colmi-ring/` is kept as data).
 7. **Setup check & exports.** Run `./vilya doctor` (read-only health check safe to paste in bug reports: no readings, ring names, or paths) and `./vilya export` (writes CSVs to `exports/<date>/`).
 8. **Import phone backups onto your Mac (optional).** Run `./vilya import-phone <file-or-folder>` (`--dry-run` to preview). Imports are strictly add-only: existing Mac rows are never overwritten or deleted, and files are deduplicated by SHA-256. Locked phone backups can only be opened on the iPhone.
 9. **AI morning note (optional, off by default).** Plain-rule notes run locally with zero external calls. To let the local Claude CLI word the same fixed non-numeric phrases on macOS after automatic sync is working, run `.venv/bin/python mac/morning_note.py --enable` outside 07:55–10:35 (or `--enable-plain` for local notifications only; `--disable` to turn off). See [docs/PRIVACY.md](docs/PRIVACY.md#the-morning-note-off-unless-you-switch-it-on).
@@ -143,7 +143,9 @@ vendor/               Locally bundled Chart.js for the offline Mac dashboard
 |---|---|
 | SQLite database | `ring.db` |
 | Daily backups (never pruned by Mac scripts) | `backups/daily/ring-<date>.db.gz` (decompress with `gunzip -k`) |
-| iCloud Drive backup copy (when iCloud Drive exists) | `Colmi Ring Backups` in iCloud Drive |
+| iCloud Drive backup copy (when iCloud Drive exists and the iCloud copy is on) | `Colmi Ring Backups` in iCloud Drive |
+| The Mac's settings (`./vilya settings`) | `settings.local.json` |
+| The time zone the ring's clock was last set in | `.ring-clock.local.json` |
 | Offline Mac dashboard | `dashboard.html` |
 | Sync & TX guard logs | `logs/`, `sync-*.txt` |
 | CSV exports | `exports/<date>/` |
@@ -153,16 +155,28 @@ vendor/               Locally bundled Chart.js for the offline Mac dashboard
 </details>
 
 <details>
+<summary><strong>Mac settings</strong></summary>
+
+`./vilya settings` shows the Mac's settings and changes them, one at a time. They are kept in `settings.local.json` in the project folder; with no file, the defaults below are used.
+
+| Setting | Values | Default | What it does |
+|---|---|---|---|
+| `heart-rate` | `5`, `10`, ... `60` (minutes), `on`, `off` | on, every 30 minutes | How often the ring measures heart rate by itself |
+| `spo2`, `stress`, `hrv`, `temperature` | `on`, `off` | on | Whether the ring measures these by itself |
+| `icloud` | `on`, `off` | on | Whether the backups and `today.json` are also copied into iCloud Drive. Off keeps them on this Mac only |
+
+For example `./vilya settings heart-rate 15`, `./vilya settings spo2 off` or `./vilya settings icloud off`; `./vilya settings reset` goes back to the defaults, except that it never turns the iCloud copy on: if it was off, or the old file can't be read, it stays off until you run `./vilya settings icloud on`. A wrong value (say `heart-rate 7`) changes nothing and lists the values that work. `RING_DISABLE_ICLOUD=1` in the environment also keeps one backup run off iCloud. The ring gets the logging settings at the next Mac sync. These are the Mac's settings only: the iPhone app has its own, on its Ring tab, and whichever syncs last sets the ring. If `settings.local.json` cannot be used (for example after a mistake while editing it by hand, or when it is a link to another file or other users of the Mac can change it), the sync says why, leaves the ring's settings as they are and still reads the history, and the backup skips the iCloud copy for that run (the local copy is still made); `./vilya doctor` then shows the iCloud copy as CHECK.
+
+</details>
+
+<details>
 <summary><strong>Known rough edges</strong></summary>
 
-- **Mac logging profile:** Configured via the `PROFILE` dictionary at the top of `mac/ring_sync.py` (no Mac GUI settings screen; invalid values are skipped safely).
-- **Platform assumptions:** Mac shell scripts assume `zsh`, `.venv`, and macOS `sqlite3`.
-- **Ring pinning:** Automatic and manual sync connect only to the pinned ring (`ring-pin.local.json`); developer tools under `tools/` still match by name.
-- **Moving the project folder:** `RingSync.app` and `launchd` plists embed the folder path; after moving, run `./scripts/autosync_install.sh --rebuild-app` (macOS will ask for Bluetooth permission again).
-- **Installed before the programs moved:** If you installed the automatic morning sync before the programs moved into `mac/` and `scripts/`, its helper app still points at the old place of `auto_sync.sh` and the morning sync does nothing. Run `./scripts/autosync_install.sh --rebuild-app` once and allow Bluetooth for "Ring Sync" again. The installer run without `--rebuild-app` stops and says so instead of keeping that app, and `./vilya doctor` shows it as a Problem on the Auto sync line. Your data (`ring.db`, `backups/`, `logs/`) stays where it is.
-- **iCloud Drive copy:** `scripts/backup_db.sh` copies backups into iCloud Drive whenever the iCloud Drive folder exists. Set `RING_DISABLE_ICLOUD=1` in the environment to keep backups local-only without editing the script.
-- **macOS HID pairing:** macOS occasionally bonds the ring as a HID device; `tools/unpair_ring.py` (dry run by default) removes that bond using an undocumented macOS interface.
-- **Developer diagnostics:** `scripts/ring_check.sh` requires extra packages (`.venv/bin/pip install -r requirements.txt hidapi pyobjc-framework-Quartz`) and Input Monitoring permission.
+- Moving the project folder: the helper app `RingSync.app` moves with it and finds `scripts/auto_sync.sh` next to itself, but the launchd job still names the app's old place. After a move, run `./scripts/autosync_install.sh` once in the new place (without `--rebuild-app`): it rewrites the launchd jobs and keeps the app, so macOS should not ask about Bluetooth again. Whether macOS keeps the Bluetooth permission for a moved app has not been tried on a Mac yet. `./vilya doctor` says when the morning sync is set up for another folder.
+- If you installed the automatic morning sync before the programs moved into `mac/` and `scripts/`, its helper app holds the full path of the old `auto_sync.sh` and the morning sync does nothing. Run `./scripts/autosync_install.sh --rebuild-app` once and allow Bluetooth for "Ring Sync" again. The installer run without `--rebuild-app` stops and says so instead of keeping that app, and `./vilya doctor` shows it as a Problem on the Auto sync line. This is the last rebuild a move needs. Your data (`ring.db`, `backups/`, `logs/`) stays where it is.
+- macOS can pair with the ring as if it were a mouse and then keep it connected. What triggers this is not established, so it cannot be ruled out. Reading the ring's Bluetooth "Human Interface Device" service may be one cause, so `tools/probe.py` no longer reads that service unless you add `--all`. `./vilya doctor` and the dashboard show whether macOS holds the ring. `tools/unpair_ring.py` removes that pairing (dry run by default; only the pinned ring). It uses an undocumented macOS interface, which Apple can change or remove; when it is missing, the tool prints the steps with Homebrew's `blueutil` instead.
+- The ring's clock is set to local time. Moving it backwards, after travelling west or when daylight saving ends, was seen to make the ring drop that day's activity. The sync therefore reads all history first and sets the clock last, so what the ring had counted is already saved in `ring.db`, and it says so when the clock goes back (it remembers the last time zone in `.ring-clock.local.json`). The ring itself may still start that day's step count again from a lower number; that is inside the ring and cannot be changed from here.
+- `scripts/ring_check.sh` and the scripts in `tools/` are diagnostics from development. To also record the Mac's keyboard, mouse and media-key events during its window, `scripts/ring_check.sh` needs two extra Python packages and the macOS Input Monitoring permission (macOS asks the first time). Install the packages with `.venv/bin/pip install -r requirements-diagnostics.txt`, which installs them together with the others so that pip picks matching versions. Without them the check still runs and says that the Mac's input events are left out.
 
 </details>
 
@@ -201,7 +215,7 @@ vendor/               Locally bundled Chart.js for the offline Mac dashboard
 
 Your ring data stays on your Mac and in the iPhone app. There is no account and no server. A report for your doctor leaves the phone only when you share it yourself, and Apple Intelligence morning-note wording runs on-device with nothing leaving the phone. Four explicit cloud/external exceptions:
 
-1. **Mac iCloud copy:** `scripts/backup_db.sh` copies daily backups to your iCloud Drive folder when iCloud Drive is set up (set `RING_DISABLE_ICLOUD=1` to keep backups local-only; iCloud Desktop/Documents sync also uploads `ring.db` if the repo lives in those folders).
+1. **Mac iCloud copy:** `scripts/backup_db.sh` copies daily backups to your iCloud Drive folder when iCloud Drive is set up (`./vilya settings icloud off` keeps them local-only, and `RING_DISABLE_ICLOUD=1` does so for one run; iCloud Desktop/Documents sync also uploads `ring.db` if the repo lives in those folders).
 2. **Locked phone backups (opt-in):** Only if you choose a backups folder in the iPhone app, it writes encrypted copies sealed with a key in your iCloud Keychain.
 3. **Apple Health (opt-in):** Only if you switch on Sleep and/or Steps export in the Ring tab, those readings are written to Apple Health on your iPhone.
 4. **Mac AI morning note (opt-in, off by default):** Only if switched on, fixed non-numeric phrases (never raw measurements) are sent to Claude; the dashboard displays the exact prompt sent.

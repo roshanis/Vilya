@@ -12,6 +12,8 @@ import argparse
 import asyncio
 import calendar
 import contextlib
+import os
+import tempfile
 import struct
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,44 +21,19 @@ from pathlib import Path
 import json
 
 import ingest
+import settings
 import parsers as P
 import store
 from ring_client import make_packet
 from read_connected import HR_INTERVALS_OK, PREFS, Tap, connected_ring, make_client, read_prefs, ts, write_prefs
 
-# Logging profile (2026-11-14). HR every 30 min still gives ~12 overnight readings for
-# resting HR. An earlier profile with HR every 10 min coincided with a fast battery
-# drain, but the cause of that drain is not established. SpO2 is on even though the
-# ring can't limit it to nights and it is the costliest optical measurement.
-# Edit here and rerun ./scripts/ring_sync.sh. "enabled" is True or False. "interval_min" is one of
-# 5, 10, ... 60 (docs/PROTOCOL.md). A profile that breaks these rules is not written: the
-# sync says so, leaves the ring's settings as they are and still reads the history.
-PROFILE = {
-    "heart_rate": {"enabled": True, "interval_min": 30},
-    "spo2": {"enabled": True},  # costs battery; the ring can't limit SpO2 to nights
-    "stress": {"enabled": True},
-    "hrv": {"enabled": True},
-    "temperature": {"enabled": True},
-}
+# The logging profile lives in settings.py: its defaults there, a person's own choice in
+# settings.local.json, changed with ./vilya settings (README "Mac settings"). A settings file that
+# breaks the rules is not used: the sync says so, leaves the ring's settings as they are and still
+# reads the history. PROFILE is the default, kept under its old name.
+PROFILE = settings.DEFAULT_LOGGING
+profile_problems = settings.profile_problems
 LOW_BATTERY = 20
-
-
-def profile_problems(profile) -> list[str]:
-    """Reasons why a profile must not be written to the ring; empty when it is fine."""
-    if not isinstance(profile, dict):
-        return ["it is not a dictionary"]
-    out = []
-    for name, want in profile.items():
-        if name not in PREFS:
-            out.append(f"{name!r} is not one of {', '.join(PREFS)}")
-        elif not isinstance(want, dict) or type(want.get("enabled")) is not bool:
-            out.append(f'{name}: "enabled" must be True or False')
-        elif name == "heart_rate" and "interval_min" in want and not (
-                type(want["interval_min"]) is int and want["interval_min"] in HR_INTERVALS_OK):
-            out.append(f'heart_rate: "interval_min" is {want["interval_min"]!r}, not one of 5, 10, ... 60')
-        elif name != "heart_rate" and "interval_min" in want:
-            out.append(f'{name}: "interval_min" is only for heart_rate')
-    return out
 
 
 def profile_drift(current: dict, profile: dict) -> list[str]:
@@ -138,22 +115,78 @@ async def keep_profile(client, tap, started: datetime) -> None:
     """Re-assert the logging profile every sync (a dead battery can reset it).
     A profile that must not be written is reported and the ring's settings are left
     as they are. The sync goes on, so a mistake in PROFILE costs no history."""
-    problems = profile_problems(PROFILE)
-    if problems:
-        print(f"[{ts()}] PROFILE in ring_sync.py was not used: {'; '.join(problems)}. "
-              "The ring's logging settings were left as they are.")
+    try:
+        profile = settings.logging_profile()
+    except settings.SettingsProblem as e:
+        print(f"[{ts()}] the logging settings were not used: {e}. "
+              "The ring's logging settings were left as they are. Fix with ./vilya settings reset")
         return
     before = await read_prefs(client, tap)
-    drift = profile_drift(before, PROFILE)
+    drift = profile_drift(before, profile)
     if not drift:
         print(f"[{ts()}] logging profile OK")
         return
     backup = HERE / f"settings-backup-{started:%Y%m%d-%H%M%S}.json"
     backup.write_text(json.dumps(before, indent=2))
-    await write_prefs(client, tap, PROFILE)
-    bad = profile_drift(await read_prefs(client, tap), PROFILE)  # on/off state and the heart-rate interval
+    await write_prefs(client, tap, profile)
+    bad = profile_drift(await read_prefs(client, tap), profile)  # on/off state and the heart-rate interval
     print(f"[{ts()}] logging profile re-applied ({', '.join(drift)}); backup {backup.name}"
           + (f"; NOT accepted: {bad}" if bad else "; verified"))
+
+
+CLOCK_FILE = HERE / ".ring-clock.local.json"  # the time zone the ring's clock was last set in (git-ignored)
+
+
+def utc_offset_min(now: datetime | None = None) -> int:
+    """This Mac's offset from UTC right now, in minutes (e.g. -360 for US Central in winter)."""
+    off = (now or datetime.now().astimezone()).utcoffset()
+    return int(off.total_seconds() // 60) if off is not None else 0
+
+
+def clock_moved_back(offset_min: int, path: Path | None = None) -> int:
+    """Minutes the ring's clock goes back compared with the last time the sync set it, because this
+    Mac's time zone moved west or daylight saving ended; 0 when it does not go back or nothing is known."""
+    path = CLOCK_FILE if path is None else path
+    if path.is_symlink():  # never read through a link
+        return 0
+    try:
+        before = json.loads(path.read_text(encoding="utf-8")).get("utc_offset_min")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    return before - offset_min if type(before) is int and before > offset_min else 0
+
+
+def remember_clock(offset_min: int, path: Path | None = None) -> None:
+    """Through a temp file of its own (mode 0600) and a rename, so a link put in its place is replaced,
+    never followed."""
+    path = CLOCK_FILE if path is None else path
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-clock-", suffix=".local.json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"utc_offset_min": offset_min, "set_at": datetime.now().isoformat(timespec="seconds")}))
+        os.replace(tmp, path)
+    except OSError as e:  # only the note above depends on it; the sync goes on
+        if tmp:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+        print(f"[{ts()}] could not note the clock's time zone ({e})")
+
+
+async def set_clock(client) -> None:
+    """Set the ring's clock to local wall time, written as if UTC so the library doesn't convert it.
+    Called only after all history has been read. When the clock goes back (travel west, end of daylight
+    saving), says so: this was seen to make the ring drop that day's activity, which the sync has
+    already saved by then. Same command as before; this only adds the note."""
+    offset = utc_offset_min()
+    back = clock_moved_back(offset)
+    if back:
+        print(f"[{ts()}] NOTE: the ring's clock goes back {back // 60} h {back % 60:02d} min (new time zone or end "
+              "of daylight saving). Its history was read first and is saved in ring.db. The ring may drop "
+              "today's activity it counted so far, so today's steps on the ring can start again from a lower number.")
+    await client.set_time(datetime.now().replace(tzinfo=timezone.utc))
+    remember_clock(offset)
+    print(f"[{ts()}] clock set to local time")
 
 
 async def sync(db, started: datetime) -> dict:
@@ -217,9 +250,7 @@ async def sync(db, started: datetime) -> dict:
             _keep(db, counts, errors, f"big:{name}", P.reassemble_bigdata(chunks) or list(chunks))
         # Set the ring's clock ONLY after pulling history so stepping the clock backward
         # (traveling west or DST fall-back) never discards today's unsynced activity data.
-        # Local wall clock, written as if UTC so the library doesn't convert it.
-        await client.set_time(datetime.now().replace(tzinfo=timezone.utc))
-        print(f"[{ts()}] clock set to local time")
+        await set_clock(client)
         bat_end = await _battery(client, db, "sync-end")
     store.record_run(db, started, "ok", bat_end.battery_level, {**counts, "errors": errors})
     if errors:

@@ -175,6 +175,9 @@ struct ScoreHero: View {
     /// Today's date as the day list has it. The line against the usual is shown only for a day whose 28
     /// earlier days are all among `trends` (`UsualComparison.windowIsLoaded`): today and yesterday.
     var todayISO: String? = nil
+    /// The first score's card data (its parts and one-line reason), for "Why this score?". Nil where the
+    /// parts are not known (the Mac's summary, the loading placeholder), and then the link is left out.
+    var leadBlock: ScoreBlock? = nil
     /// Sample mode only (screenshots): the card that opens by itself once the hero is on screen
     /// (TodayView.demoExplainer). Always nil in normal use.
     var demoExplainer: Explainer? = nil
@@ -183,8 +186,35 @@ struct ScoreHero: View {
     @MainActor private static var demoCardOpened = false
     @Environment(\.dynamicTypeSize) var typeSize
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.redactionReasons) private var redactionReasons
     @State var noteExpanded = false
     @State var explainer: ExplainerRequest? = nil
+    @State var pointsRequest: ScorePointsRequest? = nil
+
+    /// The first score's parts as points, when they are known and the score is not in progress.
+    private var leadPoints: ScorePointsRequest? {
+        // With Privacy mode on the page shows placeholders, so the sheet with its numbers is not offered.
+        guard !redactionReasons.contains(.placeholder),
+              let lead = scores.first, !lead.inProgress, let block = leadBlock,
+              let points = ScorePoints.compute(score: lead.score,
+                                               parts: block.parts.map { (name: $0.name, value: $0.value) })
+        else { return nil }
+        return ScorePointsRequest(title: lead.title, points: points, color: lead.color, usual: usual(for: lead),
+                                  insight: block.insight)
+    }
+
+    /// What changed overnight next to the person's own usual (`OvernightChange`), from the day's row of the
+    /// trend series and the nights before it. Nil without that row, with too little history, or for a day
+    /// whose 28 earlier days were not all read (as the usual line).
+    private var overnightLine: String? {
+        guard let dayISO, usualWindowLoaded, let day = trends.first(where: { $0.iso == dayISO }) else { return nil }
+        return OvernightChange.sentence(
+            day: dayISO, asleepMinutes: day.asleepMinutes,
+            nights: trends.map { OvernightChange.Night(iso: $0.iso, asleepMinutes: $0.asleepMinutes) },
+            restingHR: .init(value: day.restingHR, usual: day.restingBand),
+            hrv: .init(value: day.hrv, usual: day.hrvBand),
+            temperature: .init(value: day.temp, usual: day.tempBand))
+    }
 
     var body: some View {
         let ax = typeSize.isAccessibilitySize
@@ -218,6 +248,27 @@ struct ScoreHero: View {
                     Button("About \(s.title)") { explain(s) }
                 }
             }
+            if let line = overnightLine {
+                Text(line)
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.primary)
+                    .multilineTextAlignment(ax ? .leading : .center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: ax ? .leading : .center)
+            }
+            if let request = leadPoints {
+                Button { pointsRequest = request } label: {
+                    HStack(spacing: 4) {
+                        Text("Why this score?")
+                        Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                    }
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             if !vitals.isEmpty {
                 Hairline()
                 VitalStrip(vitals: vitals) { kind in
@@ -240,6 +291,13 @@ struct ScoreHero: View {
         .accessibilityElement(children: .contain)
         .sheet(item: $explainer) { r in
             ExplainerCard(explainer: r.explainer, current: r.current)
+        }
+        .sheet(item: $pointsRequest) { r in
+            ScorePointsSheet(request: r)
+        }
+        // Privacy mode turned on while the sheet is open: the sheet goes too.
+        .onChange(of: redactionReasons.contains(.placeholder)) { _, hidden in
+            if hidden { pointsRequest = nil }
         }
         .task {
             // Sample mode only: open one card, as a tap would, once the page has settled. Once per launch.

@@ -1,4 +1,6 @@
 #!/bin/zsh
+# Needs zsh (every Mac has /bin/zsh). Started with sh or bash by mistake: run again with zsh.
+[ -n "$ZSH_VERSION" ] || { [ -x /bin/zsh ] && exec /bin/zsh "$0" "$@"; echo "This script needs zsh, which comes with macOS (/bin/zsh)." >&2; exit 1; }
 # Morning auto-sync, run by RingSync.app (launched by the LaunchAgent).
 # Skips if a sync already succeeded today after 05:00, so the later retry slots are no-ops.
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
@@ -12,6 +14,14 @@ if [[ -f "$LOG" && $(stat -f%z "$LOG") -gt 1000000 ]]; then
 fi
 exec > >(while IFS= read -r l; do print -r -- "$(date '+%H:%M:%S') | $l"; done >>"$LOG") 2>&1  # timestamp every line
 echo "=== $(date '+%F %T') auto-sync start"
+if [[ ! -x .venv/bin/python ]]; then
+  echo "Set up first: the .venv folder is missing in $PWD. Run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+  exit 1
+fi
+if ! command -v sqlite3 >/dev/null 2>&1; then
+  echo "The sqlite3 tool is missing. It comes with macOS (/usr/bin/sqlite3); elsewhere install the sqlite3 package."
+  exit 1
+fi
 
 # Optional morning note (docs/PRIVACY.md). Runs only when morning-note.local.json exists,
 # or for the self-test. Only after the sync, the dashboard and the backup all worked. Stopped after 70 s.

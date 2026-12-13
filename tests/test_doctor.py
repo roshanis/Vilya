@@ -2,6 +2,7 @@
 """#129: the setup check reads only, and its output holds no readings, names or ids. Synthetic data only."""
 import json
 import os
+import plistlib
 from datetime import datetime, timedelta
 
 import doctor
@@ -33,8 +34,14 @@ def make_home(tmp_path, synced=NOW - timedelta(hours=2), failed_after=False, bac
     os.utime(tmp_path / "today.json", (stamp, stamp))
     agents = tmp_path / "agents"
     agents.mkdir()
-    (agents / f"{doctor.AUTOSYNC_LABEL}.plist").write_text("<plist/>")
+    _write_job(agents, tmp_path / "RingSync.app")
     return agents
+
+
+def _write_job(agents, app):
+    """A launchd job as autosync_install.sh writes it, starting `app`."""
+    with (agents / f"{doctor.AUTOSYNC_LABEL}.plist").open("wb") as f:
+        plistlib.dump({"Label": doctor.AUTOSYNC_LABEL, "ProgramArguments": ["/usr/bin/open", "-g", "-W", str(app)]}, f)
 
 
 def check(tmp_path, agents):
@@ -123,3 +130,22 @@ def test_a_backup_run_long_ago_is_late_even_with_gzip_copies(tmp_path):
     (tmp_path / "logs" / "backup-status.txt").write_text("2026-06-10 03:10:00 local-ok icloud-ok\n")
     lines, _ = check(tmp_path, agents)
     assert next(ln for ln in lines if ln[1] == "Backups")[0] == "CHECK"
+
+
+def test_auto_sync_installed_for_another_folder_is_a_problem_without_naming_it(tmp_path):
+    """After the project folder was moved, the launchd job still starts the old place's RingSync.app."""
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    _write_job(agents, tmp_path / "old-place" / "RingSync.app")
+    [(level, name, text)] = doctor.check_autosync(agents, tmp_path / "new-place")
+    assert level == doctor.PROBLEM and "another folder" in text and "autosync_install.sh" in text
+    assert "old-place" not in text and "new-place" not in text  # no paths in the output
+
+
+def test_auto_sync_for_this_folder_is_ok_and_an_unreadable_job_is_a_check(tmp_path):
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    _write_job(agents, tmp_path / "RingSync.app")
+    assert doctor.check_autosync(agents, tmp_path) == [(doctor.OK, "Auto sync", "installed")]
+    (agents / f"{doctor.AUTOSYNC_LABEL}.plist").write_text("not a plist")
+    assert doctor.check_autosync(agents, tmp_path)[0][0] == doctor.CHECK
