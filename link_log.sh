@@ -3,6 +3,7 @@
 # Appends "iso_ts,linked,hid_devices" to ~/Library/Application Support/colmi-ring/link_log.csv.
 #   linked = 1/0, or empty (unknown) when the ioreg parse fails or sees no HID devices at all.
 # Reads ioreg only: no Bluetooth permission, never talks to the ring.
+umask 077
 OUT="$HOME/Library/Application Support/colmi-ring/link_log.csv"
 mkdir -p "${OUT:h}"
 IO=$(/usr/sbin/ioreg -r -c IOHIDDevice -l 2>/dev/null)

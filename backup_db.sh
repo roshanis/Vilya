@@ -8,6 +8,7 @@
 #   ./backup_db.sh --today-only  only today.json (after the morning note changed it)
 #   ./backup_db.sh --no-today    only the ring.db backups (today.json is not rebuilt yet)
 cd "${0:A:h}"
+umask 077
 ICLOUD="${RING_ICLOUD_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs}"
 DEST="$ICLOUD/Colmi Ring Backups"
 
@@ -29,7 +30,7 @@ file_size() {
 # an earlier run that timed out can never write into the published file. Given 15 s; never fails
 # the backup.
 copy_today() {
-  [[ -f today.json && -d "$ICLOUD" ]] || return 0
+  [[ "${RING_DISABLE_ICLOUD:-0}" != "1" && -f today.json && -d "$ICLOUD" ]] || return 0
   mkdir -p "$DEST" logs
   rm -f "$DEST"/.today.json.*.tmp(N.mm+10)   # temp files of copies that timed out over 10 minutes ago
   local T="$DEST/.today.json.$$.tmp"
@@ -93,7 +94,7 @@ fi
 
 TARGET_NAME="${TARGET:t}"
 # Pruning rule: none. Old backups are never deleted.
-if [[ -d "$ICLOUD" ]]; then
+if [[ "${RING_DISABLE_ICLOUD:-0}" != "1" && -d "$ICLOUD" ]]; then
   # iCloud can block (upload, or a permission dialog waiting on screen): give it
   # 30 s, never hold the sync open, record the outcome in logs/backup-status.txt.
   mkdir -p "$DEST" logs

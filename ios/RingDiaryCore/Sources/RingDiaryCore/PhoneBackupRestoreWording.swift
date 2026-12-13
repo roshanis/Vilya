@@ -20,6 +20,8 @@ public enum PhoneBackupRestoreWording {
         "That backup was made by a newer version of the app. Update the app, then try again. Nothing was changed."
     public static let damaged =
         "That backup file didn't pass its check. Nothing was changed. Try another backup."
+    public static let tooLarge =
+        "That backup is larger than the 4 GiB import limit. Nothing was changed."
     public static let notABackup =
         "That file isn't a ring backup. Nothing was changed."
     public static let restoreFailed =
