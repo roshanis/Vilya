@@ -280,7 +280,7 @@ final class DashboardWordingTests: XCTestCase {
         XCTAssertEqual(DashboardWording.readinessMethod.count, 2)
         let note = DashboardWording.readinessMethod.joined(separator: " ")
         for name in ["Plews", "Vesterinen", "Javaloyes", "Nuuttila", "HRV4Training", "not a medical test",
-                     "normal range", "14-day average", "similar to the approach of the HRV4Training app",
+                     "usual range", "14-day average", "similar to the approach of the HRV4Training app",
                      "Unlike the studies, HRV above your range and resting heart rate below it are not counted",
                      "at 85 or more it says Go steady today instead"] {
             XCTAssertTrue(note.contains(name), name)
@@ -296,7 +296,7 @@ final class DashboardWordingTests: XCTestCase {
                        "Average skin temperature each night. The shaded band is your 14-day range.")
         XCTAssertEqual(DashboardWording.Caption.hrv,
                        "Heart rate variability through this day. Readiness uses its 7-night average against your "
-                       + "normal range.")
+                       + "usual range.")
     }
 }
 
@@ -348,10 +348,11 @@ final class VitalComparisonTests: XCTestCase {
 
     func testKinds() {
         XCTAssertEqual(VitalKind.allCases.count, 5)
-        // "Your 14-day average", never "usual": the Readiness card on the same page says "normal range".
+        // "Your 14-day average", never "usual": the Readiness card on the same page says "usual range".
         XCTAssertEqual(VitalKind.restingHR.why, "Lower than your 14-day average often means rested.")
         XCTAssertEqual(VitalKind.hrv.why, "Higher than your 14-day average often means rested.")
-        XCTAssertEqual(VitalKind.temperature.why, "Closest to your 14-day average is best.")
+        XCTAssertEqual(VitalKind.temperature.why,
+                       "Skin on your finger, not body temperature. Closest to your 14-day average is best.")
         for kind in VitalKind.allCases {
             for t in [kind.why, kind.calibrating, VitalComparison.compare(kind, value: 50, mean: 45, sd: 2).text,
                       VitalComparison.compare(kind, value: 45, mean: 45, sd: 2).text,
@@ -374,7 +375,7 @@ final class VitalStripWordingTests: XCTestCase {
         XCTAssertEqual(VitalKind.strip.map(\.shortLabel), ["Resting HR", "HRV", "Skin temp", "SpO2"])
         XCTAssertEqual(VitalKind.strip.map(\.unit), ["bpm", "ms", "°C", "%"])
         XCTAssertEqual(VitalKind.strip.map(\.spokenName),
-                       ["Resting heart rate", "Heart rate variability", "Skin temperature", "Blood oxygen"])
+                       ["Resting heart rate", "Heart rate variability", "Skin temperature", "Blood oxygen estimate"])
     }
 
     func testShortComparison() {
@@ -421,8 +422,8 @@ final class VitalStripWordingTests: XCTestCase {
         XCTAssertEqual(VitalComparison.spoken(.temperature, value: 36.8, mean: 36.5, sd: 0.1),
                        "Skin temperature 36.8 °C, 0.3 °C above your 14-day average 36.5.")
         XCTAssertEqual(VitalComparison.spoken(.spo2, value: 97.3, mean: nil, sd: nil),
-                       "Blood oxygen 97%, still learning your 14-day average.")
-        XCTAssertEqual(VitalComparison.spoken(.spo2, value: nil, mean: 96, sd: 0.5), "Blood oxygen, no reading yet.")
+                       "Blood oxygen estimate 97%, still learning your 14-day average.")
+        XCTAssertEqual(VitalComparison.spoken(.spo2, value: nil, mean: 96, sd: 0.5), "Blood oxygen estimate, no reading yet.")
         let words = ["diagnos", "disease", "illness", "treat", "symptom", "medical advice", "doctor", "infection"]
         for kind in VitalKind.allCases {
             for t in [kind.shortLabel, kind.spokenName, VitalComparison.spoken(kind, value: nil, mean: nil, sd: nil),

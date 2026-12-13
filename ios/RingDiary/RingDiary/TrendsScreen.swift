@@ -177,7 +177,7 @@ struct TrendsScreen: View {
                            caption: DashboardWording.Caption.tempTrend,
                            info: .skinTemperature)
                     .id("trends-recovery")
-                TrendChart(title: "Blood oxygen", unit: "%", decimals: 0, color: Metric.spo2, ink: Metric.spo2Ink,
+                TrendChart(title: "Blood oxygen estimate", unit: "%", decimals: 0, color: Metric.spo2, ink: Metric.spo2Ink,
                            days: shown, value: { $0.spo2 }, band: { _ in nil },
                            scale: .fixed(spo2Low...100, ticks: [spo2Low, 100]),
                            caption: DashboardWording.Caption.spo2Trend, info: .bloodOxygen)
@@ -543,5 +543,15 @@ struct DataCoverageCard: View {
                 }
             }
         }
+        // The same wellness line as Today's footer: this page holds every night reading's chart.
+        VStack(alignment: .leading, spacing: 6) {
+            Text("These are estimates from a consumer ring. Tap the info button next to a chart to see how it is worked out.")
+            Text(Wording.notMedical)
+        }
+        .font(.footnote)
+        .foregroundStyle(Ink.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.top, Space.s)
     }
 }

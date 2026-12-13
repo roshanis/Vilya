@@ -63,6 +63,7 @@ public enum Wording {
         switch note.author {
         case TodaySummary.Note.phoneAuthor: return "From this phone"
         case TodaySummary.Note.phoneClaudeAuthor: return "Worded by Claude from this phone's facts"
+        case TodaySummary.Note.phoneAppleAuthor: return "Worded on this phone by Apple Intelligence"
         default: return "Plain note from your Mac"
         }
     }

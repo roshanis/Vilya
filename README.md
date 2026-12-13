@@ -10,7 +10,7 @@ Local-first macOS toolkit and native iPhone app for Colmi smart rings: no accoun
 
 How that works today ([docs/SCORES.md](docs/SCORES.md)):
 
-- **Resting heart rate and HRV:** your last 7 nights against your own normal range, built from the 28 nights before them.
+- **Resting heart rate and HRV:** your last 7 nights against your own usual range, built from the 28 nights before them.
 - **Skin temperature:** last night against your own 14-day average.
 - **Sleep patterns:** sleep need, sleep debt and regularity come from your own nights of the last weeks; the weekly summary, daily tags, experiments and the early-warning nudge all compare your nights with your other nights.
 - **Not there yet:** the Sleep score still uses fixed targets (7 to 9 hours asleep, a midpoint between 00:00 and 04:00, fixed shares of deep and REM), and Activity uses 10,000 steps. Moving these to your own history is on the roadmap.
@@ -41,8 +41,8 @@ Python 3.11, 3.12 and 3.13 work (with 3.11, write `python3.11` instead of `pytho
 
 ## What it does today
 
-- **Native iPhone app (`ios/RingDiary`) & home-screen widget (`RingWidget`)**: syncs directly with the ring over CoreBluetooth via `RingKit` (Swift), computes the exact same scores as the Mac (checked by cross-language golden tests, see docs/ARCHITECTURE.md), displays Today / Trends / Weekly Review / Daily Tags / Early-Warning Nudge / Setup Check, optionally writes sleep and 15-minute steps to Apple Health, imports Mac backups, and saves verified phone backups to a chosen folder. See [docs/IPHONE.md](docs/IPHONE.md).
-- **Reads up to 7 days of history** from the ring over Bluetooth: steps, calories and distance, heart rate, HRV, SpO2, sleep stages and skin temperature, plus today's stress values.
+- **Native iPhone app (`ios/RingDiary`) & home-screen widget (`RingWidget`)**: syncs directly with the ring over CoreBluetooth via `RingKit` (Swift), computes the exact same scores as the Mac (checked by cross-language golden tests, see docs/ARCHITECTURE.md), displays Today / Trends / Weekly Review / Daily Tags / Early-Warning Nudge / Setup Check, optionally writes sleep and 15-minute steps to Apple Health, imports Mac backups, saves locked phone backups to a chosen folder and restores from one, makes a report for your doctor (a readable PDF and a FHIR R4 file of the last 30, 60 or 90 days, made on the phone and shared only when you share it), and can word the morning note with Apple's on-device model (off by default, nothing leaves the phone). See [docs/IPHONE.md](docs/IPHONE.md).
+- **Reads up to 7 days of history** from the ring over Bluetooth: steps, calories and distance, heart rate, HRV, SpO2, sleep stages and skin temperature, plus today's stress values. These are the ring's own estimates from a consumer device, for general wellness; see [Accuracy and limits](docs/ACCURACY.md).
 - **Raw-first storage**: stores every reply from the ring unchanged before decoding it. `ring_sync.py --reparse` (and `RingHistory.reparse()` on iPhone) rebuilds all decoded data from those stored replies, with no Bluetooth.
 - **Clock & settings management**: sets the ring's clock to local time on Mac sync, and puts the ring's logging settings back to the profile in `ring_sync.py` if they have changed (saving previous settings to a file first).
 - **Write allow-list (`ring_guard.py` / `RingGuard`)**: passes every packet written to the ring with a GATT write through an allow-list and logs it. [SECURITY.md](SECURITY.md) says what the guard does not check.
@@ -132,7 +132,7 @@ This is not a medical device. It is a hobby project for personal wellness intere
 ## Roadmap
 
 Shipped on `main`:
-- Native iPhone app (`RingDiary` + `RingKit` + `RingWidget`) with direct CoreBluetooth sync, Apple Health export, daily tags, weekly review, early-warning nudge, Mac history import, and verified phone backups ([docs/IPHONE.md](docs/IPHONE.md)).
+- Native iPhone app (`RingDiary` + `RingKit` + `RingWidget`) with direct CoreBluetooth sync, Apple Health export, daily tags, weekly review, early-warning nudge, Mac history import, locked phone backups with restore, the report for your doctor, and the on-device morning note ([docs/IPHONE.md](docs/IPHONE.md)).
 - Read-only setup check (`doctor.py` on Mac and Setup check in the iPhone app).
 - Compacted `ring.db` schema and gzipped `.db.gz` backups with unchanged-day skipping.
 

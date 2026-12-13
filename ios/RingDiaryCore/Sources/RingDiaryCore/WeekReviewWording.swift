@@ -165,7 +165,7 @@ public enum WeekReviewWording {
         guard let w = f.week else {
             if kind == .readiness && r.readinessLeftOut > 0 {
                 return Row(id: id, title: title, value: "–",
-                           caption: "Readiness was still calibrating or learning your normal range on "
+                           caption: "Readiness was still calibrating or learning your usual range on "
                                + "\(r.readinessLeftOut) of \(WeekReview.weekDays) days, so it has no weekly "
                                + "average yet.")
             }
@@ -192,7 +192,7 @@ public enum WeekReviewWording {
         case .readiness where r.readinessLeftOut > 0:
             let days = r.readinessLeftOut == 1 ? "day" : "days"
             caption += " \(r.readinessLeftOut) \(days) left out while Readiness was still calibrating or learning "
-                + "your normal range."
+                + "your usual range."
         case .asleep:
             caption += " From the ring's sleep stages, an estimate."
         case .steps:

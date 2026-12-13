@@ -2,6 +2,7 @@ import Foundation
 import RingDiaryCore
 import RingHealth
 import RingKit
+import RingReport
 import RingSync
 
 /// The phone's own ring database (`Application Support/Ring/ring.db`, the Mac's schema) and the only
@@ -32,6 +33,10 @@ actor PhoneRingStore {
         var night: NightOnPhone
         /// Whether the phone holds any ring data at all (then Today shows the phone's dashboard).
         var hasData: Bool = false
+        /// Today's note bundle and what the Apple on-device note needs from it (`AppleNoteModel`). Nil when
+        /// today has no score, as for the plain note.
+        var todayNote: NoteBundle? = nil
+        var appleNoteToday: AppleNoteToday? = nil
         /// How many nights Readiness's baseline has today (`ReadinessScore.nights`), for the home screen
         /// widget's "2 of 3 nights". Nil when there is no summary.
         var todayReadinessNights: Int? = nil
@@ -281,7 +286,14 @@ actor PhoneRingStore {
         let summary = TodaySummary(generatedAt: synced ?? today.midnight.iso, day: today.iso, lastSync: synced,
                                    battery: .init(percent: battery, label: battery.map { "\($0)%" } ?? "–"),
                                    note: note, days: days)
+        var appleToday: AppleNoteToday?
+        if note != nil, let report = todayReport {
+            appleToday = AppleNoteToday(day: today.iso, facts: NoteWording.factsJSON(report.note),
+                                        values: NoteWording.valuesJSON(report.note), plain: report.noteText,
+                                        lastNight: report.note.facts.lastNight, bodySignals: report.note.facts.bodySignals)
+        }
         return Snapshot(summary: summary, hasToday: hasToday, night: night, hasData: hasData,
+                        todayNote: appleToday == nil ? nil : todayReport?.note, appleNoteToday: appleToday,
                         todayReadinessNights: todayReport?.scores.readiness.nights)
     }
 
@@ -387,6 +399,16 @@ actor PhoneRingStore {
         guard !syncing else { throw StoreError.busy }
         let rows = try history.healthRows(window: window)
         return HealthSourceRows(window: window, steps: rows.steps, nights: rows.nights)
+    }
+
+    // MARK: the report for the doctor
+
+    /// What the report for the doctor reads (`DoctorReport.build`): the day metrics of each day in `window`,
+    /// oldest first, as the dashboard reads them. Read-only. Refused (`busy`) while a sync runs, like
+    /// `healthSource`; the report page asks again after the sync.
+    func reportMetrics(window: ReportWindow) throws -> [DayMetrics] {
+        guard !syncing else { throw StoreError.busy }
+        return try window.days.map { try history.metrics(for: $0) }
     }
 
     // MARK: the dashboard

@@ -50,7 +50,7 @@ struct MainTabs: View {
             guard model.isDemo, let screen = model.demoScreen else { return }
             switch screen {
             case "trends", "trends-day", "trends-recovery", "trends-week", "trends-week-more": tab = .trends
-            case "battery", "battery-nights", "settings", "ring-mac", "ring-backups": tab = .ring
+            case "battery", "battery-nights", "settings", "ring-mac", "ring-backups", "doctor-report": tab = .ring
             default: break
             }
         }
@@ -452,7 +452,7 @@ struct TodayView: View {
         summaryCards(s, heading: title, proxy: proxy)
             .redacted(reason: privacyMode ? .placeholder : [])
         if ring.phoneHasData {
-            Text("The full dashboard (last night, vitals, trends and battery) uses this phone's own ring data. Choose This phone from the menu at the top left to see it.")
+            Text("The full dashboard (last night, readings, trends and battery) uses this phone's own ring data. Choose This phone from the menu at the top left to see it.")
                 .font(.footnote)
                 .foregroundStyle(Ink.secondary)
                 .padding(.horizontal, 4)

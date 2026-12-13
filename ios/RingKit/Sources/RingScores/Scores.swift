@@ -204,7 +204,7 @@ public enum Scores {
     /// Valid nights needed in the 28.
     public static let rangeMinBaseline = 21
     /// Nights worn, one a day, until the range is ready (`scores.RANGE_LEARN_NIGHTS`): the 7-night window
-    /// plus the baseline's minimum. The "Learning your normal range" line counts towards it.
+    /// plus the baseline's minimum. The "Learning your usual range" line counts towards it.
     public static let rangeLearnNights = rangeRecentDays + rangeMinBaseline
     /// Half-width of the band in sample standard deviations.
     public static let rangeBandSD = 0.5
