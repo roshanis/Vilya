@@ -172,6 +172,9 @@ struct ScoreHero: View {
     /// The day shown and the trend series, for long-press score comparisons (yesterday, 7-day, 30-day).
     var dayISO: String? = nil
     var trends: [TrendDay] = []
+    /// The first score's card data (its parts and one-line reason), for "Why this score?". Nil where the
+    /// parts are not known (the Mac's summary, the loading placeholder), and then the link is left out.
+    var leadBlock: ScoreBlock? = nil
     /// Sample mode only (screenshots): the card that opens by itself once the hero is on screen
     /// (TodayView.demoExplainer). Always nil in normal use.
     var demoExplainer: Explainer? = nil
@@ -182,6 +185,17 @@ struct ScoreHero: View {
     @Environment(\.colorScheme) private var colorScheme
     @State var noteExpanded = false
     @State var explainer: ExplainerRequest? = nil
+    @State var pointsRequest: ScorePointsRequest? = nil
+
+    /// The first score's parts as points, when they are known and the score is not in progress.
+    private var leadPoints: ScorePointsRequest? {
+        guard let lead = scores.first, !lead.inProgress, let block = leadBlock,
+              let points = ScorePoints.compute(score: lead.score,
+                                               parts: block.parts.map { (name: $0.name, value: $0.value) })
+        else { return nil }
+        return ScorePointsRequest(title: lead.title, points: points, color: lead.color, usual: usual(for: lead),
+                                  insight: block.insight)
+    }
 
     var body: some View {
         let ax = typeSize.isAccessibilitySize
@@ -215,6 +229,19 @@ struct ScoreHero: View {
                     Button("About \(s.title)") { explain(s) }
                 }
             }
+            if let request = leadPoints {
+                Button { pointsRequest = request } label: {
+                    HStack(spacing: 4) {
+                        Text("Why this score?")
+                        Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                    }
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             if !vitals.isEmpty {
                 Hairline()
                 VitalStrip(vitals: vitals) { kind in
@@ -237,6 +264,9 @@ struct ScoreHero: View {
         .accessibilityElement(children: .contain)
         .sheet(item: $explainer) { r in
             ExplainerCard(explainer: r.explainer, current: r.current)
+        }
+        .sheet(item: $pointsRequest) { r in
+            ScorePointsSheet(request: r)
         }
         .task {
             // Sample mode only: open one card, as a tap would, once the page has settled. Once per launch.
