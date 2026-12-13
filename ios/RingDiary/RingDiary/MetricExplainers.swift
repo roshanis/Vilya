@@ -151,7 +151,7 @@ enum ExplainerText {
             .bullet("HRV balance (25 out of 100). The average of your last 7 nights of HRV (heart rate variability, see the HRV card), on a log scale, compared with your usual range the same way. Inside or above your range gets full marks. Below it scores lower the further below it is."),
             .bullet("Until your usual range is ready (21 of those 28 nights, and 3 of the last 7), these two compare last night with your 14-day average (the 14 nights before), and the line under each one says so."),
             .bullet("Previous night (25 out of 100). Your Sleep score for the night."),
-            .bullet("Skin temperature (15 out of 100). How close last night's skin temperature was to your 14-day average, warmer or cooler. Full marks within 0.2 °C of it, none at 1.0 °C away."),
+            .bullet("Skin temperature (15 out of 100). How close last night's skin temperature was to your 14-day average, warmer or cooler. Once 14 nights exist, full marks runs within your own 28-night spread (between 0.15 °C and 0.50 °C, leaving out outlier nights), falling to none 0.8 °C past that edge. Until then, full marks within 0.2 °C of it, none at 1.0 °C away."),
             .bullet("Activity balance (10 out of 100). Yesterday's steps compared with your 14-day average of steps. Full marks from a bit over half that average (0.6 times) up to one and a half times it (1.5 times). Left out until 7 of the 14 days before have steps, and if yesterday shows 0 steps, because that usually means the ring was off."),
             .text("If a part has no reading, it is left out and the others count for more."),
         ],
@@ -183,8 +183,8 @@ enum ExplainerText {
             .bullet("Deep sleep (15 out of 100). Deep sleep as a share of your sleep. Full marks at 16% or more, none at 5% or less."),
             .bullet("REM sleep (15 out of 100). REM (the dreaming stage) as a share of your sleep. Full marks at 20% or more, none at 8% or less."),
             .bullet("Restfulness (10 out of 100). Time awake during the night. Full marks at 15 minutes or less, none at 90 minutes."),
-            .bullet("Timing (10 out of 100). Full marks when the middle of your night falls between 00:00 and 04:00. It loses 30 marks for each hour outside that window, so none are left once it is about 3 hours 20 minutes outside."),
-            .text("These lines are the same for everyone, not your own normal."),
+            .bullet("Timing (10 out of 100). Once 14 steady nights exist, full marks when the middle of your night is within 45 minutes of your own 28-night usual midpoint, losing 30 marks for each hour past that. While learning (or with a scattered schedule), full marks is 00:00 to 04:00, losing 30 marks for each hour outside that window."),
+            .text("The other five targets are the same for everyone, not your own usual."),
         ],
         howSure: [
             .bullet("The sleep stages (deep, REM, light, awake) come from the ring's own software. They are rough and may be wrong, and this score leans on them heavily."),
@@ -318,7 +318,7 @@ enum ExplainerText {
             .bullet("For some people it rises and falls in a regular monthly pattern, so look at it against your own pattern over weeks."),
         ],
         whatFeedsIt: [
-            .text("The ring's skin temperature readings during your night, averaged. It feeds Readiness (15 out of 100): full marks within 0.2 °C of your 14-day average, none at 1.0 °C away."),
+            .text("The ring's skin temperature readings during your night, averaged. It feeds Readiness (15 out of 100): once 14 nights exist, full marks runs within your own 28-night spread (between 0.15 °C and 0.50 °C, leaving out outlier nights), falling to none 0.8 °C past that edge; until then, full marks within 0.2 °C of your 14-day average, none at 1.0 °C away."),
         ],
         howSure: [
             .text("A finger is easily warmed or cooled by the room and the bedding, so single nights are noisy. The ring reads in steps of 0.1 °C, twice an hour."),
