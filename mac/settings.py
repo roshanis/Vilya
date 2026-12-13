@@ -20,7 +20,7 @@ Change it with ./vilya settings (no need to open the file):
     ./vilya settings heart-rate off        heart rate logging off (on turns it back on)
     ./vilya settings spo2 off              also: stress, hrv, temperature (on or off)
     ./vilya settings icloud off            keep backups on this Mac only
-    ./vilya settings reset                 back to the defaults
+    ./vilya settings reset                 back to the defaults; never turns the iCloud copy on
 
 A settings file that cannot be used (also: a link to another file, or one other users can change) is
 never guessed at: the sync then leaves the ring's settings as
@@ -68,6 +68,11 @@ TYPED_NAMES = {"heart-rate": "heart_rate", "spo2": "spo2", "stress": "stress", "
 
 class SettingsProblem(ValueError):
     """settings.local.json exists but cannot be used. The message says why, in plain words."""
+
+
+class WrongValue(SettingsProblem):
+    """What was typed after ./vilya settings is not a setting or not one of its values. The file is fine
+    and unchanged, so the answer is the accepted values, never a reset."""
 
 
 def profile_problems(profile) -> list[str]:
@@ -169,13 +174,13 @@ def change(typed_name: str, value: str, path: Path | None = None) -> str:
     SettingsProblem for a name or value it does not take, and for a file it cannot use."""
     name = TYPED_NAMES.get(typed_name.lower())
     if name is None:
-        raise SettingsProblem(f"{typed_name!r} is not a setting. Settings: {', '.join(TYPED_NAMES)}")
+        raise WrongValue(f"{typed_name!r} is not a setting. Settings: {', '.join(TYPED_NAMES)}")
     value = value.lower()
     data = read_file(path)  # a broken file is reported, never overwritten
     data.setdefault("schema", 1)
     if name == "icloud_backup":
         if value not in ("on", "off"):
-            raise SettingsProblem("icloud takes on or off")
+            raise WrongValue("icloud takes on or off")
         data["icloud_backup"] = value == "on"
         write_file(data, path)
         return f"iCloud Drive copy of the backups: {value}"
@@ -186,9 +191,9 @@ def change(typed_name: str, value: str, path: Path | None = None) -> str:
     elif name == "heart_rate" and value.isdigit() and int(value) in HR_INTERVALS_OK:
         entry.update(enabled=True, interval_min=int(value))
     elif name == "heart_rate":
-        raise SettingsProblem("heart-rate takes on, off, or minutes: 5, 10, ... 60")
+        raise WrongValue("heart-rate takes on, off, or minutes: 5, 10, ... 60")
     else:
-        raise SettingsProblem(f"{typed_name} takes on or off")
+        raise WrongValue(f"{typed_name} takes on or off")
     entry.setdefault("enabled", DEFAULT_LOGGING[name]["enabled"])
     logging[name] = entry
     write_file(data, path)
@@ -212,12 +217,26 @@ def show(path: Path | None = None) -> str:
     return f"Mac settings ({where}):\n" + "\n".join(rows)
 
 
+def reset(path: Path | None = None) -> str:
+    """Back to the defaults, except that reset never turns the iCloud copy on: an opt-out is kept, and
+    when the file is damaged (the old choice can't be read) the copy stays off. Turning it on is always
+    its own step: ./vilya settings icloud on."""
+    try:
+        was_on = icloud_backup(path)
+        why = "" if was_on else " (kept off, as you had it)"
+    except SettingsProblem:
+        was_on, why = False, " (kept off: the old settings could not be read)"
+    write_file({"schema": 1} if was_on else {"schema": 1, "icloud_backup": False}, path)
+    tail = "" if was_on else "\nTo copy backups to iCloud Drive again: ./vilya settings icloud on"
+    return f"Settings are back to the defaults; iCloud copy {'on' if was_on else 'off'}{why}.\n{show(path)}{tail}"
+
+
 USAGE = """Usage: ./vilya settings [NAME VALUE | reset]
   ./vilya settings                    show every setting
   ./vilya settings heart-rate 15      every 5, 10, ... 60 minutes; or on / off
   ./vilya settings spo2 off           also stress, hrv, temperature: on / off
   ./vilya settings icloud off         backups stay on this Mac only
-  ./vilya settings reset              back to the defaults
+  ./vilya settings reset              back to the defaults (never turns the iCloud copy on)
 These are the Mac's settings. The iPhone app has its own, on its Ring tab."""
 
 
@@ -233,16 +252,19 @@ def main(argv: list[str] | None = None, path: Path | None = None) -> int:
             print(USAGE)
             return 0
         if args == ["reset"]:
-            write_file({"schema": 1}, path)
-            print("Settings are back to the defaults.\n" + show(path))
+            print(reset(path))
             return 0
         if len(args) == 2:
             print(change(args[0], args[1], path))
             return 0
         print(USAGE, file=sys.stderr)
         return 2
+    except WrongValue as e:
+        print(f"settings: {e}. Nothing was changed.", file=sys.stderr)
+        return BROKEN
     except SettingsProblem as e:
-        print(f"settings: {e}. Fix it with ./vilya settings reset", file=sys.stderr)
+        print(f"settings: {e}. To start again from the defaults: ./vilya settings reset "
+              "(it keeps the iCloud copy off unless it was clearly on)", file=sys.stderr)
         return BROKEN
 
 

@@ -77,7 +77,9 @@ def test_other_settings_take_on_and_off_and_keep_the_rest(cfg):
 ])
 def test_wrong_values_are_refused_and_nothing_is_written(cfg, capsys, args, said):
     assert settings.main(args) == settings.BROKEN
-    assert said in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert said in err and "Nothing was changed" in err
+    assert "reset" not in err  # a typo is answered with the accepted values, never with a reset
     assert not cfg.exists()
 
 
@@ -90,9 +92,30 @@ def test_icloud_off_and_on(cfg, capsys):
 
 def test_reset_goes_back_to_the_defaults(cfg):
     settings.main(["spo2", "off"])
-    settings.main(["icloud", "off"])
+    settings.main(["heart-rate", "15"])
     assert settings.main(["reset"]) == 0
     assert settings.logging_profile() == settings.DEFAULT_LOGGING and settings.icloud_backup() is True
+
+
+def test_reset_keeps_an_icloud_opt_out(cfg, capsys):
+    """Codex review on PR 54: a typo, then reset, must never start copying to iCloud again."""
+    settings.main(["icloud", "off"])
+    assert settings.main(["heart-rate", "7"]) == settings.BROKEN  # the typo: nothing changed
+    assert settings.icloud_backup() is False
+    assert settings.main(["reset"]) == 0
+    assert settings.icloud_backup() is False and settings.main(["icloud-check"]) == settings.ICLOUD_OFF
+    assert settings.logging_profile() == settings.DEFAULT_LOGGING
+    assert "kept off" in capsys.readouterr().out
+    settings.main(["icloud", "on"])  # turning it on is its own step
+    assert settings.icloud_backup() is True
+
+
+def test_reset_of_a_damaged_file_leaves_icloud_off(cfg, capsys):
+    cfg.write_text("{not json")
+    assert settings.main(["spo2", "off"]) == settings.BROKEN
+    assert "./vilya settings reset" in capsys.readouterr().err  # a damaged file is where reset is offered
+    assert settings.main(["reset"]) == 0
+    assert settings.icloud_backup() is False and "could not be read" in capsys.readouterr().out
 
 
 def test_show_lists_every_setting(cfg, capsys):
@@ -268,6 +291,18 @@ def test_a_broken_settings_file_is_logged_apart_from_off_and_doctor_flags_it(tmp
     lines = doctor.check_backups(folder, proj / "logs" / "backup-status.txt", datetime.now())
     assert any(level == doctor.CHECK and what == "iCloud copy" and "could not be read" in text
                for level, what, text in lines)
+
+
+@needs_zsh
+def test_backup_after_icloud_off_a_typo_and_reset_stays_local(tmp_path):
+    """The whole path Codex reproduced: off, a wrong value, the suggested recovery, then a backup."""
+    path = tmp_path / "proj-settings.local.json"
+    settings.main(["icloud", "off"], path=path)
+    settings.main(["heart-rate", "7"], path=path)
+    settings.main(["reset"], path=path)
+    proj, dest, r = _project(tmp_path, path.read_text())
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not dest.exists()  # neither the database archive nor today.json went to iCloud
 
 
 @needs_zsh
