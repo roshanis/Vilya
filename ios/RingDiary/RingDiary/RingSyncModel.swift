@@ -91,6 +91,8 @@ final class RingSyncModel: ObservableObject {
     @Published private(set) var isImporting = false
     /// The running sync's progress, 0...1; nil while no sync runs.
     @Published private(set) var syncFraction: Double? = nil
+    /// Current human-readable sync stage ("Connecting…", "Reading sleep…", "Updating scores…"); nil when idle.
+    @Published private(set) var syncStageLabel: String? = nil
     /// Why the last sync did not finish (nil when it did), shown in Settings, on Today and on Trends.
     @Published private(set) var syncProblem: SyncProblem? = nil
     @Published private(set) var candidates: [RingCandidate] = []
@@ -110,6 +112,8 @@ final class RingSyncModel: ObservableObject {
     @Published private(set) var stepsReadAt: Date? = nil
     @Published private(set) var message: String? = nil
     @Published private(set) var importSummary: ImportSummary? = nil
+    /// Result of the last phone-backup restore in Ring tab > Your backups.
+    @Published private(set) var restoreSummary: ImportSummary? = nil
     @Published private(set) var phoneSummary: TodaySummary? = nil
     @Published private(set) var phoneHasToday = false
     /// The phone holds ring data of its own (then Today shows the phone's dashboard by default). Kept in
@@ -637,6 +641,7 @@ final class RingSyncModel: ObservableObject {
         let writeProfile: SettingsProfile? = stepsOnly ? nil
             : (profile ?? (loggingIsOn == true ? nil : desiredLoggingProfile))
         syncFraction = 0
+        syncStageLabel = SyncStageKind.connecting.label
         syncProblem = nil
         message = nil
         syncTask = Task {
@@ -684,7 +689,33 @@ final class RingSyncModel: ObservableObject {
     }
 
     private func show(_ progress: SyncProgress) {
-        if syncFraction != nil { syncFraction = progress.fractionComplete }
+        if syncFraction != nil {
+            syncFraction = progress.fractionComplete
+            syncStageLabel = Self.stageKind(for: progress.stage).label
+        }
+    }
+
+    /// Maps the sync engine's current step to a calm display label for the progress bar and header.
+    static func stageKind(for stage: SyncProgress.Stage) -> SyncStageKind {
+        switch stage {
+        case .connecting: return .connecting
+        case .discovering: return .discovering
+        case .disconnecting, .finished: return .updating
+        case .request(let cmd):
+            switch cmd {
+            case .battery: return .battery
+            case .activity: return .steps
+            case .hrLog: return .heartRate
+            case .hrv: return .hrv
+            case .stress: return .stress
+            case .settingsRead, .settingsWrite: return .settings
+            case .setTime: return .clock
+            case .v2(.sleep): return .sleep
+            case .v2(.spo2): return .spo2
+            case .v2(.temperature): return .temperature
+            case .liveStart, .liveStop, .gestureRead: return .updating
+            }
+        }
     }
 
     /// The background time ran out: stop the sync (it keeps what it stored) and let the ring go before
@@ -714,6 +745,7 @@ final class RingSyncModel: ObservableObject {
         let grace = BackgroundGrace.begin("Ring summary")
         syncTask = nil
         syncFraction = nil
+        syncStageLabel = nil
         defer { endBackgroundTask() }
         guard let result else {   // another sync was already running
             grace.end()
@@ -1168,6 +1200,65 @@ final class RingSyncModel: ObservableObject {
     }
 
     // MARK: the phone's own backups
+
+    /// Restores history from a chosen phone backup file (locked, or a plain `.db.gz` / `.db` from before
+    /// locking) using the same add-only, `withNoDeletes` import path as `importFromMac`. A locked copy is
+    /// opened with the keys in this phone's keychain (`BackupKeychain.all()`).
+    func restorePhoneBackup(from url: URL) {
+        guard !isDemo, !isImporting, syncTask == nil, !backups.isSaving else { return }
+        start()
+        guard let store else { return }
+        isImporting = true
+        restoreSummary = nil
+        Task {
+            var imported = false
+            let copied = await SummaryModel.runBlockingIO {
+                MacBackupCopy.copyPickedBackup(url)
+            }
+            switch copied {
+            case .failure(let problem):
+                restoreSummary = ImportSummary(title: problem.text, lines: [])
+            case .success(let copy):
+                do {
+                    let keys = BackupKeychain.all()
+                    let report = try await store.importPhoneBackup(atPath: copy.path, keys: keys,
+                                                                   sealer: AESGCMBackupSealer(), now: Date())
+                    restoreSummary = Self.summary(of: report)
+                    imported = true
+                } catch PhoneRingStore.StoreError.busy {
+                    restoreSummary = ImportSummary(title: "A ring sync is running. Try again when it's done.", lines: [])
+                } catch let error as BackupLockError {
+                    restoreSummary = ImportSummary(title: Self.restoreText(for: error), lines: [])
+                } catch let error as HistoryImportError {
+                    restoreSummary = ImportSummary(title: Self.restoreText(for: error), lines: [])
+                } catch {
+                    restoreSummary = ImportSummary(title: PhoneBackupRestoreWording.restoreFailed, lines: [])
+                }
+                copy.remove()
+            }
+            isImporting = false
+            await refreshPhoneSummary()
+            if imported { HealthExportModel.shared.trigger(.importEnded) }
+        }
+    }
+
+    static func restoreText(for error: BackupLockError) -> String {
+        switch error {
+        case .wrongKey: return PhoneBackupRestoreWording.noKey
+        case .newerVersion: return PhoneBackupRestoreWording.newerVersion
+        case .damaged, .notLocked: return PhoneBackupRestoreWording.damaged
+        case .badKey: return PhoneBackupRestoreWording.restoreFailed
+        }
+    }
+
+    static func restoreText(for error: HistoryImportError) -> String {
+        switch error {
+        case .notSQLite, .notRingDatabase: return PhoneBackupRestoreWording.notABackup
+        case .damaged: return PhoneBackupRestoreWording.damaged
+        case .cannotRead: return PhoneBackupRestoreWording.copyFailed
+        case .sameDatabase: return text(for: error)
+        }
+    }
 
     /// Whether a sync, Choose my ring or the Mac import is running, so Back up now waits.
     var busyForBackup: Bool { syncTask != nil || isSyncing || isImporting || isFinding }

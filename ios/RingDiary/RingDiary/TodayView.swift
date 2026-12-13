@@ -16,8 +16,19 @@ struct MainTabs: View {
     @StateObject var dash = DashboardModel()
     @State var tab: AppTab = .today
 
+    /// Re-tapping the Today tab while already on Today jumps back to the current date.
+    private var tabSelection: Binding<AppTab> {
+        Binding(get: { tab }, set: { next in
+            if next == .today && tab == .today, let today = dash.today, dash.selected != today,
+               dash.days.contains(today) {
+                dash.choose(today, store: ring.dashboardStore)
+            }
+            tab = next
+        })
+    }
+
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: tabSelection) {
             TodayView(dash: dash)
                 .tabItem { Label("Today", systemImage: "sun.max") }
                 .tag(AppTab.today)
@@ -92,6 +103,10 @@ struct TodayView: View {
     @State var scrubClock = ScrubClock()
     /// Score revision detail sheet when the user taps a "score changed" notice.
     @State var shownRevision: ScoreRevision? = nil
+    @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
+    @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
+
+    private var sectionSpacing: CGFloat { compactDashboard ? Space.m : Space.xl }
 
     var source: TodaySource { ring.source(macSummary: model.summary) }
 
@@ -113,7 +128,7 @@ struct TodayView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: Space.xl) {
+                    VStack(alignment: .leading, spacing: sectionSpacing) {
                         switch source {
                         case .ring:
                             phoneContent(proxy)
@@ -153,6 +168,16 @@ struct TodayView: View {
                                 menu: source == .ring && !dash.days.isEmpty,
                                 dash: dash, store: ring.dashboardStore)
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        privacyMode.toggle()
+                    } label: {
+                        Image(systemName: privacyMode ? "eye.slash" : "eye")
+                            .foregroundStyle(Ink.primary)
+                    }
+                    .accessibilityLabel(privacyMode ? "Show readings" : "Hide readings")
+                    .accessibilityHint("Temporarily hides or reveals scores and readings on screen.")
+                }
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result {
@@ -167,13 +192,21 @@ struct TodayView: View {
     @ViewBuilder func phoneContent(_ proxy: ScrollViewProxy) -> some View {
         if let index = dash.index {
             let shownDay = dash.selected ?? index.today
+            let daySub: String? = {
+                if ring.isSyncing && shownDay == index.today, let stage = ring.syncStageLabel {
+                    let long = DashboardWording.longDay(shownDay)
+                    return DashboardWording.dayTitle(shownDay, today: index.today) == long ? stage : "\(long) · \(stage)"
+                }
+                return DashboardWording.daySubtitle(shownDay, today: index.today, synced: syncedClock,
+                                                    updating: ring.isSyncing)
+            }()
             DayHeader(dash: dash, store: ring.dashboardStore,
-                      subtitle: DashboardWording.daySubtitle(shownDay, today: index.today, synced: syncedClock,
-                                                             updating: ring.isSyncing),
+                      subtitle: daySub,
                       updating: ring.isSyncing && shownDay == index.today)
             banners
             if let page = dash.shownPage {
                 dayCards(page, today: index.today, proxy: proxy)
+                    .redacted(reason: privacyMode ? .placeholder : [])
                     .contentShape(Rectangle())
                     .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in
                         // A drag that moved a chart's crosshair is not a swipe.
@@ -278,7 +311,7 @@ struct TodayView: View {
             inProgress: DashboardWording.activityInProgress(day: page.iso, today: today, stepsReadAt: ring.stepsAsOf))
         // When today's steps were read, for today's Activity ("As of 07:42"); nil on a past day.
         let stepsAsOf = todaysStepsReadAt(page, today: today)
-        VStack(alignment: .leading, spacing: Space.xl) {
+        VStack(alignment: .leading, spacing: sectionSpacing) {
             ScoreHero(heading: screenTitle,
                       scores: [
                           HeroScore(title: "Readiness", score: page.readiness.score, color: Metric.readiness,
@@ -293,6 +326,8 @@ struct TodayView: View {
                       note: isToday && ring.phoneSummary?.note?.day == page.iso ? ring.phoneSummary?.note : nil,
                       vitals: page.stripVitals,
                       calibratingNights: page.calibrating ? page.nights : nil,
+                      dayISO: page.iso,
+                      trends: dash.index?.trends ?? [],
                       demoExplainer: live ? demoExplainer : nil)
             if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                 ScoreRevisionNoticeCard(revision: rev) {
@@ -415,6 +450,7 @@ struct TodayView: View {
             Banner(text: text, symbol: "exclamationmark.triangle")
         }
         summaryCards(s, heading: title, proxy: proxy)
+            .redacted(reason: privacyMode ? .placeholder : [])
         if ring.phoneHasData {
             Text("The full dashboard (last night, vitals, trends and battery) uses this phone's own ring data. Choose This phone from the menu at the top left to see it.")
                 .font(.footnote)
@@ -621,6 +657,7 @@ struct LoadingCards: View {
             }
             .dashCard()
         }
+        .redacted(reason: .placeholder)
         .modifier(LoadingPulse())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)

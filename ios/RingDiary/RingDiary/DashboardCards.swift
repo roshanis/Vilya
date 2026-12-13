@@ -22,37 +22,60 @@ struct DayHeader: View {
         DashboardWording.dayTitle(iso, today: dash.today ?? iso)
     }
 
+    private var canJumpToToday: Bool {
+        guard let today = dash.today else { return false }
+        return dash.selected != today && dash.days.contains(today)
+    }
+
+    private func jumpToToday() {
+        guard let today = dash.today, dash.selected != today, dash.days.contains(today) else { return }
+        dash.choose(today, store: store)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Menu {
-                Picker("Day", selection: Binding(get: { dash.selected ?? "" },
-                                                 set: { dash.choose($0, store: store) })) {
-                    ForEach(dash.days.reversed(), id: \.self) { iso in
-                        Text(title(iso)).tag(iso)
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Menu {
+                    Picker("Day", selection: Binding(get: { dash.selected ?? "" },
+                                                     set: { dash.choose($0, store: store) })) {
+                        ForEach(dash.days.reversed(), id: \.self) { iso in
+                            Text(title(iso)).tag(iso)
+                        }
+                    }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(dash.selected.map(title) ?? "Today")
+                            .font(.largeTitle.bold())
+                            .foregroundStyle(Ink.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Image(systemName: "chevron.down")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Ink.secondary)
+                            .accessibilityHidden(true)
                     }
                 }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(dash.selected.map(title) ?? "Today")
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(Ink.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Image(systemName: "chevron.down")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Ink.secondary)
-                        .accessibilityHidden(true)
+                .tint(Ink.primary)
+                .accessibilityLabel("Day shown")
+                .accessibilityValue(dash.selected.map { DashboardWording.longDay($0) } ?? "")
+                .accessibilityHint("Swipe up or down to move between days with ring data.")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: dash.move(1, store: store)
+                    case .decrement: dash.move(-1, store: store)
+                    @unknown default: break
+                    }
                 }
-            }
-            .tint(Ink.primary)
-            .accessibilityLabel("Day shown")
-            .accessibilityValue(dash.selected.map { DashboardWording.longDay($0) } ?? "")
-            .accessibilityHint("Swipe up or down to move between days with ring data.")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: dash.move(1, store: store)
-                case .decrement: dash.move(-1, store: store)
-                @unknown default: break
+                if canJumpToToday {
+                    Spacer(minLength: Space.xs)
+                    Button("Today") { jumpToToday() }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Ink.primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Surface.card, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Surface.hairline, lineWidth: 1))
+                        .accessibilityLabel("Return to today")
                 }
             }
             SubtitleLine(text: subtitle, updating: updating)
@@ -129,6 +152,9 @@ struct ScoreHero: View {
     /// the strip is left out. A missing value shows as "–" ("no reading yet"), even when all four are.
     var vitals: [VitalBlock] = []
     var calibratingNights: Int? = nil
+    /// The day shown and the trend series, for long-press score comparisons (yesterday, 7-day, 30-day).
+    var dayISO: String? = nil
+    var trends: [TrendDay] = []
     /// Sample mode only (screenshots): the card that opens by itself once the hero is on screen
     /// (TodayView.demoExplainer). Always nil in normal use.
     var demoExplainer: Explainer? = nil
@@ -150,6 +176,17 @@ struct ScoreHero: View {
                         column(s, accessibilitySize: ax)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        if let comp = comparison(for: s) {
+                            Section(s.title) {
+                                ForEach(comp.lines, id: \.self) { item in
+                                    Text(item)
+                                }
+                            }
+                            Divider()
+                        }
+                        Button("About \(s.title)") { explain(s) }
+                    }
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -205,6 +242,22 @@ struct ScoreHero: View {
                                          let asOf = s.asOf.map { (time: String) -> String in " · as of " + time } ?? ""
                                          return "\(heading): \(score) out of 100 · \(s.band)" + asOf
                                      })
+    }
+
+    /// Yesterday, 7-day average, and 30-day average for the long-press menu on a score ring.
+    private func comparison(for s: HeroScore) -> ScoreComparison? {
+        guard let dayISO, !trends.isEmpty else { return nil }
+        let points: [TrendScorePoint] = trends.map { d in
+            let value: Int?
+            switch s.title {
+            case "Readiness": value = d.readiness
+            case "Sleep": value = d.sleep
+            case "Activity": value = d.activity
+            default: value = nil
+            }
+            return TrendScorePoint(iso: d.iso, score: value)
+        }
+        return ScoreComparison.compute(day: dayISO, points: points)
     }
 
     @ViewBuilder private func column(_ s: HeroScore, accessibilitySize: Bool) -> some View {
@@ -827,21 +880,26 @@ struct StageTotalView: View {
 struct VitalsCard: View {
     let page: DayPage
     var isToday = false
+    @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
     @State var explainer: ExplainerRequest? = nil
+
+    private var shownVitals: [VitalBlock] {
+        hideStress ? page.vitals.filter { $0.kind != .stress } : page.vitals
+    }
 
     var body: some View {
         // The caption under the rows says what they are compared with; the header doesn't repeat it.
         DashCard(title: "Vitals") {
             VStack(alignment: .leading, spacing: 0) {
-                if page.vitals.allSatisfy({ $0.value == nil }) {
+                if shownVitals.allSatisfy({ $0.value == nil }) {
                     EmptyState("No vitals recorded for this day.")
                 } else {
-                    if page.vitals.allSatisfy({ $0.mean == nil }) {
+                    if shownVitals.allSatisfy({ $0.mean == nil }) {
                         Text("Calibrating: your 14-day average appears once a value was recorded on 3 of the 14 days before.")
                             .font(.footnote).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true)
                             .padding(.bottom, Space.s)
                     }
-                    ForEach(Array(page.vitals.enumerated()), id: \.element.id) { k, vital in
+                    ForEach(Array(shownVitals.enumerated()), id: \.element.id) { k, vital in
                         if k > 0 { Hairline() }
                         // Tapping a row opens that vital's explainer card. Stress is not in the strip, so on Today this
                         // row is the way to its card.
@@ -876,7 +934,26 @@ struct VitalsCard: View {
 struct VitalRow: View {
     let vital: VitalBlock
     var isToday = false
+    @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
     @Environment(\.dynamicTypeSize) var typeSize
+
+    private var unitSystem: UnitSystem { UnitSystem.from(raw: unitSystemRaw) }
+
+    private var displayValue: Double? {
+        guard let v = vital.value else { return nil }
+        return vital.kind == .temperature ? UnitFormatting.temperatureValue(celsius: v, system: unitSystem) : v
+    }
+
+    private var displayUnit: String {
+        vital.kind == .temperature ? UnitFormatting.temperatureUnit(system: unitSystem) : vital.kind.unit
+    }
+
+    private func comparisonMessage(_ c: VitalComparison) -> String {
+        if vital.kind == .temperature && unitSystem == .imperial, let v = vital.value {
+            return UnitFormatting.temperatureComparisonLine(valueC: v, meanC: vital.mean, system: .imperial)
+        }
+        return c.text
+    }
 
     /// A shape per vital, so two similar colours (resting heart rate, skin temperature) never have to
     /// tell the rows apart on their own.
@@ -924,8 +1001,8 @@ struct VitalRow: View {
         .padding(.vertical, Space.m)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(k.label)
-        .accessibilityValue(vital.value == nil ? missingText
-            : "\(DashboardWording.number(vital.value, decimals: k.decimals)) \(k.unit). \(c.text). \(k.why)")
+        .accessibilityValue(displayValue == nil ? missingText
+            : "\(DashboardWording.number(displayValue, decimals: k.decimals)) \(displayUnit). \(comparisonMessage(c)). \(k.why)")
     }
 
     /// The name with the value on its right; at accessibility sizes, the value under the name.
@@ -957,15 +1034,15 @@ struct VitalRow: View {
     /// accessibility sizes, "No reading" and "Not yet today" may wrap between words rather than be cut
     /// short on a narrow phone. The number itself never wraps.
     @ViewBuilder private func reading(_ k: VitalKind) -> some View {
-        if vital.value == nil {
+        if displayValue == nil {
             Text(missingText).font(.footnote).foregroundStyle(Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: k.unit == "%" ? 1 : 3) {
-                Text(DashboardWording.number(vital.value, decimals: k.decimals))
+            HStack(alignment: .firstTextBaseline, spacing: displayUnit == "%" ? 1 : 3) {
+                Text(DashboardWording.number(displayValue, decimals: k.decimals))
                     .font(DashFont.rowNumber).foregroundStyle(Ink.primary)
-                if !k.unit.isEmpty {
-                    Text(k.unit).font(DashFont.unit).foregroundStyle(Ink.secondary)
+                if !displayUnit.isEmpty {
+                    Text(displayUnit).font(DashFont.unit).foregroundStyle(Ink.secondary)
                 }
             }
             .lineLimit(1)
@@ -976,6 +1053,7 @@ struct VitalRow: View {
     /// is no 14-day average yet, just "Calibrating". The sentence wraps at word boundaries under the name.
     @ViewBuilder private func comparison(_ c: VitalComparison) -> some View {
         let up = (vital.value ?? 0) > (vital.mean ?? 0)
+        let summary = comparisonMessage(c)
         if vital.value != nil && vital.mean == nil {
             Text("Calibrating").font(.footnote).foregroundStyle(Ink.secondary)
         } else {
@@ -983,13 +1061,13 @@ struct VitalRow: View {
             case .better, .notable:
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Image(systemName: up ? "arrow.up.right" : "arrow.down.right").imageScale(.small)
-                    Text(c.text)
+                    Text(summary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.footnote)
                 .foregroundStyle(c.tone == .better ? Status.goodInk : Status.fairInk)
             case .steady, .none:
-                Text(c.text).font(.footnote).foregroundStyle(Ink.secondary)
+                Text(summary).font(.footnote).foregroundStyle(Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1006,6 +1084,9 @@ struct VitalRow: View {
 struct VitalStrip: View {
     let vitals: [VitalBlock]
     var onTap: (VitalKind) -> Void = { _ in }
+    @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
+
+    private var unitSystem: UnitSystem { UnitSystem.from(raw: unitSystemRaw) }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -1055,12 +1136,14 @@ struct VitalStrip: View {
                         .lineLimit(wraps ? nil : 1)
                 }
                 .font(.footnote.weight(.semibold))
-                if let value = vital.value {
-                    HStack(alignment: .firstTextBaseline, spacing: k.unit == "%" ? 1 : 2) {
+                if let raw = vital.value {
+                    let value = k == .temperature ? UnitFormatting.temperatureValue(celsius: raw, system: unitSystem) : raw
+                    let unit = k == .temperature ? UnitFormatting.temperatureUnit(system: unitSystem) : k.unit
+                    HStack(alignment: .firstTextBaseline, spacing: unit == "%" ? 1 : 2) {
                         Text(DashboardWording.number(value, decimals: k.decimals))
                             .font(DashFont.rowNumber)
                             .foregroundStyle(Ink.primary)
-                        Text(k.unit)
+                        Text(unit)
                             .font(DashFont.unit)
                             .foregroundStyle(Ink.secondary)
                     }
@@ -1071,7 +1154,10 @@ struct VitalStrip: View {
                         .font(.system(.title3, design: .rounded))
                         .foregroundStyle(Ink.secondary)
                 }
-                if let short = vital.short {
+                let shortDelta = (k == .temperature && unitSystem == .imperial)
+                    ? UnitFormatting.temperatureShortDelta(valueC: vital.value, meanC: vital.mean, system: .imperial)
+                    : vital.short
+                if let short = shortDelta {
                     Text(short)
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(Self.toneInk(vital.comparison.tone))
@@ -1107,6 +1193,9 @@ struct ActivityCard: View {
     /// read made today. The steps then say "As of 07:42" and the steps chart shades the hours since then
     /// as not synced yet, so they never look like hours without steps.
     var stepsReadAt: Date? = nil
+    @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
+    @AppStorage(DisplayPreferences.hideCaloriesKey) private var hideCalories = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) var chartHeight: CGFloat = 120
 
     /// `stepsReadAt`, on today's card only.
@@ -1127,12 +1216,16 @@ struct ActivityCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(Wording.steps(steps) ?? "0").font(DashFont.statNumber).foregroundStyle(Ink.primary)
                             .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)   // "10,000" never wraps
+                            .contentTransition(.numericText())
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: steps)
                         Text("of \(Wording.steps(DashboardWording.stepGoal) ?? "10,000") steps")
                             .font(DashFont.body).foregroundStyle(Ink.secondary)
                     }
                     PercentBar(value: min(steps * 100 / DashboardWording.stepGoal, 100), color: Metric.activity, height: 8)
-                    Text(DashboardWording.activityDetails(distanceM: page.distanceM, kcal: page.kcal,
-                                                          activeHours: page.activeHours))
+                    Text(UnitFormatting.activityDetails(distanceM: page.distanceM, kcal: page.kcal,
+                                                        activeHours: page.activeHours,
+                                                        system: UnitSystem.from(raw: unitSystemRaw),
+                                                        hideCalories: hideCalories))
                         .font(.footnote).foregroundStyle(Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let pace = stepPace {
@@ -1273,26 +1366,44 @@ struct ThroughTheDayCard: View {
     let page: DayPage
     /// Called while the crosshair moves, so the day swipe can ignore that drag.
     var onScrub: () -> Void = {}
+    @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
+    @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
     @State var scrub: Date? = nil
 
+    private var unitSystem: UnitSystem { UnitSystem.from(raw: unitSystemRaw) }
+
+    private var tempPoints: [ChartPoint] {
+        guard unitSystem == .imperial else { return page.temp }
+        return page.temp.map { p in
+            ChartPoint(id: p.id, time: p.time,
+                       value: UnitFormatting.temperatureValue(celsius: p.value, system: .imperial),
+                       iso: p.iso, segment: p.segment)
+        }
+    }
+
     var body: some View {
+        let shownStress = hideStress ? [] : page.stress
+        let temps = tempPoints
         DashCard(title: "Through the day") {
-            if page.stress.isEmpty && page.hrv.isEmpty && page.temp.isEmpty {
+            if shownStress.isEmpty && page.hrv.isEmpty && temps.isEmpty {
                 EmptyState("No daytime readings for this day.")
             } else {
-                SeriesChart(title: "Stress", points: page.stress, unit: "", decimals: 0, color: Metric.stress,
-                            ink: Metric.stressInk, start: page.windowStart, end: page.windowEnd,
-                            domain: 0...100, caption: DashboardWording.Caption.stress, scrub: $scrub,
-                            haptics: true, info: .stress)
+                if !hideStress {
+                    SeriesChart(title: "Stress", points: page.stress, unit: "", decimals: 0, color: Metric.stress,
+                                ink: Metric.stressInk, start: page.windowStart, end: page.windowEnd,
+                                domain: 0...100, caption: DashboardWording.Caption.stress, scrub: $scrub,
+                                haptics: true, info: .stress)
+                }
                 SeriesChart(title: "HRV", points: page.hrv, unit: "ms", decimals: 0, color: Metric.hrv,
                             ink: Metric.hrvInk, start: page.windowStart, end: page.windowEnd,
                             domain: niceDomain(page.hrv.map(\.value), minSpan: 20, step: 10),
                             caption: DashboardWording.Caption.hrv, scrub: $scrub, info: .hrv)
-                SeriesChart(title: "Skin temperature", points: page.temp, unit: "°C", decimals: 1,
+                SeriesChart(title: "Skin temperature", points: temps,
+                            unit: UnitFormatting.temperatureUnit(system: unitSystem), decimals: 1,
                             color: Metric.temperature, ink: Metric.temperatureInk, start: page.windowStart,
                             end: page.windowEnd,
-                            // 2 °C tall: a normal night's few tenths stay a gentle line, not a zigzag.
-                            domain: niceDomain(page.temp.map(\.value), minSpan: 2.0, step: 1.0),
+                            // 2 °C (or 4 °F) tall: a normal night's few tenths stay a gentle line, not a zigzag.
+                            domain: niceDomain(temps.map(\.value), minSpan: unitSystem == .imperial ? 4.0 : 2.0, step: 1.0),
                             caption: DashboardWording.Caption.temperature, scrub: $scrub,
                             info: .skinTemperature)
             }
@@ -1344,6 +1455,8 @@ struct DailyTagsCard: View {
     /// Nil until the file is read.
     @State private var contents: DayTagFile.Contents? = nil
     @State private var saveFailed = false
+    /// The tag log immediately before the last edit on this day, for one-tap undo.
+    @State private var undoLog: DayTagLog? = nil
 
     var body: some View {
         DashCard(title: "Daily tags") {
@@ -1373,6 +1486,17 @@ struct DailyTagsCard: View {
                     if saveFailed {
                         ChartCaption(TagComparison.saveFailed)
                     }
+                    if let previous = undoLog {
+                        HStack(spacing: Space.s) {
+                            Text("Tag updated")
+                                .font(DashFont.caption)
+                                .foregroundStyle(Ink.secondary)
+                            Button("Undo") {
+                                change({ $0 = previous }, recordUndo: false)
+                            }
+                            .font(DashFont.caption.weight(.semibold))
+                        }
+                    }
                 }
                 comparisons(log)
             } else if contents == .unreadable {
@@ -1392,7 +1516,10 @@ struct DailyTagsCard: View {
             guard contents == nil || contents == .unreadable else { return }
             contents = readsFile ? DayTagStore.read() : DayTagFile.Contents.none
         }
-        .onChange(of: day) { _, _ in saveFailed = false }
+        .onChange(of: day) { _, _ in
+            saveFailed = false
+            undoLog = nil
+        }
     }
 
     /// Each tag with enough nights, one sentence for each measure, then the footer; before that, the line
@@ -1426,16 +1553,19 @@ struct DailyTagsCard: View {
 
     /// Changes the tags and saves them. The screen changes only once the save worked, so it never shows a
     /// tap the file does not have; a failed save is said under the tags and read out by VoiceOver.
-    private func change(_ edit: (inout DayTagLog) -> Void) {
+    private func change(_ edit: (inout DayTagLog) -> Void, recordUndo: Bool = true) {
         guard let was = contents, var log = was.shownLog else { return }
+        let previous = log
         edit(&log)
         guard saves else {
             contents = .log(log)
+            undoLog = recordUndo ? previous : nil
             return
         }
         do {
             try DayTagFile.save(log, to: try DayTagStore.url(), was: was)
             contents = .log(log)
+            undoLog = recordUndo ? previous : nil
             saveFailed = false
         } catch {
             saveFailed = true

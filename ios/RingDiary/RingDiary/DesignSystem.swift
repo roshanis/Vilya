@@ -254,12 +254,15 @@ struct ScoreRing: View {
             // The track and the arc (Shared/ScoreArc.swift, shared with the widget); the animation stays here.
             ScoreArc(fraction: score == nil ? nil : (shown ? fraction : 0), color: color, lineWidth: line,
                      faded: inProgress ? inProgressOpacity(colorScheme) : 1)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: score)
             Text(score.map(String.init) ?? "–")
                 .font(DashFont.heroNumber)
                 .foregroundStyle(score == nil ? Ink.secondary : Ink.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(width: size * 0.7)
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: score)
         }
         .frame(width: size, height: size)
         .onAppear {
