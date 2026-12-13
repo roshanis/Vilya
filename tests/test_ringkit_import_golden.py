@@ -194,7 +194,7 @@ def test_ledger_table_is_the_same_text_in_swift():
 
 
 def test_backup_names_follow_backup_db_sh():
-    script = (ROOT / "backup_db.sh").read_text()
+    script = (ROOT / "scripts" / "backup_db.sh").read_text()
     assert 'DAY=$(date +%F)' in script
     assert 'DEST="$ICLOUD/Colmi Ring Backups"' in script
     assert 'TARGET="backups/daily/ring-$DAY.db.gz"' in script

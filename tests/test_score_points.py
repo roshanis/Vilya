@@ -32,9 +32,9 @@ def test_the_points_use_the_weights_of_both_score_engines():
     for name, weight in re.findall(r'\("(\w+)", [^\n]*, (\d+)\),\s*$', _code(SCORES_SWIFT), flags=re.M):
         swift[name] = int(weight)
     assert swift == weights
-    # scores.py: "resting_hr": (part["resting_hr"], 25),
+    # mac/scores.py: "resting_hr": (part["resting_hr"], 25),
     python = dict()
-    for name, weight in re.findall(r'"(\w+)": \([^\n]*, (\d+)\),\s*$', _code(HERE / "scores.py"), flags=re.M):
+    for name, weight in re.findall(r'"(\w+)": \([^\n]*, (\d+)\),\s*$', _code(HERE / "mac" / "scores.py"), flags=re.M):
         python[name] = int(weight)
     assert python == weights
 

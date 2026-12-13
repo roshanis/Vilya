@@ -143,22 +143,22 @@ def test_make_decode_golden_replaces_eval_with_safe_ast_evaluator():
 
 
 def test_shell_scripts_and_dashboard_hardening():
-    auto_sync = (ROOT / "auto_sync.sh").read_text(encoding="utf-8")
+    auto_sync = (ROOT / "scripts" / "auto_sync.sh").read_text(encoding="utf-8")
     assert "umask 077" in auto_sync
     assert '[[ "$BAT" =~ ^[0-9]+$ ]]' in auto_sync
     assert "on run argv" in auto_sync
 
-    backup = (ROOT / "backup_db.sh").read_text(encoding="utf-8")
+    backup = (ROOT / "scripts" / "backup_db.sh").read_text(encoding="utf-8")
     assert "umask 077" in backup
     assert "RING_DISABLE_ICLOUD" in backup
     assert "RING_DISABLE_ICLOUD=1" in (ROOT / "README.md").read_text(encoding="utf-8")
     assert "RING_DISABLE_ICLOUD=1" in (ROOT / "docs" / "PRIVACY.md").read_text(encoding="utf-8")
 
-    install = (ROOT / "autosync_install.sh").read_text(encoding="utf-8")
+    install = (ROOT / "scripts" / "autosync_install.sh").read_text(encoding="utf-8")
     assert "xml_esc()" in install
     assert "umask 077" in install
 
-    html = (ROOT / "dashboard_template.html").read_text(encoding="utf-8")
+    html = (ROOT / "mac" / "dashboard_template.html").read_text(encoding="utf-8")
     assert 'http-equiv="Content-Security-Policy"' in html
     assert "default-src 'none'" in html
     assert "${esc(actMeta)}" in html
