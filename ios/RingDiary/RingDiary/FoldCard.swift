@@ -13,6 +13,18 @@ struct FoldCard<Content: View>: View {
     @AppStorage(CardFolding.enabledKey) private var folding = true
     @AppStorage(CardFolding.openKey) private var stored = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Privacy mode covers the page with placeholders: VoiceOver must not read the value it hides.
+    @Environment(\.redactionReasons) private var redactionReasons
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var spokenSummary: String? { redactionReasons.contains(.placeholder) ? nil : summary }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.down")
+            .imageScale(.small)
+            .foregroundStyle(Ink.secondary)
+            .accessibilityHidden(true)
+    }
 
     private func toggle() {
         if reduceMotion {
@@ -43,28 +55,45 @@ struct FoldCard<Content: View>: View {
             }
         } else {
             Button(action: toggle) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                    Text(CardFolding.title(key))
-                        .font(DashFont.body.weight(.semibold))
-                        .foregroundStyle(Ink.primary)
-                    Spacer(minLength: Space.s)
-                    if let summary {
-                        Text(summary)
-                            .font(DashFont.body.monospacedDigit())
-                            .foregroundStyle(Ink.secondary)
-                            .lineLimit(1)
+                Group {
+                    if typeSize.isAccessibilitySize {
+                        // The largest text sizes: the value goes under the name, so neither is squeezed.
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(CardFolding.title(key))
+                                    .font(DashFont.body.weight(.semibold))
+                                    .foregroundStyle(Ink.primary)
+                                if let summary {
+                                    Text(summary)
+                                        .font(DashFont.body.monospacedDigit())
+                                        .foregroundStyle(Ink.secondary)
+                                }
+                            }
+                            Spacer(minLength: Space.s)
+                            chevron
+                        }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                            Text(CardFolding.title(key))
+                                .font(DashFont.body.weight(.semibold))
+                                .foregroundStyle(Ink.primary)
+                            Spacer(minLength: Space.s)
+                            if let summary {
+                                Text(summary)
+                                    .font(DashFont.body.monospacedDigit())
+                                    .foregroundStyle(Ink.secondary)
+                                    .lineLimit(1)
+                            }
+                            chevron
+                        }
                     }
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .foregroundStyle(Ink.secondary)
-                        .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .dashCard()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(CardFolding.spoken(key: key, summary: summary))
+            .accessibilityLabel(CardFolding.spoken(key: key, summary: spokenSummary))
             .accessibilityHint(CardFolding.openHint)
             .accessibilityAddTraits(.isButton)
         }

@@ -48,7 +48,7 @@ def test_a_folded_card_opens_in_place_and_folding_can_be_turned_off():
     assert "if alwaysOpen || !folding {\n            content()" in fold
     assert "@AppStorage(CardFolding.enabledKey) private var folding = true" in fold
     assert "CardFolding.toggled(key, stored: stored)" in fold and "CardFolding.isOpen(key, stored: stored)" in fold
-    assert ".accessibilityLabel(CardFolding.spoken(key: key, summary: summary))" in fold
+    assert ".accessibilityLabel(CardFolding.spoken(key: key, summary: spokenSummary))" in fold
     assert "reduceMotion" in fold
     ring = _code(APP / "RingScreen.swift")
     assert 'Toggle("Fold cards on Today", isOn: $foldCards)' in ring
@@ -65,3 +65,11 @@ def test_only_card_names_are_remembered_and_the_docs_say_so():
     for name in ["README.md", "CHANGELOG.md", "docs/IPHONE.md"]:
         assert "fold" in (HERE / name).read_text().lower(), name
     assert "Fold cards on Today" in (HERE / "docs" / "IPHONE.md").read_text()
+
+
+def test_privacy_mode_keeps_the_folded_value_from_voiceover_and_large_text_stacks_it():
+    fold = _code(APP / "FoldCard.swift")
+    assert "redactionReasons.contains(.placeholder) ? nil : summary" in fold
+    assert ".accessibilityLabel(CardFolding.spoken(key: key, summary: spokenSummary))" in fold
+    assert "summary: summary))" not in fold
+    assert "typeSize.isAccessibilitySize" in fold
