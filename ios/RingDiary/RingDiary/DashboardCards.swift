@@ -197,6 +197,18 @@ struct ScoreHero: View {
                                   insight: block.insight)
     }
 
+    /// What changed overnight next to the person's own usual (`OvernightChange`), from the day's row of the
+    /// trend series and the nights before it. Nil without that row or with too little history.
+    private var overnightLine: String? {
+        guard let dayISO, let day = trends.first(where: { $0.iso == dayISO }) else { return nil }
+        let earlier = trends.filter { $0.iso < dayISO }.sorted { $0.iso < $1.iso }.compactMap(\.asleepMinutes)
+        return OvernightChange.sentence(
+            asleepMinutes: day.asleepMinutes, earlierAsleep: earlier,
+            restingHR: .init(value: day.restingHR, usual: day.restingBand),
+            hrv: .init(value: day.hrv, usual: day.hrvBand),
+            temperature: .init(value: day.temp, usual: day.tempBand))
+    }
+
     var body: some View {
         let ax = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: Space.l) {
@@ -228,6 +240,14 @@ struct ScoreHero: View {
                 ForEach(scores) { s in
                     Button("About \(s.title)") { explain(s) }
                 }
+            }
+            if let line = overnightLine {
+                Text(line)
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.primary)
+                    .multilineTextAlignment(ax ? .leading : .center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: ax ? .leading : .center)
             }
             if let request = leadPoints {
                 Button { pointsRequest = request } label: {

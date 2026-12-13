@@ -66,3 +66,14 @@ def test_the_docs_say_what_the_sheet_does():
     iphone = (HERE / "docs" / "IPHONE.md").read_text()
     assert "HRV balance 19 of 25 points" in iphone and "84 of 100 points" in iphone
     assert "changes none" in iphone
+
+
+def test_the_overnight_sentence_reads_only_what_the_page_already_has():
+    cards = _code(APP / "DashboardCards.swift")
+    assert "OvernightChange.sentence(" in cards
+    assert "trends.filter { $0.iso < dayISO }" in cards
+    change = _code(CORE / "OvernightChange.swift")
+    for word in ["import SQLite", "RingKit", "UserDefaults", "FileManager", "URLSession"]:
+        assert word not in change, word
+    for name in ["CHANGELOG.md", "docs/IPHONE.md"]:
+        assert "You slept 32 minutes longer than your usual." in (HERE / name).read_text(), name
