@@ -778,7 +778,7 @@ struct LastNightCard: View {
         case "deep": return 0
         case "rem": return 2
         case "awake": return 3
-        default: return 1   // an unknown stage sits with light sleep, as on the Mac
+        default: return 1   // only readable stages are drawn (drawnSpans); light's row is the fallback
         }
     }
 
@@ -796,18 +796,28 @@ struct LastNightCard: View {
         max(s.end, s.start.addingTimeInterval(180))
     }
 
+    /// Step lines between neighbouring readable spans of different stages (`SleepStagesState.connectors`): none
+    /// into or out of a span whose stage code the app can't read, which is left as a gap.
     static func connectors(_ spans: [NightBlock.Span]) -> [Connector] {
-        var out: [Connector] = []
-        for k in spans.indices.dropFirst() {
-            let a = row(spans[k - 1].stage), b = row(spans[k].stage)
-            if a != b { out.append(Connector(id: k, time: spans[k].start, from: a, to: b)) }
+        SleepStagesState.connectors(spans.map(\.stage)).map { k in
+            Connector(id: k, time: spans[k].start, from: row(spans[k - 1].stage), to: row(spans[k].stage))
         }
-        return out
+    }
+
+    /// The spans the chart draws: only readable stages (`SleepStagesState.drawnSpans`).
+    static func drawnSpans(_ spans: [NightBlock.Span]) -> [NightBlock.Span] {
+        SleepStagesState.drawnSpans(spans.map(\.stage)).map { spans[$0] }
     }
 
     var body: some View {
         DashCard(title: "Last night", trailing: inBedLine) {
-            if let night = page.night, !night.spans.isEmpty {
+            if let night = page.night, !night.spans.isEmpty,
+               case .unreadable = SleepStagesState.of(totals: night.totals),
+               let line = SleepStagesState.of(totals: night.totals).line {
+                // Only stage codes the app can't read (vilya #22): the session's times stay in the title row,
+                // but no chart, no "Asleep" and no score, so nothing unknown is shown as sleep or as awake.
+                EmptyState(line, symbol: "questionmark.circle")
+            } else if let night = page.night, !night.spans.isEmpty {
                 Module(title: "Sleep stages", info: .sleepStages) {
                     hypnogram(night)
                 }
@@ -827,6 +837,12 @@ struct LastNightCard: View {
                         ForEach(DashboardWording.stages, id: \.self) { stage in
                             StageTotalView(stage: stage, minutes: night.totals[stage] ?? 0, asleep: night.asleep)
                         }
+                    }
+                    if let unread = SleepStagesState.of(totals: night.totals).line {
+                        Text(unread)
+                            .font(.footnote)
+                            .foregroundStyle(Ink.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } else {
@@ -930,7 +946,7 @@ struct LastNightCard: View {
                             .foregroundStyle(Ink.secondary.opacity(0.3))
                             .lineStyle(StrokeStyle(lineWidth: 1))
                     }
-                    ForEach(night.spans) { s in
+                    ForEach(Self.drawnSpans(night.spans)) { s in
                         RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", Self.drawnEnd(s)),
                                       yStart: .value("Stage", Self.row(s.stage) - 0.36),
                                       yEnd: .value("Stage", Self.row(s.stage) + 0.36))
@@ -949,7 +965,7 @@ struct LastNightCard: View {
                                     .font(DashFont.axis)
                                     .foregroundStyle(Ink.secondary)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                                    .minimumScaleFactor(0.6)   // "Awake" stays whole at the largest text sizes
                                     .frame(width: axisLabelColumn, alignment: .leading)
                             }
                         }

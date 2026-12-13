@@ -240,6 +240,7 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 - Unified `./vilya` CLI and add-only Mac importer for phone backups (`./vilya import-phone`).
 - Compacted `ring.db` schema (`WITHOUT ROWID`) and verified `.db.gz` backups with unchanged-day skipping.
 - Safer phone file handling: temporary database copies cleaned up, size-capped reads, imports that refuse anything but real tables, and App Store privacy manifests.
+- Nights with sleep-stage codes the app can't read yet are shown as such, never as sleep or awake.
 - Read-only `doctor.py` setup check and multi-year synthetic score replay tool (`tools/replay_scores.py`).
 
 ### Planned / in progress

@@ -19,7 +19,7 @@ These come from `store.day_metrics`.
 
 ## Sleep score
 
-Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep; a record with no recognised sleep minutes produces no score. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
+Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep; a record with no recognised sleep minutes produces no score. On the iPhone the Last night card then says "The ring recorded a session, but the sleep stages could not be read" in place of the stage chart, and when only part of a night had unknown codes it adds how long that part was and that it is not counted as sleep, and the stage chart leaves that part as a gap (`SleepStagesState` in RingDiaryCore). The record is kept unchanged, so a later decoder can read it. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
 
 | Contributor | Weight | How it is scored |
 |---|---|---|

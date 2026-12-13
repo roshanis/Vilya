@@ -1578,3 +1578,11 @@ def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
     assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
     # Until the move finishes the old copy is still shown.
     assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
+def test_last_night_says_when_its_stages_could_not_be_read():
+    # vilya #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
+    # with some unknown minutes adds the line under the stage totals, and the chart draws only readable spans.
+    cards = _code(APP / "DashboardCards.swift")
+    assert "case .unreadable = SleepStagesState.of(totals: night.totals)" in cards
+    assert cards.count("SleepStagesState.of(totals: night.totals).line") == 2
+    assert "ForEach(Self.drawnSpans(night.spans))" in cards and "ForEach(night.spans)" not in cards
+    assert "SleepStagesState.connectors(spans.map(\\.stage))" in cards
