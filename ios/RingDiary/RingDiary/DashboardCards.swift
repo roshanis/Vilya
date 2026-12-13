@@ -181,6 +181,12 @@ struct ScoreHero: View {
     /// Sample mode only (screenshots): the card that opens by itself once the hero is on screen
     /// (TodayView.demoExplainer). Always nil in normal use.
     var demoExplainer: Explainer? = nil
+    /// The clock now as a minute of the day, for today's page only (nil for any other day): from 18:00
+    /// the Ambient look shows the evening page (`AmbientLook`).
+    var minuteOfDay: Int? = nil
+    /// The day's steps, for the evening recap.
+    var daySteps: Int? = nil
+    @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     /// Sample mode only: the demo card has opened once this launch, so a later appear (back from another
     /// tab, a swipe to another day) never opens it again.
     @MainActor private static var demoCardOpened = false
@@ -216,6 +222,34 @@ struct ScoreHero: View {
             temperature: .init(value: day.temp, usual: day.tempBand))
     }
 
+    /// The Ambient backdrop for this day, from where the first score stands next to the person's usual
+    /// and, for today, the clock. Nil for Plain, and nil while the page is covered (Privacy mode, the
+    /// check-in wait): a tint would give away what the placeholders hide.
+    private var mood: AmbientLook.Mood? {
+        guard !redactionReasons.contains(.placeholder) else { return nil }
+        return AmbientLook.mood(look: AmbientLook.look(stored: lookRaw),
+                                standing: scores.first.flatMap { usual(for: $0) }?.standing,
+                                minuteOfDay: minuteOfDay)
+    }
+
+    /// The first score is the person's highest of the 28 days before (words in both looks, a ring around the sun
+    /// in Ambient). Never while covered, in progress, or for a day whose window was not read.
+    private var isBest: Bool {
+        guard !redactionReasons.contains(.placeholder), let dayISO, usualWindowLoaded,
+              let lead = scores.first, !lead.inProgress else { return false }
+        return AmbientLook.isPersonalBest(day: dayISO, score: lead.score, points: points(for: lead))
+    }
+
+    /// The sentence under the scores: what changed overnight, or from 18:00 on today's page in the
+    /// Ambient look the day's short recap. One slot, so the page keeps its shape through the day.
+    private var dayLine: String? {
+        if mood == .evening, let lead = scores.first,
+           let recap = AmbientLook.eveningRecap(steps: daySteps, readiness: lead.score, usual: usual(for: lead)) {
+            return recap
+        }
+        return overnightLine
+    }
+
     var body: some View {
         let ax = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: Space.l) {
@@ -248,7 +282,7 @@ struct ScoreHero: View {
                     Button("About \(s.title)") { explain(s) }
                 }
             }
-            if let line = overnightLine {
+            if let line = dayLine {
                 Text(line)
                     .font(DashFont.body)
                     .foregroundStyle(Ink.primary)
@@ -287,7 +321,19 @@ struct ScoreHero: View {
                 CalibratingPill(nights: calibratingNights)
             }
         }
-        .dashCard()
+        // The card style (DashCardStyle), written out so the Ambient look's backdrop sits between the
+        // card's fill and its text: the artwork is painted behind every label, never over one.
+        .padding(Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack {
+                Surface.card
+                if let mood { AmbientBackdrop(mood: mood, glow: isBest) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        }
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            .strokeBorder(Surface.hairline, lineWidth: 0.5))
         .accessibilityElement(children: .contain)
         .sheet(item: $explainer) { r in
             ExplainerCard(explainer: r.explainer, current: r.current)
@@ -399,6 +445,13 @@ struct ScoreHero: View {
                 .padding(.vertical, 6)
                 .background(Surface.hairline.opacity(line == " " ? 0 : 0.6), in: Capsule())
                 .padding(.top, Space.xs)
+            if isBest {
+                Text(AmbientLook.bestLine)
+                    .font(DashFont.caption)
+                    .foregroundStyle(Ink.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
@@ -481,6 +534,13 @@ struct ScoreHero: View {
                         .foregroundStyle(Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if isLead, isBest {
+                    // The same sentence as at standard sizes, so large text loses nothing.
+                    Text(AmbientLook.bestLine)
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -553,6 +613,7 @@ struct ScoreHero: View {
                 // What the line under the large number shows: the usual, or "Learning your usual: 3 of 7 days".
                 let line = leadLine(s)
                 if line != " " { part += ". \(line)" }
+                if isBest { part += ". \(AmbientLook.bestLine)" }
             } else if let u = usual(for: s) {
                 part += ", \(u.shortLine)"
             }
@@ -778,7 +839,7 @@ struct LastNightCard: View {
         case "deep": return 0
         case "rem": return 2
         case "awake": return 3
-        default: return 1   // an unknown stage sits with light sleep, as on the Mac
+        default: return 1   // only readable stages are drawn (drawnSpans); light's row is the fallback
         }
     }
 
@@ -796,18 +857,28 @@ struct LastNightCard: View {
         max(s.end, s.start.addingTimeInterval(180))
     }
 
+    /// Step lines between neighbouring readable spans of different stages (`SleepStagesState.connectors`): none
+    /// into or out of a span whose stage code the app can't read, which is left as a gap.
     static func connectors(_ spans: [NightBlock.Span]) -> [Connector] {
-        var out: [Connector] = []
-        for k in spans.indices.dropFirst() {
-            let a = row(spans[k - 1].stage), b = row(spans[k].stage)
-            if a != b { out.append(Connector(id: k, time: spans[k].start, from: a, to: b)) }
+        SleepStagesState.connectors(spans.map(\.stage)).map { k in
+            Connector(id: k, time: spans[k].start, from: row(spans[k - 1].stage), to: row(spans[k].stage))
         }
-        return out
+    }
+
+    /// The spans the chart draws: only readable stages (`SleepStagesState.drawnSpans`).
+    static func drawnSpans(_ spans: [NightBlock.Span]) -> [NightBlock.Span] {
+        SleepStagesState.drawnSpans(spans.map(\.stage)).map { spans[$0] }
     }
 
     var body: some View {
         DashCard(title: "Last night", trailing: inBedLine) {
-            if let night = page.night, !night.spans.isEmpty {
+            if let night = page.night, !night.spans.isEmpty,
+               case .unreadable = SleepStagesState.of(totals: night.totals),
+               let line = SleepStagesState.of(totals: night.totals).line {
+                // Only stage codes the app can't read (vilya #22): the session's times stay in the title row,
+                // but no chart, no "Asleep" and no score, so nothing unknown is shown as sleep or as awake.
+                EmptyState(line, symbol: "questionmark.circle")
+            } else if let night = page.night, !night.spans.isEmpty {
                 Module(title: "Sleep stages", info: .sleepStages) {
                     hypnogram(night)
                 }
@@ -827,6 +898,12 @@ struct LastNightCard: View {
                         ForEach(DashboardWording.stages, id: \.self) { stage in
                             StageTotalView(stage: stage, minutes: night.totals[stage] ?? 0, asleep: night.asleep)
                         }
+                    }
+                    if let unread = SleepStagesState.of(totals: night.totals).line {
+                        Text(unread)
+                            .font(.footnote)
+                            .foregroundStyle(Ink.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } else {
@@ -930,7 +1007,7 @@ struct LastNightCard: View {
                             .foregroundStyle(Ink.secondary.opacity(0.3))
                             .lineStyle(StrokeStyle(lineWidth: 1))
                     }
-                    ForEach(night.spans) { s in
+                    ForEach(Self.drawnSpans(night.spans)) { s in
                         RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", Self.drawnEnd(s)),
                                       yStart: .value("Stage", Self.row(s.stage) - 0.36),
                                       yEnd: .value("Stage", Self.row(s.stage) + 0.36))
@@ -949,7 +1026,7 @@ struct LastNightCard: View {
                                     .font(DashFont.axis)
                                     .foregroundStyle(Ink.secondary)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                                    .minimumScaleFactor(0.6)   // "Awake" stays whole at the largest text sizes
                                     .frame(width: axisLabelColumn, alignment: .leading)
                             }
                         }

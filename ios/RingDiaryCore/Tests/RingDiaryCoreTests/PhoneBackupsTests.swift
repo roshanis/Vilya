@@ -91,11 +91,11 @@ final class PhoneBackupsTests: XCTestCase {
     // MARK: - Back up now
 
     func testBackUpNowNeedsTheAppInFrontNothingRunningAFolderAndData() {
-        XCTAssertTrue(PhoneBackupPolicy.canBackUpNow(foreground: true, busy: false, hasFolder: true, hasData: true))
-        XCTAssertFalse(PhoneBackupPolicy.canBackUpNow(foreground: false, busy: false, hasFolder: true, hasData: true))
-        XCTAssertFalse(PhoneBackupPolicy.canBackUpNow(foreground: true, busy: true, hasFolder: true, hasData: true))
-        XCTAssertFalse(PhoneBackupPolicy.canBackUpNow(foreground: true, busy: false, hasFolder: false, hasData: true))
-        XCTAssertFalse(PhoneBackupPolicy.canBackUpNow(foreground: true, busy: false, hasFolder: true, hasData: false))
+        XCTAssertEqual(PhoneBackupPolicy.backUpNow(foreground: true, busy: false, hasFolder: true, hasData: true), .backUp)
+        XCTAssertNotEqual(PhoneBackupPolicy.backUpNow(foreground: false, busy: false, hasFolder: true, hasData: true), .backUp)
+        XCTAssertNotEqual(PhoneBackupPolicy.backUpNow(foreground: true, busy: true, hasFolder: true, hasData: true), .backUp)
+        XCTAssertNotEqual(PhoneBackupPolicy.backUpNow(foreground: true, busy: false, hasFolder: false, hasData: true), .backUp)
+        XCTAssertNotEqual(PhoneBackupPolicy.backUpNow(foreground: true, busy: false, hasFolder: true, hasData: false), .backUp)
     }
 
     /// Back up now, and the first backup right after a folder is chosen, never refuse silently: a ring sync

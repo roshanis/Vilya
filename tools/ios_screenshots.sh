@@ -158,6 +158,8 @@ for look in light dark; do
   shot "13-card-readiness-$look" card-readiness   # the Readiness card, as a tap on its ring opens it
   shot "13b-card-hrv-$look" card-hrv              # the HRV card, as a tap on the vitals strip opens it
   shot "10-today-bottom-$look" end
+  shot "11-folded-cards-$look" folded        # under the scores, every card folded to one line (FoldCard)
+  shot "11b-checkin-first-$look" checkin-first   # "Check in before the score": numbers covered until an answer or Skip
   # Trends tab
   shot "08-trends-$look" trends             # the Last week card (closed) and the top of the 7-day scores
   shot "08a-trends-week-$look" trends-week  # the Last week card with "More about last week" open

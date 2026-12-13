@@ -189,12 +189,14 @@ def test_the_card_saves_only_through_the_file_and_never_in_sample_mode():
     assert today.count("DailyTagsCard(") == 1
     # The card's day, its nights and whether last night is in come from one reading of the clock, taken again every
     # minute, never from the day the day list was last read on.
-    assert ("TimelineView(.everyMinute) { context in let now = DashboardDates.fixedNow ?? context.date "
+    # The card sits in a FoldCard (folded cards on Today), which only wraps it.
+    assert ('FoldCard(key: "tags", alwaysOpen: open) { '
+            "TimelineView(.everyMinute) { context in let now = DashboardDates.fixedNow ?? context.date "
             "let clockDay = DashboardDates.wallDay(now) ?? today "
             "let tags = TagComparison.tagDay(page: page.iso, today: clockDay, "
             "minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute) "
             "DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now), "
-            "trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo) } "
+            "trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo) } } "
             '.id("tags")') in today
     model = _flat((APP / "RingSyncModel.swift").read_text())
     assert "func lastNightIn(at now: Date) -> Bool { policy.lastNightSynced(log, now: now, nightEnd: night.end) }" in model

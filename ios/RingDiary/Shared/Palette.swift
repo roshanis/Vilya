@@ -120,7 +120,7 @@ enum Surface {
 /// Text colours (and the app's monochrome tint: every hue already means a metric).
 enum Ink {
     static let primary = Color(light: 0x17181A, dark: 0xF1F1F2)
-    static let secondary = Color(light: 0x6B6D72, dark: 0xA0A2A8)
+    static let secondary = Color(light: 0x67696E, dark: 0xA0A2A8)
     static let accent = primary
     /// A prominent button's label on `Surface.prominent`: white, or near-white in dark mode (10.9:1 or more).
     static let onProminent = Color(light: 0xFFFFFF, dark: 0xF1F1F2)
