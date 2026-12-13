@@ -77,6 +77,13 @@ def load_settings(path: Path | None = None) -> tuple[dict | None, str | None]:
     if not path.exists() and not path.is_symlink():
         return None, None
     try:
+        st = os.lstat(path)
+        if not os.path.isfile(path) or path.is_symlink():
+            raise ValueError("not a regular file")
+        if hasattr(os, "getuid") and st.st_uid != os.getuid():
+            raise ValueError("owner")
+        if st.st_mode & 0o022:
+            raise ValueError("writable by others")
         raw = path.read_bytes()
         if len(raw) > SETTINGS_MAX_BYTES:
             raise ValueError("too long")

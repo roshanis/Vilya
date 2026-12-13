@@ -6,6 +6,8 @@ sleep sessions/stages, battery and daily scores). No Bluetooth.
 import argparse
 import contextlib
 import csv
+import os
+import re
 from datetime import date, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -14,26 +16,51 @@ import scores
 import store
 
 HERE = Path(__file__).parent
+_SAFE_KIND_RE = re.compile(r"^[a-z0-9_]+$")
+_FORMULA_PREFIXES = ("=", "+", "@", "\t", "\r")
+
+
+def _csv_cell(v):
+    """Neutralize leading spreadsheet formula triggers on free-text string cells."""
+    if not isinstance(v, str) or not v:
+        return v
+    if v.startswith(_FORMULA_PREFIXES):
+        return "'" + v
+    if v.startswith("-"):
+        try:
+            float(v)
+        except ValueError:
+            return "'" + v
+    return v
 
 
 def _write(path: Path, header, rows) -> Path:
-    with path.open("w", newline="") as f:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(header)
-        w.writerows(rows)
+        for row in rows:
+            w.writerow([_csv_cell(v) for v in row])
+    os.chmod(path, 0o600)
     return path
 
 
 def export(db, out_dir: Path, today: date | None = None) -> list[Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    resolved_out = out_dir.resolve()
     files = []
     earliest_days = []
     for (kind,) in db.execute("SELECT DISTINCT kind FROM samples ORDER BY kind").fetchall():
+        if not isinstance(kind, str) or not _SAFE_KIND_RE.fullmatch(kind):
+            continue
+        dest = out_dir / f"{kind}.csv"
+        if not dest.resolve().is_relative_to(resolved_out):
+            continue
         rows = db.execute("SELECT ts, value FROM samples WHERE kind=? ORDER BY ts", (kind,)).fetchall()
         if rows:
             earliest_days.append(rows[0][0][:10])
-        files.append(_write(out_dir / f"{kind}.csv", ["timestamp", "value"], rows))
+        files.append(_write(dest, ["timestamp", "value"], rows))
     files.append(_write(out_dir / "sleep_sessions.csv", ["start", "end", "wake_day"],
                         db.execute("SELECT start, end, wake_day FROM sleep_sessions ORDER BY start")))
     files.append(_write(out_dir / "sleep_stages.csv", ["session", "start", "stage", "minutes"],
