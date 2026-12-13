@@ -30,13 +30,24 @@ final class OvernightChangeTests: XCTestCase {
                                          restingHR: R(value: 59, usual: 53...57), hrv: R(value: 39, usual: 41...50),
                                          temperature: R(value: 36.5, usual: 36.3...36.7))
         XCTAssertEqual(s, "You slept 1 hour 20 minutes less than your usual. "
-                          + "Your resting heart rate was above your usual range.")
+                          + "Your resting heart rate was above your usual range and your HRV was below it.")
         let both = OvernightChange.readingLine(restingHR: R(value: 59, usual: 53...57), hrv: none,
                                                temperature: R(value: 37.1, usual: 36.3...36.7))
         XCTAssertEqual(both, "Your resting heart rate and skin temperature were above your usual range.")
         let hrv = OvernightChange.readingLine(restingHR: R(value: 55, usual: 53...57), hrv: R(value: 39, usual: 41...50),
                                               temperature: none)
         XCTAssertEqual(hrv, "Your HRV was below your usual range.")
+    }
+
+    func testReadingsAboveAndBelowAreBothNamed() {
+        let all = OvernightChange.readingLine(restingHR: R(value: 59, usual: 53...57), hrv: R(value: 52, usual: 41...50),
+                                              temperature: R(value: 37.1, usual: 36.3...36.7))
+        XCTAssertEqual(all, "Your resting heart rate, HRV and skin temperature were above your usual range.")
+        let mixed = OvernightChange.readingLine(restingHR: R(value: 51, usual: 53...57), hrv: R(value: 52, usual: 41...50),
+                                                temperature: R(value: 36.1, usual: 36.3...36.7))
+        XCTAssertEqual(mixed, "Your HRV was above your usual range and your resting heart rate and skin temperature "
+                              + "were below it.")
+        XCTAssertEqual(OvernightChange.list(["HRV"]), "HRV")
     }
 
     func testEverythingInTheMiddle() {
