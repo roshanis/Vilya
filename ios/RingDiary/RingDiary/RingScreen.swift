@@ -25,6 +25,7 @@ struct RingScreen: View {
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
     @AppStorage(CardFolding.enabledKey) private var foldCards = true
     @AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false
+    @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
     @AppStorage(DisplayPreferences.hideCaloriesKey) private var hideCalories = false
     @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
@@ -105,6 +106,11 @@ struct RingScreen: View {
                                 Text(unit.label).tag(unit.rawValue)
                             }
                         }
+                        Picker(AmbientLook.pickerTitle, selection: $lookRaw) {
+                            ForEach(AmbientLook.Look.allCases, id: \.rawValue) { look in
+                                Text(look.label).tag(look.rawValue)
+                            }
+                        }
                         Toggle("Compact dashboard", isOn: $compactDashboard)
                         Toggle("Fold cards on Today", isOn: $foldCards)
                         Toggle(CheckInFirst.switchTitle, isOn: $checkInFirst)
@@ -115,7 +121,8 @@ struct RingScreen: View {
                         Text("Display").foregroundStyle(Ink.secondary)
                     } footer: {
                         Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged. "
-                             + "\(CheckInFirst.switchTitle): \(CheckInFirst.switchNote)")
+                             + "\(CheckInFirst.switchTitle): \(CheckInFirst.switchNote) "
+                             + "\(AmbientLook.pickerTitle): \(AmbientLook.pickerNote)")
                             .foregroundStyle(Ink.secondary)
                     }
                     .listRowBackground(Surface.card)
