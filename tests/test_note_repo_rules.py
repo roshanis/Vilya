@@ -11,8 +11,8 @@ import pytest
 import note_ai
 
 REPO = Path(__file__).resolve().parent.parent
-NOTE_MODULES = ["note_facts.py", "note_ai.py", "morning_note.py"]
-NEW_FILES = NOTE_MODULES + ["note_prompt.txt", "tests/fake_claude.py", "tests/test_note_facts.py",
+NOTE_MODULES = ["mac/note_facts.py", "mac/note_ai.py", "mac/morning_note.py"]
+NEW_FILES = NOTE_MODULES + ["mac/note_prompt.txt", "tests/fake_claude.py", "tests/test_note_facts.py",
                             "tests/test_note_checks.py", "tests/test_note_ai_call.py",
                             "tests/test_morning_note.py", "tests/test_note_dashboard.py",
                             "tests/test_note_repo_rules.py",
@@ -53,7 +53,7 @@ def test_switch_file_is_ignored_and_not_tracked():
 # ---------------------------------------------------------------- 56
 
 def test_auto_sync_order_and_exit_status():
-    text = read("auto_sync.sh")
+    text = read("scripts/auto_sync.sh")
     lines = text.splitlines()
 
     def index(pred, start=0):
@@ -67,7 +67,7 @@ def test_auto_sync_order_and_exit_status():
     assert defined < done
     skip = 'if [[ "$DONE" -gt 0 && "$1" != "--force" ]]; then echo "already synced today; skipping"; exit 0; fi'
     assert skip in lines
-    backup = index(lambda ln: ln.strip().startswith("./backup_db.sh"))
+    backup = index(lambda ln: ln.strip().startswith("./scripts/backup_db.sh"))
     battery = index(lambda ln: "osascript" in ln and "Ring battery is" in ln)
     switch = index(lambda ln: ln.strip() == "if [[ $DASH -eq 0 && $BK -eq 0 && -f morning-note.local.json ]]; then")
     call = index(lambda ln: ln.strip() == "note_step --after-sync")
@@ -79,7 +79,7 @@ def test_auto_sync_order_and_exit_status():
     clean = index(lambda ln: "last-clean-autosync.txt" in ln and not ln.lstrip().startswith("#"))
     assert ok_line < clean < switch
     assert lines[clean - 1].strip() == "if [[ $DASH -eq 0 && $BK -eq 0 ]]; then"   # only after a clean run
-    assert lines[backup].strip().startswith("./backup_db.sh; BK=$?")
+    assert lines[backup].strip().startswith("./scripts/backup_db.sh; BK=$?")
     assert not re.search(r"(?m)^\s*set\s+-[a-z]*e", text)
     assert "{1..70}" in text and "kill -KILL" in text and "kill -TERM" in text
     assert "rm -f logs/.fails-*(N)" in text
@@ -107,7 +107,7 @@ NOT_IN_THE_REPOSITORY = {"ios/RingDiary/Config/Local.xcconfig"}
 
 
 def test_no_model_name_or_tier_alias_anywhere():
-    targets = (NOTE_MODULES + ["note_prompt.txt"] + [str(p.relative_to(REPO)) for p in documents()]
+    targets = (NOTE_MODULES + ["mac/note_prompt.txt"] + [str(p.relative_to(REPO)) for p in documents()]
                + [str(p.relative_to(REPO)) for p in sorted((REPO / "tests").glob("*.py"))]
                + [str(p.relative_to(REPO)) for pattern in PHONE_AND_TOOLS for p in sorted(REPO.glob(pattern))
                   if ".build" not in p.parts and str(p.relative_to(REPO)) not in NOT_IN_THE_REPOSITORY])
@@ -132,7 +132,7 @@ def test_no_borrowed_code_wording():
     # Built from pieces so this file does not contain the phrases it looks for.
     phrases = ["based" + " on", "ported" + " from", "derived" + " from", "translated" + " from"]
     pattern = re.compile("|".join(phrases), re.IGNORECASE)
-    for rel in NEW_FILES + CHANGED_DOCS + ["auto_sync.sh"]:
+    for rel in NEW_FILES + CHANGED_DOCS + ["scripts/auto_sync.sh"]:
         found = pattern.search(read(rel))
         assert found is None, f"{rel}: {found.group(0)!r}"
 
@@ -140,4 +140,4 @@ def test_no_borrowed_code_wording():
 # ---------------------------------------------------------------- 59
 
 def test_prompt_has_no_digit():
-    assert re.search(r"\d", read("note_prompt.txt")) is None
+    assert re.search(r"\d", read("mac/note_prompt.txt")) is None

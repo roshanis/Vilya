@@ -47,7 +47,7 @@ CREATE INDEX IF NOT EXISTS idx_raw_batch ON raw_packets(batch);
 
 # Battery readings recovered from early text logs live in a LOCAL, git-ignored file
 # (archive/battery-history.json: [[iso_ts, percent, charging|null], ...]).
-LOG_BATTERY_FILE = Path(__file__).parent / "archive" / "battery-history.json"
+LOG_BATTERY_FILE = Path(__file__).resolve().parent.parent / "archive" / "battery-history.json"
 
 
 def connect(path) -> sqlite3.Connection:
