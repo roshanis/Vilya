@@ -178,14 +178,12 @@ def run_replay(days: int = 365, seed: int = 42) -> dict:
     legacy_r: list[int | None] = []
     current_r: list[int | None] = []
     med3_r: list[int | None] = []
+    legacy_sleep_s: list[int | None] = []
     sleep_s: list[int | None] = []
 
     span = S.RANGE_RECENT_DAYS + S.RANGE_BASELINE_DAYS
     for row in history:
         d = row["day_obj"]
-        sl = S.sleep_score(row["sleep"])
-        sleep_s.append(sl["score"])
-
         older = [metrics_for(d - timedelta(days=k)) for k in range(1, max(14, span - 1) + 1)]
         hist = older[:14]
         nights = [row] + older[:span - 1]
@@ -193,8 +191,15 @@ def run_replay(days: int = 365, seed: int = 42) -> dict:
         base = S.baseline(hist)
         prev_steps = hist[0]["steps"] if hist else None
 
-        legacy_r.append(_legacy_v2_readiness(row, base, sl["score"], prev_steps, ranges)["score"])
-        current_r.append(S.readiness_score(row, base, sl["score"], prev_steps, ranges)["score"])
+        sl_legacy = S.sleep_score(row["sleep"])
+        legacy_sleep_s.append(sl_legacy["score"])
+        usual_mid = S.usual_sleep_midpoint([n.get("sleep") for n in older[:S.SLEEP_TIMING_WINDOW_DAYS]])
+        t_tol = S.temp_tolerance([n.get("temp_night") for n in older[:S.TEMP_RANGE_WINDOW_DAYS]])
+        sl = S.sleep_score(row["sleep"], usual_midpoint=usual_mid)
+        sleep_s.append(sl["score"])
+
+        legacy_r.append(_legacy_v2_readiness(row, base, sl_legacy["score"], prev_steps, ranges)["score"])
+        current_r.append(S.readiness_score(row, base, sl["score"], prev_steps, ranges, temp_tol=t_tol)["score"])
 
         # Same day using median-of-lowest-3 RHR
         row_m3 = metrics_for(d, use_med3=True)
@@ -202,7 +207,7 @@ def run_replay(days: int = 365, seed: int = 42) -> dict:
         nights_m3 = [row_m3] + older_m3[:span - 1]
         ranges_m3 = {k: S.normal_range(k, [n.get(S.RANGE_KEYS[k]) for n in nights_m3]) for k in ("hrv", "resting_hr")}
         base_m3 = S.baseline(older_m3[:14])
-        med3_r.append(S.readiness_score(row_m3, base_m3, sl["score"], prev_steps, ranges_m3)["score"])
+        med3_r.append(S.readiness_score(row_m3, base_m3, sl["score"], prev_steps, ranges_m3, temp_tol=t_tol)["score"])
 
     dropout_rows = [r for r in history if r["has_dropout"] and r["resting_hr"] is not None]
     single_min_mae = (
@@ -219,7 +224,7 @@ def run_replay(days: int = 365, seed: int = 42) -> dict:
         "days": days,
         "seed": seed,
         "elapsed_ms": elapsed_ms,
-        "legacy_v2": _summarize_series(legacy_r, sleep_s),
+        "legacy_v2": _summarize_series(legacy_r, legacy_sleep_s),
         "current": _summarize_series(current_r, sleep_s),
         "rhr_median_low3": _summarize_series(med3_r, sleep_s),
         "rhr_dropout_benchmark": {
@@ -227,6 +232,64 @@ def run_replay(days: int = 365, seed: int = 42) -> dict:
             "single_min_mae_bpm": single_min_mae,
             "median_low3_mae_bpm": med3_mae,
         },
+        "persona_fairness": _persona_fairness_benchmark(),
+    }
+
+
+def _make_sleep_night(day_obj: date, bed_hour: int, bed_minute: int, asleep_min: int = 460) -> dict:
+    bed = datetime(day_obj.year, day_obj.month, day_obj.day, bed_hour, bed_minute)
+    if bed_hour >= 18:
+        bed -= timedelta(days=1)
+    awake = 15
+    deep = int(asleep_min * 0.18)
+    rem = int(asleep_min * 0.22)
+    light = asleep_min - deep - rem
+    end = bed + timedelta(minutes=asleep_min + awake)
+    return {
+        "start": bed,
+        "end": end,
+        "stages": [
+            (bed, "light", light),
+            (bed + timedelta(minutes=light), "deep", deep),
+            (bed + timedelta(minutes=light + deep), "rem", rem),
+            (bed + timedelta(minutes=light + deep + rem), "awake", awake),
+        ],
+    }
+
+
+def _persona_fairness_benchmark() -> dict:
+    """Compare fixed timing/temp targets vs personal timing/temp on synthetic personas."""
+    start = date(2025, 1, 1)
+    # 1. Steady night owl (sleeps 02:30 -> 10:25, midpoint ~06:27)
+    owl_nights = [_make_sleep_night(start + timedelta(days=i), 2, 30) for i in range(29)]
+    owl_mid = S.usual_sleep_midpoint(owl_nights[:28])
+    owl_fixed = S.sleep_score(owl_nights[28])["parts"]["timing"]
+    owl_personal = S.sleep_score(owl_nights[28], usual_midpoint=owl_mid)["parts"]["timing"]
+
+    # 2. Steady day-sleeper shift worker (sleeps 09:00 -> 16:55, midpoint ~12:57)
+    shift_nights = [_make_sleep_night(start + timedelta(days=i), 9, 0) for i in range(29)]
+    shift_mid = S.usual_sleep_midpoint(shift_nights[:28])
+    shift_fixed = S.sleep_score(shift_nights[28])["parts"]["timing"]
+    shift_personal = S.sleep_score(shift_nights[28], usual_midpoint=shift_mid)["parts"]["timing"]
+
+    # 3. Biphasic skin-temp person evaluated mid-transition (day 7 of the warmer phase):
+    #    previous 28 nights (newest first) = 7 at 36.7 C, 14 at 36.0 C, 7 at 36.7 C (SD ~0.356 C).
+    #    Production's 14-day baseline (older[:14]) has 7 nights at 36.7 C and 7 at 36.0 C -> mean 36.35 C,
+    #    so a 36.70 C night sits +0.35 C above the 14-day baseline.
+    older_biphasic = [
+        {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": t, "steps": 8000}
+        for t in ([36.7] * 7 + [36.0] * 14 + [36.7] * 7)
+    ]
+    bi_tol = S.temp_tolerance([n["temp_night"] for n in older_biphasic])
+    bi_base = S.baseline(older_biphasic[:14])
+    bi_today = {"resting_hr": 58.0, "hrv_night": 48.0, "temp_night": 36.70}
+    bi_fixed = S.readiness_score(bi_today, bi_base, 88, 8000)["parts"]["temperature"]
+    bi_personal = S.readiness_score(bi_today, bi_base, 88, 8000, temp_tol=bi_tol)["parts"]["temperature"]
+
+    return {
+        "night_owl_timing": {"fixed": owl_fixed, "personal": owl_personal},
+        "shift_worker_timing": {"fixed": shift_fixed, "personal": shift_personal},
+        "biphasic_temp_part": {"fixed": bi_fixed, "personal": bi_personal, "tolerance_c": round(bi_tol, 3)},
     }
 
 
