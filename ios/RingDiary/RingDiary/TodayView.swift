@@ -359,32 +359,60 @@ struct TodayView: View {
                 }
             }
             if let drift = page.drift { BodyDriftCard(drift: drift).id("drift") }
-            ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
-                            ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
-                .id("Readiness")
-            ScoreDetailCard(title: "Sleep", block: page.sleep, color: Metric.sleep, ink: Metric.sleepInk,
-                            label: DashboardWording.scoreLabel(page.sleep.score))
-                .id("Sleep")
-            ScoreDetailCard(title: "Activity", block: page.activity, color: Metric.activity,
-                            ink: Metric.activityInk, label: activityLabel.text, inProgress: activityLabel.muted)
-                .id("Activity")
+            // Under the scores every card is one line until tapped (FoldCard); sample mode shows them all.
+            // Its one screenshot of the folded page is the sample screen "folded".
+            let open = ring.isDemo && model.demoScreen != "folded"
+            FoldCard(key: "Readiness", summary: CardFolding.scoreSummary(
+                score: page.readiness.score, label: DashboardWording.scoreLabel(page.readiness.score)),
+                     alwaysOpen: open) {
+                ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
+                                ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
+            }
+            .id("Readiness")
+            FoldCard(key: "Sleep", summary: CardFolding.scoreSummary(
+                score: page.sleep.score, label: DashboardWording.scoreLabel(page.sleep.score)), alwaysOpen: open) {
+                ScoreDetailCard(title: "Sleep", block: page.sleep, color: Metric.sleep, ink: Metric.sleepInk,
+                                label: DashboardWording.scoreLabel(page.sleep.score))
+            }
+            .id("Sleep")
+            FoldCard(key: "Activity", summary: CardFolding.scoreSummary(
+                score: page.activity.score, label: activityLabel.text, inProgress: activityLabel.muted),
+                     alwaysOpen: open) {
+                ScoreDetailCard(title: "Activity", block: page.activity, color: Metric.activity,
+                                ink: Metric.activityInk, label: activityLabel.text, inProgress: activityLabel.muted)
+            }
+            .id("Activity")
             // The Ring tab's wake-up time, for today's bedtime line only.
-            LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil).id("night")
-            VitalsCard(page: page, isToday: isToday).id("vitals")
-            ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf).id("activity")
-            ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() }).id("day")
-            DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() }).id("timeline")
+            FoldCard(key: "night", alwaysOpen: open) {
+                LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil)
+            }
+            .id("night")
+            FoldCard(key: "vitals", alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
+            FoldCard(key: "activity", summary: CardFolding.stepsSummary(page.steps), alwaysOpen: open) {
+                ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf)
+            }
+            .id("activity")
+            FoldCard(key: "day", alwaysOpen: open) {
+                ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() })
+            }
+            .id("day")
+            FoldCard(key: "timeline", alwaysOpen: open) {
+                DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() })
+            }
+            .id("timeline")
             // The card follows the clock, read again every minute: before the wake-up time, today's card is for
             // yesterday (an evening's tags tapped after midnight). Its day, its nights and whether last night is
             // in all come from that one moment, never from the day the day list was last read on, so a page
             // left open past midnight keeps its own day.
-            TimelineView(.everyMinute) { context in
-                let now = DashboardDates.fixedNow ?? context.date
-                let clockDay = DashboardDates.wallDay(now) ?? today
-                let tags = TagComparison.tagDay(page: page.iso, today: clockDay,
-                                                minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute)
-                DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now),
-                              trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+            FoldCard(key: "tags", alwaysOpen: open) {
+                TimelineView(.everyMinute) { context in
+                    let now = DashboardDates.fixedNow ?? context.date
+                    let clockDay = DashboardDates.wallDay(now) ?? today
+                    let tags = TagComparison.tagDay(page: page.iso, today: clockDay,
+                                                    minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute)
+                    DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now),
+                                  trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+                }
             }
             .id("tags")
         }
@@ -559,7 +587,8 @@ struct TodayView: View {
     /// Sample mode only: scroll to one part of Today for a screenshot.
     func demoScroll(_ proxy: ScrollViewProxy) async {
         guard model.isDemo, let screen = model.demoScreen,
-              ["note", "scores", "drift", "night", "vitals", "activity", "activity-today", "day", "end"].contains(screen)
+              ["note", "scores", "folded", "drift", "night", "vitals", "activity", "activity-today", "day", "end"]
+                  .contains(screen)
         else { return }
         for _ in 0..<30 where dash.page == nil {
             try? await Task.sleep(for: .milliseconds(100))
@@ -578,7 +607,7 @@ struct TodayView: View {
         case "end": proxy.scrollTo("end", anchor: .bottom)
         // The score cards from the Readiness card down (the hero, now with the vitals strip, is too tall
         // to keep in view as well).
-        case "scores": proxy.scrollTo("Readiness", anchor: .top)
+        case "scores", "folded": proxy.scrollTo("Readiness", anchor: .top)
         case "note": proxy.scrollTo("Sleep", anchor: .top)
         // Today so far: the steps "As of 07:42" (the sample sync) and 07:42 to 10:15 (this screen's sample
         // "now") shaded as not synced yet.
