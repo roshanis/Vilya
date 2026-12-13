@@ -115,7 +115,7 @@ docs/                 Architecture, protocol, scoring, iPhone, privacy, and accu
    - reads battery and checks logging settings against the Mac's settings (`./vilya settings`, see **Mac settings** below; by default heart rate every 30 min, SpO2, stress, HRV and temperature on), backing up previous settings to `settings-backup-<date>-<time>.json` before writing changes;
    - pulls up to 7 days of history (steps, HR, HRV, stress, SpO2, sleep, temperature) and stores raw replies first in `ring.db`;
    - sets the ring's clock to local wall time *after* pulling history (so stepping the clock backward after travel never discards unsynced activity), and says when the clock goes back;
-   - writes a verified `.db.gz` backup into `backups/daily` on this Mac. Nothing is copied anywhere else.
+   - writes a verified `.db.gz` backup into `backups/daily` on this Mac. Nothing is copied anywhere else. If the backup cannot be saved, the sync says so and ends with an error. `./vilya backup` makes the same backup on its own; it refuses to run without a `ring.db` that holds data, so it never replaces a good copy.
 
    To restore previous ring settings: `.venv/bin/python mac/read_connected.py --restore settings-backup-<date>-<time>.json` (change the Mac's settings with `./vilya settings` as well if you want them kept on future syncs).
 5. **Removing an old morning sync.** A Mac that installed the automatic morning sync before it was removed can take it off with `./scripts/autosync_uninstall.sh` (the launchd jobs and `RingSync.app`; data stays).

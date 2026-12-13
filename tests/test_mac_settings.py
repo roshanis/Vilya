@@ -219,6 +219,18 @@ def test_manual_sync_pulls_history_then_backs_up_and_nothing_else(tmp_path):
 
 
 @needs_zsh
+def test_a_failed_save_after_a_good_sync_fails_the_sync(tmp_path):
+    """Codex review on PR 64: ./vilya sync must not report success when the backup could not be saved."""
+    proj, cloud, env = _project(tmp_path)
+    (tmp_path / "stub-bin" / "mv").write_text("#!/bin/sh\nexit 9\n")
+    (tmp_path / "stub-bin" / "mv").chmod(0o755)
+    r = _run(proj, env, "ring_sync.sh")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "could not save" in r.stdout and "local-ok" not in r.stdout
+    assert list((proj / "backups" / "daily").iterdir()) == []
+
+
+@needs_zsh
 def test_a_failed_sync_makes_no_backup(tmp_path):
     proj, cloud, env = _project(tmp_path, sync_exit=1)
     r = _run(proj, env, "ring_sync.sh")

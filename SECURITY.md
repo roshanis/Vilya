@@ -17,7 +17,7 @@ The code in this repository, for example:
 - a way to make the scripts write something to the ring that the write guard should have refused;
 - a way for the sync to delete or damage stored data;
 - anything that sends data off the phone or the computer, other than what docs/PRIVACY.md describes (the phone's backups folder and Apple Health, both off until switched on);
-- problems in the install scripts or the launchd jobs they create;
+- problems in the Mac scripts (`scripts/`), such as a backup that could replace a good copy;
 - in the iPhone app: a way to make it write something to the ring that its guard (`ios/RingKit/Sources/RingGuard`) should have refused, to read its stored readings from outside the app, or to make it send data anywhere other than the places described in docs/PRIVACY.md (Apple Health, a backup folder the user chooses, and the optional morning note request);
 - a secret, health reading or device identifier committed to this repository by mistake.
 

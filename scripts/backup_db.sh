@@ -23,8 +23,26 @@ stdin_sha256() {
   else sha256sum | awk '{print $1}'; fi
 }
 
+# It takes no arguments. The old --today-only and --no-today went with the iCloud copy; any argument
+# stops it here, before anything is read or written.
+if (( $# > 0 )); then
+  echo "backup_db.sh takes no arguments (got: $1). Nothing was changed."
+  exit 2
+fi
+# Never back up a missing or empty database: sqlite3 would create an empty ring.db, and its copy
+# could replace today's good backup.
+if [[ ! -f ring.db || ! -s ring.db ]]; then
+  echo "No ring.db with data in $PWD: nothing to back up. Nothing was changed."
+  exit 2
+fi
+
 DAY=$(date +%F)
-IC=$(sqlite3 -cmd ".timeout 5000" ring.db "PRAGMA integrity_check" 2>&1 | head -1)
+CHECK=("${(@f)$(sqlite3 -cmd ".timeout 5000" -readonly ring.db "PRAGMA integrity_check; SELECT count(*) FROM sqlite_master;" 2>&1)}")
+IC="${CHECK[1]}"
+if [[ "$IC" == "ok" && "${CHECK[-1]}" == "0" ]]; then
+  echo "ring.db holds no tables: nothing to back up. Nothing was changed."
+  exit 2
+fi
 if [[ "$IC" != "ok" ]]; then
   echo "INTEGRITY CHECK FAILED: $IC (backup skipped so a damaged DB never replaces a good copy)"
   exit 2
@@ -61,14 +79,13 @@ fi
 if [[ $CHANGED -eq 1 ]]; then
   ( gzip -n -c "$TMP" > "$GZTMP" && gzip -t "$GZTMP" ) || { echo "backup: gzip copy FAILED"; rm -f "$TMP" "$GZTMP"; exit 1; }
   rm -f "$TMP"
-  mv -f "$GZTMP" "$TARGET"
+  mv -f "$GZTMP" "$TARGET" || { echo "backup: could not save $TARGET; the previous copy is kept"; rm -f "$GZTMP"; exit 1; }
   LOCAL_RES="local-ok"
 else
   rm -f "$TMP"
   LOCAL_RES="local-unchanged"
 fi
 
-TARGET_NAME="${TARGET:t}"
 # Pruning rule: none. Old backups are never deleted.
 mkdir -p logs
 echo "$(date '+%F %T') $LOCAL_RES" >> logs/backup-status.txt

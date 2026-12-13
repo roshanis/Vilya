@@ -168,3 +168,63 @@ def test_old_temp_files_of_database_copies_are_cleared(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     today = f"ring-{date.today().isoformat()}.db.gz"
     assert sorted(p.name for p in local.iterdir()) == sorted(others + [fresh, today])
+
+
+def _archive(proj):
+    files = sorted(_local(proj).glob("ring-*.db.gz"))
+    assert len(files) == 1
+    return files[0], files[0].read_bytes()
+
+
+@needs_zsh
+@pytest.mark.parametrize("args", [["--today-only"], ["--no-today"], ["anything"]])
+def test_an_argument_is_refused_before_anything_is_touched(tmp_path, args):
+    """Codex review on PR 64: the old --today-only fell through and replaced a good copy with an empty one."""
+    proj, cloud, env = _backup_project(tmp_path)
+    db = store.connect(str(proj / "ring.db"))
+    store.upsert_series(db, "hr", [(datetime(2026, 11, 18, 8, 0), 61.0)])
+    db.commit()
+    db.close()
+    assert _run_backup(proj, env).returncode == 0
+    path, before = _archive(proj)
+    (proj / "ring.db").rename(proj / "ring.db.aside")  # as in Codex's run: the source moved away
+    r = _run_backup(proj, env, *args)
+    assert r.returncode == 2 and "takes no arguments" in r.stdout
+    assert not (proj / "ring.db").exists()
+    assert path.read_bytes() == before
+
+
+@needs_zsh
+def test_a_missing_or_empty_database_never_replaces_a_good_copy(tmp_path):
+    proj, cloud, env = _backup_project(tmp_path)
+    db = store.connect(str(proj / "ring.db"))
+    store.upsert_series(db, "hr", [(datetime(2026, 11, 18, 8, 0), 61.0)])
+    db.commit()
+    db.close()
+    assert _run_backup(proj, env).returncode == 0
+    path, before = _archive(proj)
+    (proj / "ring.db").rename(proj / "ring.db.aside")
+    r = _run_backup(proj, env)  # missing
+    assert r.returncode == 2 and "nothing to back up" in r.stdout
+    assert not (proj / "ring.db").exists()  # sqlite3 never got to create one
+    (proj / "ring.db").write_bytes(b"")  # empty file
+    assert _run_backup(proj, env).returncode == 2
+    (proj / "ring.db").unlink()
+    sqlite3.connect(proj / "ring.db").execute("PRAGMA user_version=1").connection.close()  # no tables
+    r = _run_backup(proj, env)
+    assert r.returncode == 2 and "no tables" in r.stdout
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in _local(proj).iterdir()) == [path.name]
+
+
+@needs_zsh
+def test_a_failed_save_is_reported_and_leaves_no_temp_file(tmp_path):
+    """Codex review on PR 64: an unchecked final rename logged local-ok with no archive."""
+    proj, cloud, env = _backup_project(tmp_path)
+    store.connect(str(proj / "ring.db")).close()
+    (tmp_path / "stub-bin" / "mv").write_text("#!/bin/sh\nexit 9\n")
+    (tmp_path / "stub-bin" / "mv").chmod(0o755)
+    r = _run_backup(proj, env)
+    assert r.returncode == 1 and "could not save" in r.stdout and "local-ok" not in r.stdout
+    assert list(_local(proj).iterdir()) == []  # no archive and no temp file left
+    assert not (proj / "logs" / "backup-status.txt").exists()
