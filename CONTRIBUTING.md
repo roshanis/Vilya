@@ -84,6 +84,14 @@ Every pull request adds or updates tests for what it changes, so each new functi
 
 Pull requests written by a coding agent (Google Antigravity, Codex, or Claude) are reviewed by the other two coding agents before Claude merges them into `main`, using `[Antigravity review]`, `[Codex review]`, and `[Claude review]` comments on the pull request. See [AGENTS.md](AGENTS.md).
 
+## The Mac code is frozen
+
+The iPhone app is the product. The Python in `mac/` is kept as the
+reference copy the phone is tested against, plus a spare manual Mac
+sync. Please do not add features that only work on the Mac; bug and
+safety fixes are welcome. `AGENTS.md` lists which files are the
+reference copy and which will be removed.
+
 ## Running the tests
 
 Python 3.11 or 3.12:

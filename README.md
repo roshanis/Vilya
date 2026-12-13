@@ -2,7 +2,7 @@
 
 # Vilya
 
-**Local-first iPhone app and macOS toolkit for smart rings.**
+**Local-first iPhone app for smart rings, with a Python reference toolkit.**
 No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stored before decoding in SQLite.
 
 [![Tests](https://github.com/roshanis/Vilya/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/Vilya/actions/workflows/ci.yml)
@@ -62,6 +62,10 @@ python -m pytest
 Tests that execute the dashboard's bundled JavaScript require `node` on `PATH` and are skipped otherwise.
 
 ---
+
+## The iPhone app is the product
+
+The iPhone app does everything on its own: sync, scores, backups, the report for your doctor. The Python in `mac/` is kept as the **reference copy**: on every pull request the same made-up data runs through the Python and the phone's Swift, and both must give the same answers. A **manual Mac sync** (`./vilya pin`, `./vilya sync`) stays as a frozen spare that can read the ring's last week if the phone app ever cannot. No new Mac-only features are being added. The automatic morning sync, the iCloud Drive copy of Mac backups, the `dashboard.html` page and the Mac morning note are frozen and will be removed later; `AGENTS.md` has the full list. Building the iPhone app still needs Xcode on a Mac.
 
 ## What's included
 
@@ -224,7 +228,7 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 
 ### Planned / in progress
 - Personal baselines for Sleep score (timing, duration, stage comparisons) and Activity targets (replacing fixed defaults).
-- Mac dashboard parity for sleep debt, regularity, daily tags, and monthly wellness reports.
+- Removing the frozen Mac-only extras (automatic morning sync, iCloud Drive copy of Mac backups, `dashboard.html`, Mac morning note) and renaming `mac/` to show it is the reference copy.
 - Writing ring logging settings from the iPhone without a full sync, plus simple motion gestures.
 
 ---

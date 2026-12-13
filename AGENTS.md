@@ -68,6 +68,38 @@ agents who did not author it:
   the repository owner may waive a missing review, in a comment of
   their own.
 
+## The iPhone app is the product; the Mac code is frozen
+
+The iPhone app (`ios/`) does the whole job on its own. Do **not** add new
+features that only work on the Mac. The Python in `mac/` stays for two
+reasons only:
+
+- **Reference copy.** These modules are what the phone's Swift is checked
+  against, through the golden files (`tools/make_*_golden.py`) and the
+  promise tests. Change them only together with the matching Swift and
+  the golden files: `mac/parsers.py`, `mac/ingest.py`, `mac/store.py`,
+  `mac/scores.py`, `mac/battery_stats.py`, `mac/body_drift.py`,
+  `mac/ring_guard.py`, `mac/note_facts.py`, `mac/note_ai.py`,
+  `mac/demo_data.py`, and the numbers in `mac/build_dashboard.py`
+  (`build_data`, `day_baseline`).
+- **Spare manual sync.** `./vilya pin` and `./vilya sync`
+  (`mac/ring_client.py`, `mac/ring_pin.py`, `mac/read_connected.py`,
+  `mac/ring_sync.py`) stay as a frozen spare that can read the ring's
+  last week from a Mac if the phone app ever cannot. Ring research tools
+  (`tools/probe.py`, `tools/diag.py`, `tools/scan.py`) stay too.
+
+Everything else on the Mac side is frozen and will be removed in a later
+pull request: the automatic morning sync (`scripts/auto_sync.sh`, the
+launchd installers, `RingSync.app` and its launcher, the link logger),
+the iCloud Drive copy in `scripts/backup_db.sh`, the `dashboard.html`
+page (`mac/dashboard_template.html`, `vendor/`), the Mac morning note
+(`mac/morning_note.py`), `mac/doctor.py`, `mac/export_csv.py`,
+`mac/import_phone_backup.py`, `mac/input_listener.py`,
+`scripts/ring_check.sh` and `tools/unpair_ring.py`.
+
+For frozen code, only fix bugs and safety problems. A pull request that
+adds a Mac-only feature is sent back.
+
 ## Content rules
 
 - Never commit health data, databases, backups, exports or logs.
