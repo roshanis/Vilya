@@ -6,10 +6,11 @@ early-warning nudge). The random months come from tools/make_promise_golden.py's
 which Hypothesis drives with a seed, so a failure prints the seed that breaks the promise. The
 per-function tests feed Hypothesis's own values straight into scores.py.
 
-These need the `hypothesis` package and are skipped without it, except the golden check at the end.
-Every value is made up.
+These need the `hypothesis` package and are skipped without it. The checks that do not need it (the
+saved months are current, fixed examples at each threshold, the doc lists every promise) are in
+tests/test_promises_fixed.py. Thresholds are written here as plain numbers, not read from the code,
+so a changed constant fails a test. Every value is made up.
 """
-import subprocess
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -140,29 +141,29 @@ def test_S4_readiness_waits_for_enough_nights(seed):
 
         def seen(key):
             return sum(1 for h in hist if h.get(key) is not None)
-        # Still learning while no body reading has MIN_BASELINE_NIGHTS nights in the 14 days before.
-        learning = all(seen(k) < scores.MIN_BASELINE_NIGHTS for k in ("resting_hr", "hrv_night", "temp_night"))
+        # Still learning while no body reading has 3 nights in the 14 days before.
+        learning = all(seen(k) < 3 for k in ("resting_hr", "hrv_night", "temp_night"))
         assert r["calibrating"] == learning
         # Activity balance waits for a week of steps.
-        if seen("steps") < scores.STEPS_MIN_BASELINE_DAYS:
+        if seen("steps") < 7:
             assert "activity_balance" not in r["parts"]
         # No overnight reading at all: no Readiness number.
         m = get(d)
         if all(m[k] is None for k in ("resting_hr", "hrv_night", "temp_night")) and day["sleep"]["score"] is None:
             assert r["score"] is None
         # The normal range is only used once it has its nights.
-        for kind, key in scores.RANGE_KEYS.items():
+        for kind in ("hrv", "resting_hr"):
             rng = r["ranges"][kind]
             if rng["method"] == "normal_range":
-                assert rng["baseline_nights"] >= scores.RANGE_MIN_BASELINE
-                assert rng["recent_nights"] >= scores.RANGE_MIN_RECENT
+                assert rng["baseline_nights"] >= 21
+                assert rng["recent_nights"] >= 3
 
 
 # ------------------------------------------------------------------ the early-warning nudge
 
 def off(d, get):
     s = body_drift.signals_off(d, get)
-    return s is not None and len(s) >= body_drift.MIN_SIGNALS_OFF
+    return s is not None and len(s) >= 2
 
 
 @MONTHS
@@ -173,13 +174,13 @@ def test_N1_N2_N4_nights_doctor_line_and_where_the_run_ends(seed):
         got = body_drift.compute(d, get)
         if got is None:
             # Fewer than MIN_NIGHTS off nights in a row.
-            assert not all(off(d - timedelta(days=i), get) for i in range(body_drift.MIN_NIGHTS))
+            assert not all(off(d - timedelta(days=i), get) for i in range(3))
             continue
         n = got["nights"]
-        assert body_drift.MIN_NIGHTS <= n <= body_drift.LOOK_BACK_NIGHTS                       # N1
-        assert (got["doctor_line"] != "") == (n >= body_drift.DOCTOR_LINE_NIGHTS)              # N2
+        assert 3 <= n <= 14                       # N1
+        assert (got["doctor_line"] != "") == (n >= 5)              # N2
         assert all(off(d - timedelta(days=i), get) for i in range(n))                          # N4
-        assert n == body_drift.LOOK_BACK_NIGHTS or not off(d - timedelta(days=n), get)         # N4
+        assert n == 14 or not off(d - timedelta(days=n), get)         # N4
         assert str(n) in got["headline"]
 
 
@@ -203,7 +204,7 @@ def test_N3_a_night_and_the_week_before_it_never_count_in_its_usual(seed, other)
     month, get = month_and_get(seed)
     noise = gen.random_month(other, last=DAY, days=gen.DAYS)
     changed = dict(month)
-    for i in range(1, body_drift.USUAL_GAP_DAYS + 1):
+    for i in range(1, 8):
         k = DAY - timedelta(days=i)
         changed[k] = noise[k]
     assert body_drift.signals_off(DAY, get) == body_drift.signals_off(DAY, gen.metrics_for(changed))
@@ -222,7 +223,7 @@ def test_N5_no_judgement_without_two_weeks_of_usual(seed):
 
 
 @FAST
-@given(nights=st.integers(body_drift.MIN_NIGHTS, body_drift.LOOK_BACK_NIGHTS))
+@given(nights=st.integers(3, 14))
 def test_N6_wording_names_no_illness(nights):
     banned = ("abnormal", "sick", "ill", "infection", "fever", "covid", "flu", "disease", "diagnos",
               "symptom", "treat", "medic", "warning", "alert")
@@ -243,21 +244,3 @@ def test_N7_one_reading_alone_never_nudges(seed):
     get = gen.metrics_for(only_temp)
     for d in last_days(6):
         assert body_drift.compute(d, get) is None
-
-
-# ------------------------------------------------------------------ phone and Mac agree (S5)
-
-@pytest.mark.skipif(sys.version_info < (3, 12), reason="sum() of floats changed in Python 3.12")
-def test_S5_promise_golden_is_current():
-    """The phone's PromiseGoldenTests replay these months; the file must match today's Python."""
-    r = subprocess.run([sys.executable, "tools/make_promise_golden.py", "--check"], cwd=ROOT)
-    assert r.returncode == 0, "run tools/make_promise_golden.py"
-
-
-def test_promises_doc_lists_every_promise_tested_here():
-    doc = (ROOT / "docs" / "PROMISES.md").read_text(encoding="utf-8")
-    names = [n for n in globals() if n.startswith("test_S") or n.startswith("test_N")]
-    ids = {part for n in names for part in n.split("_")[1:4] if part[:1] in "SN" and part[1:].isdigit()}
-    assert ids, names
-    for pid in sorted(ids):
-        assert f"**{pid}**" in doc, f"{pid} is tested but not listed in docs/PROMISES.md"

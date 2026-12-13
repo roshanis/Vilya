@@ -45,11 +45,11 @@ Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rin
 
 | Path | Role |
 |---|---|
-| `read_connected.py`, `ring_pin.py`, `ring_guard.py`, `ring_sync.py` | macOS BLE discovery, pinning, write guard, and sync loop |
-| `parsers.py`, `ingest.py`, `store.py` | Packet decoders, raw-packet replay, and SQLite schema/queries |
-| `scores.py`, `body_drift.py`, `battery_stats.py`, `note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
-| `build_dashboard.py`, `dashboard_template.html`, `vendor/` | Offline single-file HTML dashboard generator + bundled Chart.js |
-| `backup_db.sh`, `export_csv.py`, `doctor.py`, `morning_note.py` | Verified gzipped backups, CSV exports, read-only setup check, optional morning note |
+| `mac/read_connected.py`, `mac/ring_pin.py`, `mac/ring_guard.py`, `mac/ring_sync.py` | macOS BLE discovery, pinning, write guard, and sync loop |
+| `mac/parsers.py`, `mac/ingest.py`, `mac/store.py` | Packet decoders, raw-packet replay, and SQLite schema/queries |
+| `mac/scores.py`, `mac/body_drift.py`, `mac/battery_stats.py`, `mac/note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
+| `mac/build_dashboard.py`, `mac/dashboard_template.html`, `vendor/` | Offline single-file HTML dashboard generator + bundled Chart.js |
+| `scripts/backup_db.sh`, `mac/export_csv.py`, `mac/doctor.py`, `mac/morning_note.py` | Verified gzipped backups, CSV exports, read-only setup check, optional morning note |
 | `ios/RingKit/` | Cross-platform Swift package (builds and tests on both Linux CI and macOS/iOS): `RingTime`, `RingProtocol`, `RingGuard`, `RingDecode`, `RingStore`, `RingIngest`, `RingScores`, `RingSync`, `RingHealth` |
 | `ios/RingDiaryCore/` | Pure Swift core for the iPhone app: `today.json` decoding, wording rules, backup state, tags, weekly review, widget snapshot |
 | `ios/RingDiary/` | SwiftUI iPhone app (`RingDiary`) and home-screen widget extension (`RingWidget`) |

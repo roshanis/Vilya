@@ -1,5 +1,5 @@
 // RingScoresTests: the promises (docs/PROMISES.md) on the phone. Golden/promises.json holds forty random
-// made-up months (tools/make_promise_golden.py) and what the Mac's scores.py and body_drift.py make of
+// made-up months and six short ones (tools/make_promise_golden.py) and what the Mac's scores.py and body_drift.py make of
 // their last days. Scores.daily and BodyDrift.compute must give exactly the same numbers (S5), and what
 // they give must keep S1, N1 and N2. Synthetic data only.
 import Foundation
@@ -56,6 +56,7 @@ final class PromiseGoldenTests: XCTestCase {
         var nudges = 0
         var doctorLines = 0
         var blankReadiness = 0
+        var learning = 0
         for (name, m) in golden["months"].object {
             let days = try month(m["days"].array, name)
             let metricsFor = { (d: RingDay) in days[d] ?? DayMetrics(date: d) }
@@ -79,6 +80,7 @@ final class PromiseGoldenTests: XCTestCase {
                 assertInRange(got.activity.score, got.activity.parts, "activity \(ctx)")
                 assertInRange(got.readiness.score, got.readiness.parts, "readiness \(ctx)")
                 if got.readiness.score == nil { blankReadiness += 1 }
+                if got.readiness.calibrating { learning += 1 }
 
                 let drift = BodyDrift.compute(day: day, metricsFor: metricsFor)
                 let wantDrift = want["drift"]
@@ -104,5 +106,6 @@ final class PromiseGoldenTests: XCTestCase {
         XCTAssertGreaterThan(nudges, 10)
         XCTAssertGreaterThan(doctorLines, 2)
         XCTAssertGreaterThan(blankReadiness, 0)
+        XCTAssertGreaterThan(learning, 5)   // the short months: Readiness still learning (S4)
     }
 }

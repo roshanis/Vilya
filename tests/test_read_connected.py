@@ -440,7 +440,7 @@ def test_no_pin_raises_before_any_scan(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "KNOWN_ID_FILE", tmp_path / ".ring_id")
     monkeypatch.setattr(R, "BleakScanner", _NoScanner)
     with pytest.raises(R.RingNotPinned, match=r"No ring is pinned on this Mac, so it connects to none\..*"
-                                              r"\.venv/bin/python read_connected\.py --pin"):
+                                              r"\.venv/bin/python mac/read_connected\.py --pin"):
         asyncio.run(R.connected_ring())
     assert not (tmp_path / ".ring_id").exists() and not (tmp_path / "ring-pin.local.json").exists()
 
@@ -508,7 +508,7 @@ def test_load_pin_reads_a_good_pin(tmp_path):
 def test_the_pin_check_for_auto_sync_only_reads_the_pin(tmp_path):
     import ast
     import ring_pin
-    source = (REPO / "ring_pin.py").read_text()
+    source = (REPO / "mac" / "ring_pin.py").read_text()
     imported = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -530,7 +530,7 @@ def test_the_pin_check_for_auto_sync_only_reads_the_pin(tmp_path):
     assert code == ring_pin.BAD_PIN and said.count("\n") == 1
     assert said.startswith(f"{tmp_path / 'ring-pin.local.json'}: this ring pin cannot be used (it is not a ring pin)")
     assert said.rstrip().endswith("To pin the ring again, run this in Terminal on this Mac: "
-                                  ".venv/bin/python read_connected.py --pin")
+                                  ".venv/bin/python mac/read_connected.py --pin")
     _write_pin(tmp_path / "ring-pin.local.json", _address(7))
     assert run() == (0, "")
 
@@ -875,7 +875,7 @@ def test_a_hand_run_without_a_pin_says_how_to_pin(tmp_path, monkeypatch):
 
 
 def test_auto_sync_does_not_sync_without_a_usable_pin():
-    lines = (REPO / "auto_sync.sh").read_text().splitlines()
+    lines = (REPO / "scripts" / "auto_sync.sh").read_text().splitlines()
 
     def index(pred):
         return next(i for i, ln in enumerate(lines) if pred(ln))
@@ -887,7 +887,7 @@ def test_auto_sync_does_not_sync_without_a_usable_pin():
     done = index(lambda ln: ln.startswith("DONE="))
     sync = index(lambda ln: "ring_sync.py" in ln)
     assert selftest < check < none < bad < done < sync
-    assert lines[check] == "PIN_MSG=$(.venv/bin/python ring_pin.py 2>&1); PIN=$?"
+    assert lines[check] == "PIN_MSG=$(.venv/bin/python mac/ring_pin.py 2>&1); PIN=$?"
     for line in (lines[none], lines[bad]):
         assert line.rstrip().endswith("; exit 0; fi") and "osascript" not in line and ".fails" not in line
     assert "read_connected.py --pin" in lines[none]

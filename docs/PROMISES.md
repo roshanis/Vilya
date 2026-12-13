@@ -2,7 +2,9 @@
 
 These are the rules the scores and the early-warning nudge must **always** keep, whatever the ring
 sends: missing nights, zeros, negative or silly numbers, odd sleep records. Each one is checked by a
-test that tries it on thousands of random made-up months, not just a few hand-picked examples.
+test that tries it on thousands of random made-up months, not just a few hand-picked examples, and
+the thresholds (3 nights, 7 days of steps, 5 nights for the doctor line) are also checked on fixed
+examples either side of them, with the numbers written into the tests rather than read from the code.
 
 If a change breaks a promise, a test fails and the change cannot merge as it is. Changing a promise
 on purpose needs the repository owner's OK, and this page must change in the same pull request
@@ -26,7 +28,7 @@ How the scores themselves are worked out is in [SCORES.md](SCORES.md).
   - the personal normal range is used only once it has 21 nights in its 28-night window and 3 in
     the last 7.
 - **S5** The phone and the Mac give exactly the same numbers. Forty random months (some
-  deliberately odd) are scored on the Mac and saved in
+  deliberately odd) and six short ones (where Readiness is still learning) are scored on the Mac and saved in
   `ios/RingKit/Tests/RingScoresTests/Golden/promises.json`; the phone's tests score the same months
   and must get the same Sleep, Activity and Readiness numbers and parts, the same "still learning"
   flag and the same nudge, and check S1 and N1 to N2 on what they get.
@@ -50,10 +52,10 @@ How the scores themselves are worked out is in [SCORES.md](SCORES.md).
 
 | Promise | Mac (Python) | Phone (Swift) |
 |---|---|---|
-| S1 to S4 | `tests/test_promises.py` | `PromiseGoldenTests` (S1) |
-| S5 | `tests/test_promises.py` (the saved months are current) | `PromiseGoldenTests` (same numbers) |
-| N1 to N7 | `tests/test_promises.py` | `PromiseGoldenTests` (N1, N2), `BodyDriftGoldenTests` (N6) |
+| S1 to S4 | `tests/test_promises.py`, `tests/test_promises_fixed.py` (each threshold) | `PromiseGoldenTests` (S1) |
+| S5 | `tests/test_promises_fixed.py` (the saved months are current) | `PromiseGoldenTests` (same numbers) |
+| N1 to N7 | `tests/test_promises.py`, `tests/test_promises_fixed.py` (N1, N2 thresholds) | `PromiseGoldenTests` (N1, N2), `BodyDriftGoldenTests` (N6) |
 
 The random months come from `tools/make_promise_golden.py`. After a deliberate change to
-`scores.py` or `body_drift.py`, run it again so the saved months match, and check the phone's copy
+`mac/scores.py` or `mac/body_drift.py`, run it again so the saved months match, and check the phone's copy
 gives the same numbers.

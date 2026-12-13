@@ -1,8 +1,8 @@
 #!/bin/zsh
-# Installs the morning ring auto-sync. Undo with ./autosync_uninstall.sh
+# Installs the morning ring auto-sync. Undo with ./scripts/autosync_uninstall.sh
 set -e
+[[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"; DIR="$PWD"
 umask 077
-cd "${0:A:h}"; DIR="$PWD"
 if [[ "$DIR" == *\"* || "$DIR" == *\\* || "$DIR" == *$'\n'* ]]; then
   echo "PROBLEM: project folder path cannot contain quotes, backslashes, or newlines" >&2
   exit 1
@@ -20,6 +20,13 @@ DIR_XML=$(xml_esc "$DIR")
 # 1) Tiny app bundle: macOS only grants Bluetooth to an app that declares why.
 #    FROZEN once built: rebuilding/re-signing changes its code hash and can drop the
 #    Bluetooth grant. Only rebuilt when missing, or with --rebuild-app.
+#    An app built before the scripts moved into scripts/ (or in another folder) starts a file that
+#    is no longer there, so the morning sync would do nothing. That one is never kept quietly.
+if [[ -d "$APP" && "$1" != "--rebuild-app" ]] && ! grep -Fq "$DIR/scripts/auto_sync.sh" "$APP/Contents/MacOS/RingSync" 2>/dev/null; then
+  echo "PROBLEM: RingSync.app does not start $DIR/scripts/auto_sync.sh (it was built before the scripts moved, or in another folder), so the morning sync would do nothing." >&2
+  echo "Nothing was changed. Run: ./scripts/autosync_install.sh --rebuild-app   (macOS then asks again whether Ring Sync may use Bluetooth)" >&2
+  exit 1
+fi
 if [[ -d "$APP" && "$1" != "--rebuild-app" ]]; then
   echo "RingSync.app exists: not rebuilding (keeps its Bluetooth permission)"
 else
@@ -37,7 +44,7 @@ cat > "$APP/Contents/Info.plist" <<PL
   <key>NSBluetoothAlwaysUsageDescription</key><string>Ring Sync reads your Colmi ring's overnight health data each morning.</string>
 </dict></plist>
 PL
-clang -O2 -o "$APP/Contents/MacOS/RingSync" -DSCRIPT="\"$DIR/auto_sync.sh\"" "$DIR/ringsync_launcher.c"
+clang -O2 -o "$APP/Contents/MacOS/RingSync" -DSCRIPT="\"$DIR/scripts/auto_sync.sh\"" "$DIR/scripts/ringsync_launcher.c"
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 codesign -dvvv "$APP" 2>&1 | sed -n 's/^CDHash=//p' > "$DIR/ringsync.cdhash"
 fi
@@ -69,7 +76,7 @@ echo "installed: $PLIST -> $APP (08:00, retries 09:00/10:30, and at login)"
 #    Lives in Application Support so launchd never needs access to ~/Documents.
 SUP="$HOME/Library/Application Support/colmi-ring"; mkdir -p "$SUP"
 SUP_XML=$(xml_esc "$SUP")
-cp "$DIR/link_log.sh" "$SUP/link_log.sh"; chmod +x "$SUP/link_log.sh"
+cp "$DIR/scripts/link_log.sh" "$SUP/link_log.sh"; chmod +x "$SUP/link_log.sh"
 LL=local.colmi-ring.linklog; LPLIST="$HOME/Library/LaunchAgents/$LL.plist"
 cat > "$LPLIST" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
