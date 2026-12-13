@@ -156,6 +156,15 @@ def test_S6_an_impossible_sample_inside_a_night_never_moves_its_average(bad, tmp
 
 
 @pytest.mark.parametrize("bad", [0.0, -5.0, float("inf"), float("nan")])
+def test_S6_an_impossible_heart_rate_sample_never_moves_the_nights_resting_heart_rate(bad):
+    """Antigravity review of PR 90: the Mac's resting heart rate kept an infinite sample (inf > 0).
+    The phone (DayMetrics.robustRestingHR) leaves it out; so does the Mac now."""
+    assert store._robust_resting_hr([bad]) is None
+    assert store._robust_resting_hr([55.0, bad]) == 55.0
+    assert store._robust_resting_hr([bad, 54.0, 55.0, 57.0, bad]) == 55.0
+
+
+@pytest.mark.parametrize("bad", [0.0, -5.0, float("inf"), float("nan")])
 def test_S6_an_impossible_reading_never_moves_your_usual(bad):
     hist = [{"resting_hr": bad}] + [{"resting_hr": 55.0}] * 3
     b = scores.baseline(hist)

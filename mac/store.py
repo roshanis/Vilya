@@ -356,7 +356,7 @@ def _body(xs):
 def _robust_resting_hr(values: list[float]) -> float | None:
     """Overnight resting heart rate: median of the lowest 3 valid readings (protects against a
     single loose-fit low spike), falling back to the mean of 2 or the sole reading when fewer."""
-    valid = sorted(v for v in values if v > 0)
+    valid = sorted(_body(values))
     if not valid:
         return None
     if len(valid) >= 3:

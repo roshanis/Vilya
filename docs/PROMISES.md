@@ -15,15 +15,16 @@ on purpose needs the repository owner's OK, and this page must change in the sam
 
 How the scores themselves are worked out is in [SCORES.md](SCORES.md).
 
-Waiting for their tests: N10, P2, V1-V5, W1. (The next pull requests add them; N10 once the
-early-warning notice is merged; P2 and V1 to V5 need the app on screen.)
+Waiting for their tests: N10, P2, V1-V5, W1. (The next pull requests add them; P2 and V1 to V5 need
+the app on screen.)
 
 Broken today, to be fixed after the owner's OK (each has a test marked as an expected failure, or a
 note here until it has one):
 
 - **P4**: the Ambient look is on until you turn it off (`AmbientLook.defaultLook`).
-- **D5**: the doctor report's temporary files are removed when its page opens or closes, not at the
-  next launch, and one report's clean-up can remove another's files mid-share. A restore stopped
+- **D5**: each doctor report share removes only its own files, but the report page still clears every
+  report's files when it opens or closes (which can remove another share's files mid-share), and
+  nothing clears them at the next launch. A restore stopped
   midway (the app closed or killed) can leave its unlocked copy (`phone-restore-<id>`) or its
   unzipped copy (`ring-import-gz-<id>`) behind: the launch clean-up (`TempCopiesOnDisk`) removes only
   backup and Mac-import copies.

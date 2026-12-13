@@ -320,8 +320,9 @@ def test_P4_every_optional_extra_starts_off():
     for name, key in (("TodayView.swift", "CheckInFirst.enabledKey"), ("RingScreen.swift", "CheckInFirst.enabledKey")):
         assert _default(app / name, rf"@AppStorage\({re.escape(key)}\) private var \w+ = (\w+)") == "false"
     # Switches read with UserDefaults.bool(forKey:), which is false until set: reminders, the week
-    # reminder, the Apple wording, the Health copy and backups.
+    # reminder, the early-warning notice, the Apple wording, the Health copy and backups.
     for name, key in (("RingSyncModel.swift", "Key.reminders"), ("RingSyncModel.swift", "Key.weekReminder"),
+                      ("RingSyncModel.swift", "Key.driftNotice"),
                       ("AppleNoteModel.swift", "Key.on")):
         assert re.search(rf"= defaults\.bool\(forKey: {re.escape(key)}\)", (app / name).read_text(encoding="utf-8")), key
     # Apple Health copies nothing while its switch is off, whatever else holds.
