@@ -321,13 +321,15 @@ struct TodayView: View {
                           HeroScore(title: "Activity", score: page.activity.score, color: Metric.activity,
                                     band: activityLabel.muted ? activityLabel.text : Self.heroBand(page.activity.score),
                                     inProgress: activityLabel.muted,
-                                    asOf: stepsAsOf.map { RingWording.hourMinute($0) }),
+                                    asOf: stepsAsOf.map { RingWording.hourMinute($0) },
+                                    stepsSoFar: activityLabel.muted ? page.steps : nil),
                       ],
                       note: isToday && ring.phoneSummary?.note?.day == page.iso ? ring.phoneSummary?.note : nil,
                       vitals: page.stripVitals,
                       calibratingNights: page.calibrating ? page.nights : nil,
                       dayISO: page.iso,
                       trends: dash.index?.trends ?? [],
+                      todayISO: today,
                       demoExplainer: live ? demoExplainer : nil)
             if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                 ScoreRevisionNoticeCard(revision: rev) {
