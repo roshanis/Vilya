@@ -32,6 +32,14 @@ public enum DoctorReportWording {
         + "can import. Roshi Ring is a wellness app, not a medical device."
 
     /// "Days with data: 21 of 30".
+    /// The plain data export on the same page (roshi-ring #131, docs/EXPORT.md).
+    public static let dataButton = "Share plain data"
+    public static let dataMaking = "Making the files\u{2026}"
+    public static let dataFooter =
+        "The same days as plain numbers, one row per day, in a JSON and a CSV file, for a spreadsheet or an AI tool "
+        + "you choose. No name, ring name or device details are in them. Before you give health numbers to an "
+        + "online service, check what it keeps."
+
     public static func coverage(_ withData: Int, of days: Int) -> String {
         "Days with data: \(withData) of \(days)"
     }
@@ -45,6 +53,7 @@ public enum DoctorReportWording {
     public static var all: [String] {
         [sectionHeader, entry, entryFooter, pageTitle, intro, lengthLabel, nameLabel, nameFooter, previewHeader,
          loading, busy, failed, empty, noReadings, retry, shareButton, making, writeFailed, filesFooter,
+         dataButton, dataMaking, dataFooter,
          coverage(3, of: 30), metricLine(days: 1, average: "x"), metricLine(days: 2, average: "x")]
     }
 }

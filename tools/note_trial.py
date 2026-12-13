@@ -78,7 +78,7 @@ SEND_COUNT = 30
 MODEL_PLACEHOLDER = "MODEL_ID"       # how the golden file writes the model id in its request bodies
 MISSING_MODEL = "ring-note-made-up-model-id"
 KEY_RE = re.compile(r"[A-Za-z0-9_-]{20,512}")
-# The phone's rule for a model id (the same as morning_note.py's _MODEL_SETTING_RE), used with --api.
+# The phone's rule for a model id (ClaudeNote.validModel in RingDiaryCore), used with --api.
 PHONE_MODEL_RE = re.compile(r"[a-z][a-z0-9-]{1,30}")
 STATUS_REASONS = {401: "key_rejected", 402: "credit_needed", 403: "key_refused", 404: "model_unavailable",
                   429: "usage_limit", 500: "service_busy", 503: "service_busy", 529: "service_busy"}

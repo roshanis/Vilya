@@ -232,32 +232,37 @@ def _statements(block):
 
 def test_a_tap_on_the_monday_notification_opens_trends_and_nothing_else():
     router = _code(APP / "NotificationRouter.swift")
-    # The delegate implements one method, didReceive with a completion handler, and nothing else: no willPresent
-    # anywhere in the app, so no notification shows while the app is open, as before there was a delegate.
+    # The delegate implements two methods: didReceive (taps) and willPresent, which shows only the early-warning
+    # notice while the app is open (Codex's review); no other file has willPresent.
     assert "final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {" in router
-    assert re.findall(r"\bfunc (\w+)", router) == ["userNotificationCenter"]
+    assert re.findall(r"\bfunc (\w+)", router) == ["userNotificationCenter", "userNotificationCenter"]
     at = router.index("func userNotificationCenter(")
     head = " ".join(router[at:router.index("{", at)].split())
     assert head == ("func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: "
                     "UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void)")
     for path in sorted(APP.glob("*.swift")):
-        assert "willPresent" not in _code(path), path.name
+        if path.name != "NotificationRouter.swift":
+            assert "willPresent" not in _code(path), path.name
     # The completion handler is called exactly once on every path: a defer that is the method's first statement
     # (so no return comes before it) is the handler's only use besides its parameter.
     body = _braced(router, at)
     assert _statements(body)[0] == "defer { completionHandler() }"
-    assert len(re.findall(r"\bcompletionHandler\b", router)) == 2
-    # Only a tap (the default action) on a notification of the weekly summary's category asks for Trends, on the
-    # main actor. The other notifications of the app have no category, so a tap on them changes nothing.
-    # The whole body, in this order: the guard comes before the request, so no other tap reaches it.
+    assert len(re.findall(r"\bcompletionHandler\b", body)) == 1
+    # Only a tap (the default action) asks for a tab, on the main actor: the weekly summary's category for Trends
+    # and the early-warning notice's for Today. The other notifications of the app have no category, so a tap on
+    # them changes nothing. The whole body, in this order: the guard comes before any request.
     assert " ".join(body.split()) == (
         "{ defer { completionHandler() } "
-        "guard response.actionIdentifier == UNNotificationDefaultActionIdentifier, "
-        "response.notification.request.content.categoryIdentifier == WeekReminder.category else { return } "
-        "Task { @MainActor in RingSyncModel.shared.requestedTab = .trends } }")
+        "guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return } "
+        "switch response.notification.request.content.categoryIdentifier { "
+        "case WeekReminder.category: Task { @MainActor in RingSyncModel.shared.requestedTab = .trends } "
+        "case DriftNotice.category: "
+        "Task { @MainActor in RingSyncModel.shared.requestedTab = .today } "
+        "default: return } }")
     model = _code(APP / "RingSyncModel.swift")
-    assert model.count("categoryIdentifier") == 1
+    assert model.count("categoryIdentifier") == 2
     assert "content.categoryIdentifier = WeekReminder.category\n" in model
+    assert "content.categoryIdentifier = DriftNotice.category\n" in model
     # The router is a stored property of RingSyncModel (the center's delegate is weak), the app's only router.
     cls = model[model.index("final class RingSyncModel: ObservableObject {"):]
     held = re.search(r"^    private let router = NotificationRouter\(\)$", cls, re.M)
@@ -287,4 +292,13 @@ def test_a_tap_on_the_monday_notification_opens_trends_and_nothing_else():
                                         "{ _, requested in if requested != nil { ring.requestedTab = nil } }")
     sets = sorted((p.name, value) for p in APP.glob("*.swift")
                   for value in re.findall(r"\brequestedTab\s*=(?!=)\s*([^\s}]+)", _code(p)))
-    assert sets == [("NotificationRouter.swift", ".trends"), ("RingDiaryApp.swift", "nil"), ("TodayView.swift", "nil")]
+    assert sets == [("NotificationRouter.swift", ".today"), ("NotificationRouter.swift", ".trends"), ("RingDiaryApp.swift", "nil"), ("TodayView.swift", "nil")]
+
+
+def test_only_the_early_warning_notice_shows_while_the_app_is_open():
+    router = _code(APP / "NotificationRouter.swift")
+    at = router.index("willPresent notification: UNNotification")
+    body = _braced(router, router.rindex("func userNotificationCenter(", 0, at))
+    assert " ".join(body.split()) == (
+        "{ if notification.request.content.categoryIdentifier == DriftNotice.category { "
+        "completionHandler([.banner, .list, .sound]) } else { completionHandler([]) } }")

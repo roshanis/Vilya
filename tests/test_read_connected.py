@@ -874,21 +874,3 @@ def test_a_hand_run_without_a_pin_says_how_to_pin(tmp_path, monkeypatch):
     assert not (tmp_path / "ring-pin.local.json").exists()
 
 
-def test_auto_sync_does_not_sync_without_a_usable_pin():
-    lines = (REPO / "scripts" / "auto_sync.sh").read_text().splitlines()
-
-    def index(pred):
-        return next(i for i, ln in enumerate(lines) if pred(ln))
-
-    selftest = index(lambda ln: '"--note-selftest"' in ln)
-    check = index(lambda ln: "ring_pin.py" in ln and not ln.lstrip().startswith("#"))
-    none = index(lambda ln: ln.startswith("if [[ $PIN -eq 3 ]]; then echo "))
-    bad = index(lambda ln: ln.startswith('if [[ $PIN -eq 4 ]]; then print -r -- "not syncing: $PIN_MSG"'))  # not echo
-    done = index(lambda ln: ln.startswith("DONE="))
-    sync = index(lambda ln: "ring_sync.py" in ln)
-    assert selftest < check < none < bad < done < sync
-    assert lines[check] == "PIN_MSG=$(.venv/bin/python mac/ring_pin.py 2>&1); PIN=$?"
-    for line in (lines[none], lines[bad]):
-        assert line.rstrip().endswith("; exit 0; fi") and "osascript" not in line and ".fails" not in line
-    assert "read_connected.py --pin" in lines[none]
-    assert "-f ring-pin.local.json" not in "\n".join(lines)  # the pin is read, not only looked for

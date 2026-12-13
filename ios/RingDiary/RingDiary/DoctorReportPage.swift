@@ -113,6 +113,27 @@ struct DoctorReportPage: View {
                         .padding(.top, Space.s)
                 }
                 .id("share")
+
+                // The plain data export (docs/EXPORT.md): the same days, no name, for a spreadsheet or an AI tool.
+                Section {
+                    Button {
+                        nameFocused = false
+                        report.makeDataFiles()
+                    } label: {
+                        HStack(spacing: Space.s) {
+                            if report.makingData { ProgressView() }
+                            Label(report.makingData ? DoctorReportWording.dataMaking : DoctorReportWording.dataButton,
+                                  systemImage: "tablecells")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .tint(Ink.primary)
+                    .disabled(!report.canShare || report.makingData)
+                } footer: {
+                    Text(DoctorReportWording.dataFooter).foregroundStyle(Ink.secondary)
+                }
+                .listRowBackground(Surface.card)
             }
             .task {
                 // Sample mode only: after a few seconds, scroll down so the later screenshot shows Share
@@ -206,14 +227,17 @@ final class DoctorReportModel: ObservableObject {
     @Published private(set) var files: [URL]?
 
     private var loadTask: Task<Void, Never>?
+    /// The share request whose files may still be shown (`TempExport.Ticket`); closing the page ends it.
+    private var ticket = TempExport.Ticket()
 
     var canShare: Bool {
-        if case .ready(let r) = state { return !r.isEmpty && !making }
+        if case .ready(let r) = state { return !r.isEmpty && !making && !makingData }
         return false
     }
 
     func load(store: PhoneRingStore?) {
         loadTask?.cancel()
+        ticket.invalidate()
         guard let store else {
             state = .failed
             return
@@ -235,25 +259,58 @@ final class DoctorReportModel: ObservableObject {
         }
     }
 
-    func cancel() { loadTask?.cancel() }
+    /// The page closed: the load stops, and files still being written are removed when their writing ends.
+    func cancel() {
+        loadTask?.cancel()
+        ticket.invalidate()
+    }
 
     /// Makes the two files for the report shown, with the name as typed now, then opens the share sheet.
     func makeFiles() {
-        guard case .ready(let shown) = state, !shown.isEmpty, !making else { return }
+        guard case .ready(let shown) = state, !shown.isEmpty, !making, !makingData else { return }
         making = true
         writeFailed = false
         let report = DoctorReport(window: shown.window, made: shown.made, name: name, days: shown.days)
+        let id = ticket.start()
+        let dir = DoctorReportFiles.folder(for: id)
         Task {
-            let urls = await Task.detached(priority: .userInitiated) { try? DoctorReportFiles.write(report) }.value
+            let urls = await Task.detached(priority: .userInitiated) { try? DoctorReportFiles.write(report, into: dir) }.value
             making = false
-            if let urls { files = urls } else { writeFailed = true }
+            show(urls, id: id, dir: dir)
         }
+    }
+
+    @Published private(set) var makingData = false
+
+    /// Makes the plain data files (JSON and CSV, `DataExport`) for the days shown, with no name, then opens the
+    /// share sheet.
+    func makeDataFiles() {
+        guard case .ready(let shown) = state, !shown.isEmpty, !making, !makingData else { return }
+        makingData = true
+        writeFailed = false
+        let id = ticket.start()
+        let dir = DoctorReportFiles.folder(for: id)
+        Task {
+            let urls = await Task.detached(priority: .userInitiated) { try? DoctorReportFiles.writeData(shown, into: dir) }.value
+            makingData = false
+            show(urls, id: id, dir: dir)
+        }
+    }
+
+    /// Opens the share sheet with the files of request `id`, if it is still the current one; a stale request
+    /// (the page closed while it was writing) removes its own folder and nothing else.
+    private func show(_ urls: [URL]?, id: UUID, dir: URL) {
+        guard ticket.isCurrent(id) else {
+            DoctorReportFiles.remove(dir)
+            return
+        }
+        if let urls { files = urls } else { writeFailed = true }
     }
 
     /// The share sheet closed (shared or not): the files go.
     func sharingEnded() {
+        if let dir = files?.first?.deletingLastPathComponent() { DoctorReportFiles.remove(dir) }
         files = nil
-        DoctorReportFiles.removeAll()
     }
 
     static func today() -> RingDay {
@@ -268,22 +325,41 @@ enum DoctorReportFiles {
         FileManager.default.temporaryDirectory.appendingPathComponent("Ring report", isDirectory: true)
     }
 
-    /// Writes "<stem>.pdf" and "<stem> FHIR.json" in a new folder and returns their URLs (PDF first).
-    static func write(_ report: DoctorReport) throws -> [URL] {
-        let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                attributes: [.protectionKey: FileProtectionType.complete])
-        let pdf = dir.appendingPathComponent(report.fileStem + ".pdf")
-        let fhir = dir.appendingPathComponent(report.fileStem + " FHIR.json")
-        try Data(ReportPDF.bytes(report)).write(to: pdf, options: [.atomic, .completeFileProtection])
-        let zone = TimeZone.current
-        let json = FHIRReport.json(report, seed: UUID().uuidString) { wall in
-            zone.secondsFromGMT(for: wall.instant(secondsFromGMT: zone.secondsFromGMT()))
-        }
-        try Data(json.utf8).write(to: fhir, options: [.atomic, .completeFileProtection])
-        return [pdf, fhir]
+    /// The folder of share request `id`.
+    static func folder(for id: UUID) -> URL {
+        folder.appendingPathComponent(id.uuidString, isDirectory: true)
     }
 
+    /// Writes "<stem>.pdf" and "<stem> FHIR.json" in `dir` and returns their URLs (PDF first). On any failure
+    /// the folder is removed (`TempExport.write`).
+    static func write(_ report: DoctorReport, into dir: URL) throws -> [URL] {
+        let zone = TimeZone.current
+        return try TempExport.write(into: dir, files: [
+            (report.fileStem + ".pdf", { Data(ReportPDF.bytes(report)) }),
+            (report.fileStem + " FHIR.json", {
+                Data(FHIRReport.json(report, seed: UUID().uuidString) { wall in
+                    zone.secondsFromGMT(for: wall.instant(secondsFromGMT: zone.secondsFromGMT()))
+                }.utf8)
+            }),
+        ], folderAttributes: [.protectionKey: FileProtectionType.complete], options: [.atomic, .completeFileProtection])
+    }
+
+    /// Writes "Ring data <first> to <last>.json" and ".csv" (`DataExport`) in `dir` and returns their URLs.
+    /// The report's name is never in them. On any failure the folder is removed (`TempExport.write`).
+    static func writeData(_ report: DoctorReport, into dir: URL) throws -> [URL] {
+        let stem = DataExport.fileStem(report)
+        return try TempExport.write(into: dir, files: [
+            (stem + ".json", { Data(try DataExport.json(report).utf8) }),
+            (stem + ".csv", { Data(try DataExport.csv(report).utf8) }),
+        ], folderAttributes: [.protectionKey: FileProtectionType.complete], options: [.atomic, .completeFileProtection])
+    }
+
+    /// Removes one request's folder.
+    static func remove(_ dir: URL) {
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// Removes every request's folder (the page opening or closing).
     static func removeAll() {
         try? FileManager.default.removeItem(at: folder)
     }

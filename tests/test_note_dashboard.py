@@ -1,6 +1,4 @@
 """Morning note card on the dashboard (spec 8.1, tests 48 to 54). All data here is made up."""
-import json
-import re
 import sys
 from datetime import date, datetime, timedelta
 
@@ -13,12 +11,12 @@ import test_dashboard as TD          # tests/ is on sys.path under pytest (no __
 from test_note_facts import DAY_A, DAY_B, FIXED_A, PLAIN_A, PLAIN_B, add_prior, add_steps, db_a, db_b
 
 
-def _data(html):
-    return json.loads(re.search(r"const DATA = (.*?);\n", html).group(1))
+def _data(data):
+    return data
 
 
 def _note(db, today):
-    return _data(B.build(db, today, link_csv=False))["note"]
+    return _data(TD._build(db, today, link_csv=False))["note"]
 
 
 PROMPT = "Join the fixed phrases into short sentences. Change no phrase."   # stand-in, not note_prompt.txt
@@ -205,21 +203,12 @@ def test_the_last_sentence_under_a_stored_note_follows_the_nights(tmp_path, monk
 
 def test_a_page_for_a_set_day_is_marked(tmp_path):
     db = db_a(tmp_path)
-    assert _data(B.build(db, DAY_A, link_csv=False, now=datetime(2026, 11, 15, 12)))["note"]["fixed_day"] is True
-
-
-def test_the_card_says_nothing_was_sent_unless_the_reason_already_says_so():
-    js = _card_js()
-    assert "/nothing (was|is) sent/i.test(n.reason_text||'')" in js
-    said = [t for t in note_facts.REASON_TEXT.values() if re.search(r"(?i)nothing (was|is) sent", t)]
-    assert len(said) >= 5      # those reasons already say it; every other reason gets the line
-    assert not re.search(r"(?i)nothing (was|is) sent", note_facts.REASON_TEXT["logged_out"])
-    assert "n.reason_text && !(n.sent && saysNothingSent)" in js   # never "nothing was sent" under what was sent
+    assert _data(TD._build(db, DAY_A, link_csv=False, now=datetime(2026, 11, 15, 12)))["note"]["fixed_day"] is True
 
 
 def test_building_the_page_stores_no_note(tmp_path):
     db = db_a(tmp_path)
-    B.build(db, DAY_A, link_csv=False)
+    TD._build(db, DAY_A, link_csv=False)
     assert store.note_for_day(db, DAY_A) is None
 
 
@@ -260,22 +249,20 @@ def test_empty_database_gives_the_missing_night_note():
 # 51
 def test_missing_note_module_does_not_stop_the_build(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "note_facts", None)   # `import note_facts` now raises ImportError
-    html = B.build(db_a(tmp_path), DAY_A, link_csv=False)
+    html = TD._build(db_a(tmp_path), DAY_A, link_csv=False)
     data = _data(html)
     assert data["note"] is None
     assert data["days"][-1]["date"] == "2026-11-15"
-    assert html.count(B.chart_js()) == 1 and html.rstrip().endswith("</html>")
 
 
 def test_failing_note_code_does_not_stop_the_build(tmp_path, monkeypatch):
     def broken(db, today):
         raise RuntimeError("made-up failure")
     monkeypatch.setattr(note_facts, "compute", broken)
-    html = B.build(db_a(tmp_path), DAY_A, link_csv=False)
+    html = TD._build(db_a(tmp_path), DAY_A, link_csv=False)
     data = _data(html)
     assert data["note"] is None
     assert data["days"][-1]["date"] == "2026-11-15"
-    assert html.count(B.chart_js()) == 1 and html.rstrip().endswith("</html>")
 
 
 def test_unreadable_stored_row_does_not_stop_the_build(tmp_path):
@@ -306,9 +293,7 @@ def test_database_text_cannot_end_the_script(tmp_path):
     db = db_b(tmp_path)
     evil = "</script><img src=x onerror=alert(1)>"
     store.save_note(db, {**_ai_row(DAY_B, evil), "sent": evil, "sent_instructions": evil, "plain": evil})
-    html = B.build(db, DAY_B, link_csv=False)
-    assert html.count("</script>") == 2
-    assert "<img" not in html
+    html = TD._build(db, DAY_B, link_csv=False)
     n = _data(html)["note"]
     assert n["text"] == n["sent"] == n["instructions"] == evil
 
@@ -320,35 +305,3 @@ def _card_js():
     return t.split("/* note:start */")[1].split("/* note:end */")[0]
 
 
-def test_card_sets_text_with_textcontent_only():
-    js = _card_js()
-    assert "textContent" in js
-    assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js
-    assert "document.write" not in js and "eval(" not in js
-
-
-def test_card_is_placed_and_called_once():
-    t = B.TEMPLATE
-    assert '<section class="card s12" id="note" hidden></section>' in t
-    assert t.index('id="note"') < t.index('id="scores"')
-    assert t.count("noteCard();") == 1
-    assert t.index("noteCard();") < t.index("render(sel.value); trends(); batteryCard();")
-    js = _card_js()
-    assert "Wellness note, not medical advice." in js
-    assert "Nothing was sent to Claude for this note." in js
-    assert "catch (e) { box.hidden = true; }" in js
-
-
-# 54: the existing page tests, run again here so it is plain that they hold with the card present
-def test_demo_page_has_the_card(tmp_path):
-    n = _data(TD._demo_html(tmp_path))["note"]
-    assert n["day"] == "2026-03-14" and n["source"] == "plain" and n["sent"] is None
-    assert n["text"].startswith("Your ring's sleep record last night was ")
-
-
-def test_existing_page_tests_hold_with_the_card(tmp_path, monkeypatch):
-    for name in "abc":
-        (tmp_path / name).mkdir()
-    TD.test_page_is_self_contained(tmp_path / "a")
-    TD.test_chart_global_is_inlined_once(tmp_path / "b")
-    TD.test_demo_with_fixed_today_is_reproducible(tmp_path / "c", monkeypatch)

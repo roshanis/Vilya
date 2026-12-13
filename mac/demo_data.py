@@ -2,7 +2,7 @@
 from a real ring or person.
 
     .venv/bin/python mac/demo_data.py              # -> demo.db
-    .venv/bin/python mac/build_dashboard.py --demo # -> demo-dashboard.html
+    (used by the golden-file makers in tools/)
 """
 import argparse
 import random
