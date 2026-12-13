@@ -66,6 +66,16 @@ OPTIONAL = {
 }
 
 _PHONE_BACKUP_RE = re.compile(r"^ring-phone-(\d{4}-\d{2}-\d{2})\.db(\.gz)?$")
+_SAFE_KIND_RE = re.compile(r"^[a-z0-9_]+$")
+# Hard cap on decompressed .db.gz backup size when importing (guards against gzip bombs filling disk).
+MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024
+
+
+def _format_limit(limit_bytes: int) -> str:
+    gib = 1024 * 1024 * 1024
+    if limit_bytes >= gib and limit_bytes % gib == 0:
+        return f"{limit_bytes // gib} GiB"
+    return f"{max(1, limit_bytes // (1024 * 1024))} MiB"
 
 
 class ImportErrorRefused(Exception):
@@ -202,12 +212,23 @@ def _merge_keyed(db, counts, key, values, same_sql, insert_sql, row):
         counts["conflicts"] += 1
 
 
-def _merge_tables(db: sqlite3.Connection, src: sqlite3.Connection, cols: dict[str, list[str] | None]) -> dict:
+def _merge_tables(
+    db: sqlite3.Connection, src: sqlite3.Connection, cols: dict[str, list[str] | None]
+) -> tuple[dict, dict[str, int]]:
     out = {t: _empty_counts() for t in TABLES}
+    skipped_reasons: dict[str, int] = {}
+
+    def _note_skip(reason: str) -> None:
+        skipped_reasons[reason] = skipped_reasons.get(reason, 0) + 1
 
     # samples
     c = out["samples"]
     for kind, ts, value in src.execute("SELECT kind, ts, value FROM samples ORDER BY kind, ts"):
+        if not isinstance(kind, str) or not _SAFE_KIND_RE.fullmatch(kind):
+            c["source"] += 1
+            c["skipped"] += 1
+            _note_skip("samples row with invalid kind")
+            continue
         _merge_keyed(
             db, c, (kind, ts), (value,),
             "SELECT value IS ? FROM samples WHERE kind=? AND ts=?",
@@ -314,6 +335,11 @@ def _merge_tables(db: sqlite3.Connection, src: sqlite3.Connection, cols: dict[st
     if cols["battery_log"]:
         c = out["battery_log"]
         for row in src.execute("SELECT ts, percent, charging, source FROM battery_log ORDER BY ts, source"):
+            if row[1] is not None and (type(row[1]) is not int or not (0 <= row[1] <= 100)):
+                c["source"] += 1
+                c["skipped"] += 1
+                _note_skip("battery_log row with invalid percent")
+                continue
             _merge_keyed(
                 db, c, (row[0], row[3]), (row[1], row[2]),
                 "SELECT percent IS ? AND charging IS ? FROM battery_log WHERE ts=? AND source=?",
@@ -351,7 +377,7 @@ def _merge_tables(db: sqlite3.Connection, src: sqlite3.Connection, cols: dict[st
                 row,
             )
 
-    return out
+    return out, skipped_reasons
 
 
 def import_backup(
@@ -361,6 +387,7 @@ def import_backup(
     now: datetime | None = None,
     kind: str = PHONE_BACKUP_KIND,
     dry_run: bool = False,
+    max_decompressed_bytes: int = MAX_DECOMPRESSED_BYTES,
 ) -> dict:
     """Import `source_path` (a .db or .db.gz backup, or a folder containing phone backups) into `target_db`."""
     source_path = Path(source_path)
@@ -406,9 +433,18 @@ def import_backup(
             if _is_gzip_file(source_path):
                 extracted = Path(tmpdir) / "backup.db"
                 try:
+                    total_bytes = 0
                     with gzip.open(source_path, "rb") as gz, extracted.open("wb") as out_fh:
                         for chunk in iter(lambda: gz.read(1 << 20), b""):
+                            total_bytes += len(chunk)
+                            if total_bytes > max_decompressed_bytes:
+                                raise ImportErrorRefused(
+                                    "too_large",
+                                    f"Backup is larger than the {_format_limit(max_decompressed_bytes)} import limit; nothing was changed.",
+                                )
                             out_fh.write(chunk)
+                except ImportErrorRefused:
+                    raise
                 except (OSError, EOFError, gzip.BadGzipFile) as exc:
                     raise ImportErrorRefused("damaged", f"Compressed backup is damaged: {exc}") from exc
                 open_path = extracted
@@ -424,7 +460,7 @@ def import_backup(
                     db.execute("BEGIN")
                     try:
                         db.execute(PHONE_IMPORTS_DDL)
-                        counts = _merge_tables(db, src, cols)
+                        counts, skipped_reasons = _merge_tables(db, src, cols)
                         db.execute(
                             "INSERT INTO phone_imports (sha256, imported_at, kind, source_name, counts) "
                             "VALUES (?,?,?,?,?)",
@@ -453,6 +489,7 @@ def import_backup(
             "dry_run": dry_run,
             "tables": counts,
             "rows_added": sum(c["added"] for c in counts.values()),
+            "skipped_reasons": skipped_reasons,
         }
     finally:
         db.close()
@@ -483,6 +520,10 @@ def main(argv: list[str] | None = None) -> int:
                     f"  {table:<15} source={c['source']} added={c['added']} "
                     f"present={c['present']} conflicts={c['conflicts']} skipped={c['skipped']}"
                 )
+        reasons = report.get("skipped_reasons") or {}
+        if reasons:
+            detail = "; ".join(f"{count} {reason}" for reason, count in sorted(reasons.items()))
+            print(f"  left out: {detail}")
     return 0
 
 

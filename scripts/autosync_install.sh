@@ -2,12 +2,31 @@
 # Installs the morning ring auto-sync. Undo with ./scripts/autosync_uninstall.sh
 set -e
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"; DIR="$PWD"
+umask 077
+if [[ "$DIR" == *\"* || "$DIR" == *\\* || "$DIR" == *$'\n'* ]]; then
+  echo "PROBLEM: project folder path cannot contain quotes, backslashes, or newlines" >&2
+  exit 1
+fi
+xml_esc() {
+  local s="$1"
+  s="${s//&/&amp;}"; s="${s//</&lt;}"; s="${s//>/&gt;}"; s="${s//\"/&quot;}"
+  print -r -- "$s"
+}
 APP="$DIR/RingSync.app"; LABEL=local.colmi-ring.autosync
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+APP_XML=$(xml_esc "$APP")
+DIR_XML=$(xml_esc "$DIR")
 
 # 1) Tiny app bundle: macOS only grants Bluetooth to an app that declares why.
 #    FROZEN once built: rebuilding/re-signing changes its code hash and can drop the
 #    Bluetooth grant. Only rebuilt when missing, or with --rebuild-app.
+#    An app built before the scripts moved into scripts/ (or in another folder) starts a file that
+#    is no longer there, so the morning sync would do nothing. That one is never kept quietly.
+if [[ -d "$APP" && "$1" != "--rebuild-app" ]] && ! grep -Fq "$DIR/scripts/auto_sync.sh" "$APP/Contents/MacOS/RingSync" 2>/dev/null; then
+  echo "PROBLEM: RingSync.app does not start $DIR/scripts/auto_sync.sh (it was built before the scripts moved, or in another folder), so the morning sync would do nothing." >&2
+  echo "Nothing was changed. Run: ./scripts/autosync_install.sh --rebuild-app   (macOS then asks again whether Ring Sync may use Bluetooth)" >&2
+  exit 1
+fi
 if [[ -d "$APP" && "$1" != "--rebuild-app" ]]; then
   echo "RingSync.app exists: not rebuilding (keeps its Bluetooth permission)"
 else
@@ -38,15 +57,15 @@ cat > "$PLIST" <<PL
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-g</string><string>-W</string><string>$APP</string></array>
+  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-g</string><string>-W</string><string>$APP_XML</string></array>
   <key>StartCalendarInterval</key><array>
     <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
     <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
     <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>30</integer></dict>
   </array>
   <key>RunAtLoad</key><true/>
-  <key>StandardOutPath</key><string>$DIR/logs/launchd.log</string>
-  <key>StandardErrorPath</key><string>$DIR/logs/launchd.log</string>
+  <key>StandardOutPath</key><string>$DIR_XML/logs/launchd.log</string>
+  <key>StandardErrorPath</key><string>$DIR_XML/logs/launchd.log</string>
 </dict></plist>
 PL
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
@@ -56,6 +75,7 @@ echo "installed: $PLIST -> $APP (08:00, retries 09:00/10:30, and at login)"
 # 3) Link logger: every 5 min, record whether macOS holds the ring as a HID device.
 #    Lives in Application Support so launchd never needs access to ~/Documents.
 SUP="$HOME/Library/Application Support/colmi-ring"; mkdir -p "$SUP"
+SUP_XML=$(xml_esc "$SUP")
 cp "$DIR/scripts/link_log.sh" "$SUP/link_log.sh"; chmod +x "$SUP/link_log.sh"
 LL=local.colmi-ring.linklog; LPLIST="$HOME/Library/LaunchAgents/$LL.plist"
 cat > "$LPLIST" <<PL
@@ -63,7 +83,7 @@ cat > "$LPLIST" <<PL
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$LL</string>
-  <key>ProgramArguments</key><array><string>/bin/zsh</string><string>$SUP/link_log.sh</string></array>
+  <key>ProgramArguments</key><array><string>/bin/zsh</string><string>$SUP_XML/link_log.sh</string></array>
   <key>StartInterval</key><integer>300</integer>
   <key>RunAtLoad</key><true/>
 </dict></plist>

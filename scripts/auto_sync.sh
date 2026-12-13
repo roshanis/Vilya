@@ -2,6 +2,7 @@
 # Morning auto-sync, run by RingSync.app (launched by the LaunchAgent).
 # Skips if a sync already succeeded today after 05:00, so the later retry slots are no-ops.
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
+umask 077
 LOG=logs/auto-sync.log
 mkdir -p logs
 # rotate at ~1 MB, keep 3 old logs
@@ -52,8 +53,8 @@ if PYTHONUNBUFFERED=1 .venv/bin/python mac/ring_sync.py 2>&1 | grep -vE 'Did not
   else
     echo "dashboard ($DASH) or backup ($BK) step had a problem: not a clean run, no morning note"
   fi
-  if [[ -n "$BAT" && "$BAT" -lt 20 ]]; then
-    osascript -e "display notification \"Ring battery is ${BAT}%. Put it on the charger today.\" with title \"Ring Sync\" sound name \"Submarine\""
+  if [[ "$BAT" =~ ^[0-9]+$ ]] && (( BAT < 20 )); then
+    osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Ring Sync" sound name "Submarine"' -e 'end run' -- "Ring battery is ${BAT}%. Put it on the charger today."
   fi
   if [[ $DASH -eq 0 && $BK -eq 0 && -f morning-note.local.json ]]; then
     note_step --after-sync

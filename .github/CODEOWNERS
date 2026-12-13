@@ -8,6 +8,7 @@
 # Talking to the ring: commands, the write guard, the sync and the decoder
 /mac/ring_guard.py                      @roshanis
 /mac/read_connected.py                  @roshanis
+/mac/ring_client.py                     @roshanis
 /mac/ring_sync.py                       @roshanis
 /scripts/ring_sync.sh                   @roshanis
 /mac/ring_pin.py                        @roshanis

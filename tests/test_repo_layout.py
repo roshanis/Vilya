@@ -145,3 +145,90 @@ def test_the_documents_say_where_things_are():
     architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "`mac/ring_guard.py`" in architecture and "`scripts/backup_db.sh`" in architecture
     assert "`mac/`" in (ROOT / "docs" / "PRIVACY.md").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- a helper app from before the move
+
+def _installed_project(tmp_path, launcher_text=None):
+    """A copy of the installer in a made-up project, with stand-ins for clang, codesign and launchctl,
+    and a made-up home folder. `launcher_text` is what the existing helper app's launcher holds."""
+    proj = tmp_path / "proj"
+    (proj / "scripts").mkdir(parents=True)
+    for name in ("autosync_install.sh", "link_log.sh", "ringsync_launcher.c", "auto_sync.sh"):
+        shutil.copy(SCRIPTS / name, proj / "scripts" / name)
+    stubs = tmp_path / "stub-bin"
+    stubs.mkdir()
+    log = tmp_path / "calls.txt"
+    for tool in ("clang", "codesign", "launchctl"):
+        (stubs / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{log}"\n')
+        (stubs / tool).chmod(0o755)
+    if launcher_text is not None:
+        launcher = proj / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_bytes(b"\x00\x01made-up launcher\x00" + launcher_text.encode() + b"\x00")
+    env = {"PATH": f"{stubs}:/usr/bin:/bin", "HOME": str(tmp_path / "home"), "LANG": "C"}
+
+    def run(*args):
+        done = subprocess.run([shutil.which("zsh"), str(proj / "scripts" / "autosync_install.sh"), *args],
+                              capture_output=True, text=True, env=env, cwd=tmp_path, timeout=60)
+        return done.returncode, done.stdout + done.stderr, (log.read_text() if log.exists() else "")
+
+    return proj.resolve(), run
+
+
+needs_zsh = pytest.mark.skipif(shutil.which("zsh") is None, reason="the installer is zsh")
+
+
+@needs_zsh
+def test_the_installer_refuses_to_keep_a_helper_app_from_before_the_move(tmp_path):
+    proj, run = _installed_project(tmp_path, launcher_text="PLACEHOLDER")
+    launcher = proj / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
+    launcher.write_bytes(f"\x00{proj}/auto_sync.sh\x00".encode())   # the path as it was before the move
+    before = launcher.read_bytes()
+    code, said, calls = run()
+    assert code == 1 and "PROBLEM: RingSync.app does not start" in said and "--rebuild-app" in said
+    assert "not rebuilding" not in said
+    assert calls == "" and launcher.read_bytes() == before            # nothing built, nothing scheduled
+    assert not (tmp_path / "home" / "Library" / "LaunchAgents").exists()
+
+
+@needs_zsh
+def test_the_installer_keeps_a_helper_app_that_starts_the_script_in_scripts(tmp_path):
+    proj, run = _installed_project(tmp_path, launcher_text="PLACEHOLDER")
+    launcher = proj / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
+    launcher.write_bytes(f"\x00{proj}/scripts/auto_sync.sh\x00".encode())
+    before = launcher.read_bytes()
+    code, said, calls = run()
+    assert code == 0, said
+    assert "RingSync.app exists: not rebuilding" in said and "clang" not in calls
+    assert launcher.read_bytes() == before
+    assert (tmp_path / "home" / "Library" / "LaunchAgents" / "local.colmi-ring.autosync.plist").is_file()
+
+
+@needs_zsh
+@pytest.mark.parametrize("existing", [None, "old"])
+def test_a_fresh_install_and_a_rebuild_point_the_helper_app_at_scripts(tmp_path, existing):
+    proj, run = _installed_project(tmp_path, launcher_text=existing)
+    code, said, calls = run(*(["--rebuild-app"] if existing else []))
+    assert code == 0, said
+    built = [ln for ln in calls.splitlines() if ln.startswith("clang ")]
+    assert len(built) == 1
+    assert f'-DSCRIPT="{proj}/scripts/auto_sync.sh"' in built[0] and f"{proj}/scripts/ringsync_launcher.c" in built[0]
+    assert f"{proj}/RingSync.app/Contents/MacOS/RingSync" in built[0]   # the app stays in the project folder
+
+
+def test_the_setup_check_names_a_helper_app_from_before_the_move(tmp_path):
+    import doctor
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / f"{doctor.AUTOSYNC_LABEL}.plist").write_text("made-up")
+    assert doctor.check_autosync(agents, tmp_path)[0][0] == doctor.OK          # no helper app to read
+    launcher = tmp_path / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_bytes(f"\x00{tmp_path}/auto_sync.sh\x00".encode())
+    status, name, detail = doctor.check_autosync(agents, tmp_path)[0]
+    assert (status, name) == (doctor.PROBLEM, "Auto sync") and "--rebuild-app" in detail
+    launcher.write_bytes(f"\x00{tmp_path}/scripts/auto_sync.sh\x00".encode())
+    assert doctor.check_autosync(agents, tmp_path)[0] == (doctor.OK, "Auto sync", "installed")
+    assert doctor.check_autosync(tmp_path / "none", tmp_path)[0][0] == doctor.CHECK   # not installed: as before
+    assert doctor.check_autosync(agents)[0] == (doctor.OK, "Auto sync", "installed")  # without the folder: as before

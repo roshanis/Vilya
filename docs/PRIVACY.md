@@ -41,7 +41,7 @@ The Mac's sync connects only to the ring pinned in `ring-pin.local.json`. Pinnin
 
 Nothing, except the iCloud Drive copy and, only if you switch it on, the morning note summary. If the project folder is inside Documents or Desktop and your Mac syncs those folders to iCloud, everything in the project folder, including `ring.db` and its backups, is uploaded to iCloud as well. Keep the project folder outside those folders to avoid this.
 
-After every sync, `backup_db.sh` copies that day's backup and `today.json` into the folder `Colmi Ring Backups` in your iCloud Drive, if the iCloud Drive folder exists on the Mac. iCloud then uploads them to your own iCloud account. iCloud Drive is not end-to-end encrypted unless Advanced Data Protection is on in your Apple account. There is no setting to turn this off. To stop it, open `backup_db.sh` and change the line that starts with `ICLOUD=` to `ICLOUD=""`. To remove copies already made, delete that folder in iCloud Drive.
+After every sync, `backup_db.sh` copies that day's backup and `today.json` into the folder `Colmi Ring Backups` in your iCloud Drive, if the iCloud Drive folder exists on the Mac. iCloud then uploads them to your own iCloud account. iCloud Drive is not end-to-end encrypted unless Advanced Data Protection is on in your Apple account. To stop the iCloud Drive copy without editing the script, run backups with `RING_DISABLE_ICLOUD=1` (or edit `backup_db.sh` and set `ICLOUD=""`). To remove copies already made, delete that folder in iCloud Drive.
 
 ### The iPhone app (Roshi Ring)
 

@@ -12,6 +12,7 @@ import CZlib
 enum BackupGzipError: Error, Equatable, Sendable {
     case io(String)
     case corrupt(String)
+    case tooLarge(limitBytes: Int64)
     case compressFailed(Int32)
 }
 
@@ -19,6 +20,8 @@ enum BackupGzip {
     private static let chunkSize = 64 * 1024
     /// Gzip stream window bits (RFC 1952 wrapper around raw DEFLATE).
     private static let gzipWindowBits: Int32 = MAX_WBITS + 16
+    /// Hard cap on decompressed bytes when opening a picked or imported backup (4 GiB).
+    static let maxDecompressedBytes: Int64 = 4 * 1024 * 1024 * 1024
 
     /// True when the file at `path` starts with the two-byte RFC 1952 gzip header (0x1F, 0x8B).
     static func isGzipFile(atPath path: String) -> Bool {
@@ -121,18 +124,21 @@ enum BackupGzip {
     }
 
     /// Streams and verifies the gzip file at `path` (CRC32, ISIZE, complete stream, no trailing garbage),
-    /// returning the SHA-256 lower-case hex of the decompressed bytes.
-    static func verify(gzipAtPath path: String) throws -> String {
+    /// returning the SHA-256 lower-case hex of the decompressed bytes. `maxBytes` defaults to `nil` (no
+    /// limit) so verifying a backup the app just wrote never stops backups from growing with the history.
+    static func verify(gzipAtPath path: String, maxBytes: Int64? = nil) throws -> String {
         var sha = RingSHA256()
-        try inflateStream(atPath: path) { bytes in
+        try inflateStream(atPath: path, maxBytes: maxBytes) { bytes in
             sha.update(bytes)
         }
         return PacketHex.encode(sha.finalize()).replacingOccurrences(of: " ", with: "")
     }
 
     /// Decompresses the gzip file at `sourcePath` into a new file at `destinationPath`. Removes
-    /// `destinationPath` on any failure.
-    static func decompress(from sourcePath: String, to destinationPath: String) throws {
+    /// `destinationPath` on any failure. Defaults to `maxDecompressedBytes` (4 GiB) when opening an
+    /// external or imported backup.
+    static func decompress(from sourcePath: String, to destinationPath: String,
+                           maxBytes: Int64? = maxDecompressedBytes) throws {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: destinationPath) else {
             throw BackupGzipError.io("destination exists")
@@ -153,7 +159,7 @@ enum BackupGzip {
             if !succeeded { try? fm.removeItem(atPath: destinationPath) }
         }
 
-        try inflateStream(atPath: sourcePath) { bytes in
+        try inflateStream(atPath: sourcePath, maxBytes: maxBytes) { bytes in
             do {
                 try writer.write(contentsOf: bytes)
             } catch {
@@ -164,8 +170,10 @@ enum BackupGzip {
     }
 
     /// Reads and inflates one or more concatenated RFC 1952 gzip members from `path`, checking that the
-    /// stream terminates cleanly at EOF with valid CRC32 and ISIZE trailers.
-    private static func inflateStream(atPath path: String, consume: (ArraySlice<UInt8>) throws -> Void) throws {
+    /// stream terminates cleanly at EOF with valid CRC32 and ISIZE trailers and stays within `maxBytes`
+    /// when a limit is given.
+    private static func inflateStream(atPath path: String, maxBytes: Int64?,
+                                      consume: (ArraySlice<UInt8>) throws -> Void) throws {
         let reader: FileHandle
         do {
             reader = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
@@ -182,6 +190,7 @@ enum BackupGzip {
         var outBuffer = [UInt8](repeating: 0, count: chunkSize)
         var sawMember = false
         var memberEnded = false
+        var totalProduced: Int64 = 0
 
         while true {
             let chunk: Data
@@ -211,6 +220,10 @@ enum BackupGzip {
                     }
                     let produced = chunkSize - Int(stream.avail_out)
                     if produced > 0 {
+                        totalProduced += Int64(produced)
+                        if let limit = maxBytes, totalProduced > limit {
+                            throw BackupGzipError.tooLarge(limitBytes: limit)
+                        }
                         try consume(outBuffer[0..<produced])
                     }
                     switch status {

@@ -144,8 +144,19 @@ def check_phone_summary(path: Path, now: datetime):
     return [(OK if now - when <= SYNC_LATE else CHECK, "Phone summary", f"today.json updated {ago(when, now)}")]
 
 
-def check_autosync(agents: Path):
+def check_autosync(agents: Path, home: Path | None = None):
+    """Installed or not. With `home`, also whether the helper app starts the script where it is now:
+    an app built before the scripts moved into scripts/ starts a file that is gone, and syncs nothing."""
     on = (agents / f"{AUTOSYNC_LABEL}.plist").is_file()
+    if on and home is not None:
+        launcher = home / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
+        try:
+            stale = str(home / "scripts" / "auto_sync.sh").encode() not in launcher.read_bytes()
+        except OSError:
+            stale = False  # no helper app to read: nothing to say about it here
+        if stale:
+            return [(PROBLEM, "Auto sync", "the helper app points at an old place, so the morning sync does nothing "
+                                           "(./scripts/autosync_install.sh --rebuild-app)")]
     return [(OK if on else CHECK, "Auto sync", "installed" if on else "not installed (./scripts/autosync_install.sh)")]
 
 
@@ -162,7 +173,7 @@ def run(db_path: Path, home: Path = HERE, agents: Path = LAUNCH_AGENTS, now: dat
         db.close()
     lines += check_backups(home / "backups" / "daily", home / "logs" / "backup-status.txt", now)
     lines += check_phone_summary(home / "today.json", now)
-    lines += check_autosync(agents)
+    lines += check_autosync(agents, home)
     return lines
 
 

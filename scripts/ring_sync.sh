@@ -3,6 +3,7 @@
 # Run from Terminal.app (needs Bluetooth permission).
 #   Run from the project folder: ./scripts/ring_sync.sh (or ./vilya sync)
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
+umask 077
 LOG="sync-$(date +%Y%m%d-%H%M%S).txt"
 PYTHONUNBUFFERED=1 .venv/bin/python mac/ring_sync.py 2>&1 | grep --line-buffered -vE 'Did not expect this packet|^Details:' | tee "$LOG"
 if [[ ${pipestatus[1]} -ne 0 ]]; then
