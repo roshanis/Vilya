@@ -1564,3 +1564,13 @@ def test_ring_folder_is_made_in_one_place_for_these_files():
         code = _code(APP / name)
         assert "RingFolder." in code, name
         assert "applicationSupportDirectory" not in code and "createDirectory(" not in code, name
+
+
+def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
+    # Codex review of PR 61: an empty or damaged today.json in the file never costs the old good summary.
+    summary = _code(APP / "SummaryModel.swift")
+    move = _body(summary, "static func moveOut(of defaults: UserDefaults, key: String)")
+    assert "CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood)" in move
+    assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
+    # Until the move finishes the old copy is still shown.
+    assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary

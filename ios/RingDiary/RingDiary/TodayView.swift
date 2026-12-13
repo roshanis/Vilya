@@ -330,6 +330,7 @@ struct TodayView: View {
                       dayISO: page.iso,
                       trends: dash.index?.trends ?? [],
                       todayISO: today,
+                      leadBlock: page.readiness,
                       demoExplainer: live ? demoExplainer : nil)
             if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                 ScoreRevisionNoticeCard(revision: rev) {

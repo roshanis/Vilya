@@ -109,6 +109,47 @@ def pick_pinned(found: list[tuple[object, str | None]], address: str) -> object 
     return hits[0] if len(hits) == 1 else None
 
 
+def tool_target(name: str | None, address: str | None, path: Path | None = None) -> tuple[str, str | None]:
+    """Which ring a hand-run tool in tools/ connects to. ("pinned", None) by default: the ring pinned on
+    this Mac, found the same way as the sync finds it. ("address", ...) or ("name", ...) only when the
+    person typed --address or --name. Without a pin and without either, raises RingNotPinned, so a tool
+    never connects to whichever ring of this model happens to be nearby."""
+    if address:
+        return "address", address
+    if name:
+        return "name", name
+    if load_pin(path) is None:
+        raise RingNotPinned(NOT_PINNED + ". Or choose a ring for this run only with --name or --address")
+    return "pinned", None
+
+
+def pick_unpair_target(peers: list[tuple[object, str | None, str | None]], pin: dict | None):
+    """The one ring macOS holds that tools/unpair_ring.py may release, and why. `peers` holds
+    (peripheral, name, this Mac's identifier) for rings macOS holds right now (named R0x_/R1x_ and
+    offering the ring's service). With a pin that knows this Mac's identifier, only that ring. With a pin
+    that knows only the end of the ring's name, only a ring whose name ends that way. Without a pin, the
+    one ring there is (an unpinned Mac must still be able to release its ring). Never a guess between two.
+    Returns (peripheral or None, reason)."""
+    if not peers:
+        return None, "No ring is held by this Mac (already unpaired, out of range, or asleep). Nothing to do."
+    known = (pin or {}).get("mac_peripheral_id")
+    name_end = (pin or {}).get("name_end") or ""
+    if known:
+        hits = [p for p, _n, ident in peers if ident and ident.upper() == known.upper()]
+        why = "the pinned ring"
+    elif name_end:
+        hits = [p for p, n, _i in peers if (n or "").upper().endswith(name_end.upper())]
+        why = f"the pinned ring (name ending {name_end})"
+    else:
+        hits = [p for p, _n, _i in peers]
+        why = "the only ring this Mac holds (no ring is pinned)"
+    if len(hits) == 1:
+        return hits[0], why
+    if not hits:
+        return None, (f"This Mac holds {len(peers)} ring(s), but not the pinned one, so nothing is changed.")
+    return None, f"{len(hits)} rings match; refusing to guess, so nothing is changed."
+
+
 def check(path: Path | None = None) -> int:
     """For auto_sync.sh: 0 for a usable pin, NO_PIN without a pin file, BAD_PIN (printing why) for a pin
     file that cannot be used. Reads the file only: no scan, no Bluetooth."""

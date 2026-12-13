@@ -92,6 +92,8 @@ final class SummaryModel: ObservableObject {
         SummaryCache.moveOut(of: defaults, key: oldSummaryKey)
         if let cached = SummaryCache.read(), let s = try? TodaySummary.decode(cached) {
             summary = s
+        } else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old) {
+            summary = s   // the move did not finish: still shown, and tried again at the next start
         }
     }
 
@@ -283,12 +285,18 @@ enum SummaryCache {
         return (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
 
-    /// Moves a copy kept in the app's settings under `key` into the file, then removes the setting. The
-    /// setting stays when the file could not be written, so the next start tries again.
+    /// Moves a copy kept in the app's settings under `key` into the file (`CacheMove`): the setting goes only once
+    /// the file holds a summary that decodes, so an empty or damaged file never costs the last good summary.
     static func moveOut(of defaults: UserDefaults, key: String) {
-        guard let old = defaults.data(forKey: key) else { return }
-        if read() != nil || write(old) {
+        let isGood: (Data) -> Bool = { (try? TodaySummary.decode($0)) != nil }
+        switch CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood) {
+        case .nothing:
+            return
+        case .removeOld, .dropOld:
             defaults.removeObject(forKey: key)
+        case .writeOldThenRemove:
+            // The setting stays when the file could not be written, so the next start tries again.
+            if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }
         }
     }
 }

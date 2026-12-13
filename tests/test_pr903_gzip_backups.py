@@ -21,6 +21,8 @@ def _backup_project(tmp_path):
     script = proj / "backup_db.sh"
     shutil.copy2(HERE / "scripts" / "backup_db.sh", script)
     script.chmod(0o755)
+    (proj / "mac").mkdir()  # backup_db.sh asks mac/settings.py whether the iCloud copy is on
+    shutil.copy2(HERE / "mac" / "settings.py", proj / "mac" / "settings.py")
     cloud = tmp_path / "icloud"
     cloud.mkdir()
     # Keep backup_db.sh tests from ever posting a real macOS notification if an error branch runs.
