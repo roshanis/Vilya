@@ -1247,6 +1247,7 @@ final class RingSyncModel: ObservableObject {
         case .wrongKey: return PhoneBackupRestoreWording.noKey
         case .newerVersion: return PhoneBackupRestoreWording.newerVersion
         case .damaged, .notLocked: return PhoneBackupRestoreWording.damaged
+        case .badKey: return PhoneBackupRestoreWording.restoreFailed
         }
     }
 
