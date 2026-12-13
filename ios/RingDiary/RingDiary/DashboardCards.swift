@@ -542,7 +542,13 @@ struct ScoreHero: View {
                 continue
             }
             var part = "\(s.title) \(s.score.map(String.init) ?? "no score"), \(s.band.lowercased())"
-            if let u = usual(for: s) { part += ", \(u.shortLine)" }
+            if s.id == scores.first?.id {
+                // What the line under the large number shows: the usual, or "Learning your usual: 3 of 7 days".
+                let line = leadLine(s)
+                if line != " " { part += ". \(line)" }
+            } else if let u = usual(for: s) {
+                part += ", \(u.shortLine)"
+            }
             parts.append(part)
         }
         return parts.joined(separator: ". ")
