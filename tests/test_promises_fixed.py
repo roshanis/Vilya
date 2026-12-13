@@ -102,8 +102,9 @@ def test_N1_two_nights_no_nudge_three_nights_nudge():
     assert "3 nights" in got["headline"]
 
 
-def test_N1_the_count_stops_at_14():
-    assert body_drift.compute(DAY, run_of(20))["nights"] <= 14
+def test_N1_the_count_stops_at_exactly_14():
+    assert body_drift.compute(DAY, run_of(14))["nights"] == 14
+    assert body_drift.compute(DAY, run_of(20))["nights"] == 14
 
 
 def test_N2_doctor_line_from_5_nights_not_at_4():
