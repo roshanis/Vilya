@@ -749,7 +749,13 @@ struct LastNightCard: View {
 
     var body: some View {
         DashCard(title: "Last night", trailing: inBedLine) {
-            if let night = page.night, !night.spans.isEmpty {
+            if let night = page.night, !night.spans.isEmpty,
+               case .unreadable = SleepStagesState.of(totals: night.totals),
+               let line = SleepStagesState.of(totals: night.totals).line {
+                // Only stage codes the app can't read (vilya #22): the session's times stay in the title row,
+                // but no chart, no "Asleep" and no score, so nothing unknown is shown as sleep or as awake.
+                EmptyState(line, symbol: "questionmark.circle")
+            } else if let night = page.night, !night.spans.isEmpty {
                 Module(title: "Sleep stages", info: .sleepStages) {
                     hypnogram(night)
                 }
@@ -769,6 +775,12 @@ struct LastNightCard: View {
                         ForEach(DashboardWording.stages, id: \.self) { stage in
                             StageTotalView(stage: stage, minutes: night.totals[stage] ?? 0, asleep: night.asleep)
                         }
+                    }
+                    if let unread = SleepStagesState.of(totals: night.totals).line {
+                        Text(unread)
+                            .font(.footnote)
+                            .foregroundStyle(Ink.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } else {
@@ -891,7 +903,7 @@ struct LastNightCard: View {
                                     .font(DashFont.axis)
                                     .foregroundStyle(Ink.secondary)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                                    .minimumScaleFactor(0.6)   // "Awake" stays whole at the largest text sizes
                                     .frame(width: axisLabelColumn, alignment: .leading)
                             }
                         }

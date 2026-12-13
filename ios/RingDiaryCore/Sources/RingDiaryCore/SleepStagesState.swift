@@ -1,0 +1,50 @@
+import Foundation
+
+/// Whether a night's sleep stages could be read (vilya #22). The ring's firmware can send stage codes this app
+/// does not know yet; the decoder keeps them under their own name ("0x05") and the scores never count them as
+/// sleep or awake. This says which of four cases a night is in, from its per-stage minutes, so the Last night
+/// card can say so instead of showing an empty chart or a zero as if it were known.
+public enum SleepStagesState: Equatable, Sendable {
+    /// No minutes at all.
+    case empty
+    /// Only stage codes this app can't read: the session is shown with its times, but no stages or score.
+    case unreadable(unknownMinutes: Int)
+    /// Only awake minutes (a known stage): a real night with no sleep in it.
+    case awakeOnly
+    /// Light, deep or REM minutes; `unknownMinutes` more had a code this app can't read (0 when none).
+    case readable(unknownMinutes: Int)
+
+    /// The stages the app knows; every other name is a code it can't read yet.
+    public static let known: Set<String> = ["light", "deep", "rem", "awake"]
+
+    /// The case for a night's per-stage minutes ("light": 120, "0x05": 30, ...). Negative minutes count as 0.
+    public static func of(totals: [String: Int]) -> SleepStagesState {
+        var asleep = 0, awake = 0, unknown = 0
+        for (stage, raw) in totals {
+            let m = max(0, raw)
+            switch stage {
+            case "light", "deep", "rem": asleep += m
+            case "awake": awake += m
+            default: unknown += m
+            }
+        }
+        if asleep > 0 { return .readable(unknownMinutes: unknown) }
+        if unknown > 0 { return .unreadable(unknownMinutes: unknown) }
+        if awake > 0 { return .awakeOnly }
+        return .empty
+    }
+
+    /// The line the Last night card shows for this case, or nil when the stages speak for themselves.
+    public var line: String? {
+        switch self {
+        case .empty, .awakeOnly, .readable(unknownMinutes: 0):
+            return nil
+        case .unreadable:
+            return "The ring recorded a session, but the sleep stages could not be read. "
+                + "It is kept, so a later update can read it."
+        case .readable(let m):
+            let time = Wording.duration(minutes: m) ?? "\(m) min"
+            return "\(time) had a sleep stage the app can't read yet and is not counted as sleep."
+        }
+    }
+}

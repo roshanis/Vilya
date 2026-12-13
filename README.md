@@ -220,6 +220,7 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 - Locked phone backups sealed with an AES-256-GCM key in iCloud Keychain, plus in-app restore.
 - Unified `./vilya` CLI and add-only Mac importer for phone backups (`./vilya import-phone`).
 - Compacted `ring.db` schema (`WITHOUT ROWID`) and verified `.db.gz` backups with unchanged-day skipping.
+- Nights with sleep-stage codes the app can't read yet are shown as such, never as sleep or awake.
 - Read-only `doctor.py` setup check and multi-year synthetic score replay tool (`tools/replay_scores.py`).
 
 ### Planned / in progress
