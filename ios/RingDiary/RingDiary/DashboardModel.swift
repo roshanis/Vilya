@@ -19,6 +19,10 @@ final class DashboardModel: ObservableObject {
     /// Last week's summary (the "Last week" card on Trends); nil until it was read, and when none of
     /// the 35 days it covers has data.
     @Published private(set) var week: WeekReview?
+    /// Observed score revisions by ISO day ("2026-11-18") when a later sync revised Sleep or Readiness.
+    @Published private(set) var revisions: [String: ScoreRevision] = [:]
+
+    private var revisionContents: ScoreRevisionFile.Contents?
 
     /// A day a tap on the home screen widget asked for: the next read of the list chooses it, then forgets it.
     /// A day the person picks drops it (`WidgetDayRequest`, RingDiaryCore).
@@ -105,6 +109,7 @@ final class DashboardModel: ObservableObject {
                 page = p
                 busy = false
                 failed = false
+                if let p { recordRevision(for: p) }
                 // Read the day before too, so a swipe back shows it at once.
                 if let before = DayNavigation.move(from: day, by: -1, in: days) {
                     _ = try? await store.dayPage(before)
@@ -124,5 +129,56 @@ final class DashboardModel: ObservableObject {
     var shownPage: DayPage? {
         guard let page, page.iso == selected else { return nil }
         return page
+    }
+
+    /// Which install of the app worked a score out: the app binary's date, since every build carries the
+    /// same CFBundleVersion. A revision is only noticed within one install (`ScoreRevisionSnapshot.build`).
+    private static let installedBuild: String? = {
+        guard let url = Bundle.main.executableURL,
+              let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        else { return nil }
+        return String(Int(date.timeIntervalSince1970))
+    }()
+
+    private static func revisionFileURL() throws -> URL {
+        let fm = FileManager.default
+        let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let dir = base.appendingPathComponent("Ring", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                               attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        return dir.appendingPathComponent(ScoreRevisionFile.name)
+    }
+
+    private func recordRevision(for page: DayPage) {
+        guard !RingSyncModel.shared.isDemo else { return }
+        if revisionContents == nil {
+            if let url = try? Self.revisionFileURL() {
+                revisionContents = ScoreRevisionFile.read(url)
+            } else {
+                revisionContents = .unreadable
+            }
+            if let log = revisionContents?.shownLog {
+                revisions = Dictionary(uniqueKeysWithValues: log.revisions.map { ($0.day, $0) })
+            }
+        }
+        guard let was = revisionContents, var log = was.shownLog else { return }
+        let snap = ScoreRevisionSnapshot(
+            day: page.iso,
+            sleepScore: page.sleep.score,
+            readinessScore: page.readiness.score,
+            asleepMinutes: page.night?.asleep,
+            remMinutes: page.night?.totals["rem"],
+            deepMinutes: page.night?.totals["deep"],
+            inBedMinutes: page.night.map { Int($0.end.timeIntervalSince($0.start) / 60) },
+            recordedAt: RingWording.hourMinute(Date()),
+            build: Self.installedBuild
+        )
+        let result = log.record(snap)
+        guard result.changed else { return }
+        if let url = try? Self.revisionFileURL(),
+           (try? ScoreRevisionFile.save(log, to: url, was: was)) != nil {
+            revisionContents = .log(log)
+        }
+        revisions = Dictionary(uniqueKeysWithValues: log.revisions.map { ($0.day, $0) })
     }
 }

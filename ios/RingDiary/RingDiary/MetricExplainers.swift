@@ -147,7 +147,7 @@ enum ExplainerText {
         ],
         whatFeedsIt: [
             .text("Five parts, each scored 0 to 100, then averaged with these weights:"),
-            .bullet("Resting heart rate (25 out of 100). The average of your lowest heart rate over the last 7 nights, compared with your normal range: the average of the 28 nights before that week, plus or minus half a standard deviation. Inside or below your range gets full marks. Above it scores lower the further above it is."),
+            .bullet("Resting heart rate (25 out of 100). The average of your nightly resting heart rate over the last 7 nights, compared with your normal range: the average of the 28 nights before that week, plus or minus half a standard deviation. Inside your range, or a little below it, gets full marks. Above it scores lower the further above it is, and far below it a little lower, since an unusually low reading can come from a loose ring."),
             .bullet("HRV balance (25 out of 100). The average of your last 7 nights of HRV (heart rate variability, see the HRV card), on a log scale, compared with your normal range the same way. Inside or above your range gets full marks. Below it scores lower the further below it is."),
             .bullet("Until your normal range is ready (21 of those 28 nights, and 3 of the last 7), these two compare last night with your 14-day average (the 14 nights before), and the line under each one says so."),
             .bullet("Previous night (25 out of 100). Your Sleep score for the night."),
@@ -261,7 +261,7 @@ enum ExplainerText {
     static let restingHeartRate = ExplainerContent(
         title: "Resting heart rate",
         whatItIs: [
-            .text("Your lowest heart rate reading while you slept, in beats per minute."),
+            .text("Your resting heart rate while you slept, in beats per minute: the middle one of your 3 lowest readings of the night, so one odd low reading does not set it."),
         ],
         whyItMatters: [
             .text("When your body is rested, your heart often slows down more at night. Compared with your own recent nights, it is one simple hint at how rested you are."),

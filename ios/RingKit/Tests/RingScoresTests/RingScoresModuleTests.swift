@@ -56,9 +56,9 @@ final class RingScoresModuleTests: XCTestCase {
                                tempNight: 37.5)
         let base = Baseline(restingHR: 55.0, hrvNight: 45.0, tempNight: 36.5, steps: 8000.0, nights: 10)
         let r = Scores.readinessScore(today: today, baseline: base, sleep: 40, previousSteps: 1000)
-        XCTAssertEqual(r.score, 20)
+        XCTAssertEqual(r.score, 22)
         XCTAssertEqual(r.parts.map(\.name), ["resting_hr", "hrv", "temperature", "sleep", "activity_balance"])
-        XCTAssertEqual(r.parts.map(\.value), [10, 10, 0, 40, 48])
+        XCTAssertEqual(r.parts.map(\.value), [10, 10, 0, 40, 72])
         XCTAssertFalse(r.calibrating)
         XCTAssertEqual(r.nights, 10)
 
@@ -214,7 +214,7 @@ final class RingScoresModuleTests: XCTestCase {
         XCTAssertEqual(r.points, 61.081169636282006)
         XCTAssertEqual(r.avg7, 57.0)
         XCTAssertEqual(Scores.rangeText(.restingHR, r),
-                       "Above your normal range \u{00B7} 7-night average 57.0 bpm (normal 53.0\u{2013}55.0)")
+                       "Slightly above your normal range \u{00B7} 7-night average 57.0 bpm (normal 53.0\u{2013}55.0)")
 
         let h = Scores.normalRange(.hrv, nights: nights(36, [35, 38, 37, 34, 36, 35], alternate(40, 50)))
         XCTAssertEqual(h.state, .below)
@@ -331,11 +331,11 @@ final class RingScoresModuleTests: XCTestCase {
         XCTAssertEqual(text(.hrv, .below, 35.84, 42.2534, 47.34),
                        "Below your normal range \u{00B7} 7-night average 35.8 ms (normal 42.3\u{2013}47.3)")
         XCTAssertEqual(text(.restingHR, .below, 54.66, 54.71, 56.8),
-                       "Below your normal range \u{00B7} 7-night average 54.7 bpm (normal 54.8\u{2013}56.8)")
+                       "Slightly below your normal range \u{00B7} 7-night average 54.7 bpm (normal 54.8\u{2013}56.8)")
         XCTAssertEqual(text(.hrv, .above, 47.28, 42.5, 47.27),
                        "Above your normal range \u{00B7} 7-night average 47.3 ms (normal 42.5\u{2013}47.2)")
         XCTAssertEqual(text(.restingHR, .above, 55.02, 53.0, 55.0),
-                       "Above your normal range \u{00B7} 7-night average 55.1 bpm (normal 53.0\u{2013}55.0)")
+                       "Slightly above your normal range \u{00B7} 7-night average 55.1 bpm (normal 53.0\u{2013}55.0)")
         XCTAssertEqual(text(.hrv, .below, 42.47, 42.4958, 47.34),
                        "Below your normal range \u{00B7} 7-night average 42.4 ms (normal 42.5\u{2013}47.3)")
         XCTAssertEqual(text(.hrv, .within, 42.26, 42.2534, 47.34),

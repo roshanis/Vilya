@@ -1,9 +1,20 @@
 import Foundation
 
 // CardioStrain: a cardiovascular load estimate on a 0.0 to 21.0 scale from the day's heart rate readings
-// (each counted as `CardioHRSample.durationMinutes`, 5 by default), paired with a daily step and load
-// target that follows the morning's Readiness. This project's own rough numbers (docs/SCORES.md "Cardio
-// load and daily target"). Pure wellness arithmetic; no network, no Bluetooth, no medical claims.
+// when heart rate logging is dense (every 10 minutes or less), paired with a daily step and load
+// target that follows the morning's Readiness and body-signal flags. When readings are sparser
+// (such as the ring's default 30-minute logging), observed elevated readings are counted instead of
+// claiming continuous cardio minutes. Pure wellness arithmetic; no network, no Bluetooth, no medical claims.
+
+/// How densely daytime heart rate readings were logged, inferred from consecutive gaps.
+public enum CardioSamplingCadence: String, Equatable, Sendable {
+    /// Typical gap between consecutive readings is 10 minutes or less (enough for minute estimates).
+    case dense
+    /// Typical gap is over 10 minutes (e.g., 15- or 30-minute ring logging); snapshots only.
+    case sparse
+    /// Too few readings to estimate continuous load or infer logging cadence.
+    case insufficient
+}
 
 public enum HeartRateZone: Int, CaseIterable, Codable, Equatable, Sendable {
     case zone1Light = 1       // 50% to <60% HR reserve
@@ -46,7 +57,7 @@ public struct CardioHRSample: Equatable, Sendable {
 }
 
 public struct CardioStrainSummary: Equatable, Sendable {
-    /// Logarithmic cardiovascular load on a 0.0 to 21.0 scale.
+    /// Logarithmic cardiovascular load on a 0.0 to 21.0 scale (meaningful when `hasMinuteCoverage` is true).
     public var score: Double
     /// Total minutes spent in Zone 1 through Zone 5.
     public var zoneMinutes: [HeartRateZone: Int]
@@ -56,19 +67,37 @@ public struct CardioStrainSummary: Equatable, Sendable {
     public var peakBPM: Int?
     /// Plain-English intensity band: "Rest", "Light", "Moderate", "High" or "Peak".
     public var band: String
+    /// Observed sampling cadence inferred from timestamps.
+    public var samplingCadence: CardioSamplingCadence
+    /// Median gap in minutes between consecutive valid readings (nil when fewer than 2 distinct minutes).
+    public var typicalIntervalMinutes: Int?
+    /// Number of valid readings observed in Zone 2 or above (exact count, independent of interval).
+    public var elevatedReadingCount: Int
+    /// Total number of valid daytime HR readings.
+    public var totalReadingCount: Int
+    /// True when sampling is dense enough to report continuous cardio minutes and load score.
+    public var hasMinuteCoverage: Bool { samplingCadence == .dense }
 
     public init(
         score: Double,
         zoneMinutes: [HeartRateZone: Int],
         cardioMinutes: Int,
         peakBPM: Int?,
-        band: String
+        band: String,
+        samplingCadence: CardioSamplingCadence = .dense,
+        typicalIntervalMinutes: Int? = nil,
+        elevatedReadingCount: Int = 0,
+        totalReadingCount: Int = 0
     ) {
         self.score = score
         self.zoneMinutes = zoneMinutes
         self.cardioMinutes = cardioMinutes
         self.peakBPM = peakBPM
         self.band = band
+        self.samplingCadence = samplingCadence
+        self.typicalIntervalMinutes = typicalIntervalMinutes
+        self.elevatedReadingCount = elevatedReadingCount
+        self.totalReadingCount = totalReadingCount
     }
 }
 
@@ -89,31 +118,74 @@ public enum CardioStrain {
         }
     }
 
-    /// Computes daily cardiovascular strain (0.0 to 21.0) from daytime HR samples.
+    /// Maximum typical gap (in minutes) between consecutive HR readings considered dense enough
+    /// to estimate continuous cardio minutes and load.
+    public static let maxDenseIntervalMinutes = 10
+
+    /// Infers logging cadence from valid daytime HR samples.
+    public static func inferCadence(samples: [CardioHRSample]) -> (cadence: CardioSamplingCadence, typicalIntervalMinutes: Int?) {
+        let uniqueMinutes = Array(Set(samples.map(\.minuteOfDay))).sorted()
+        guard uniqueMinutes.count >= 2 else {
+            // A single sample with an explicitly widened block (> 5 min) counts as caller-sized coverage;
+            // a single default 5-min snapshot does not establish daytime coverage.
+            if samples.count == 1, samples[0].durationMinutes > 5.0 {
+                return (.dense, nil)
+            }
+            return (.insufficient, nil)
+        }
+        var gaps: [Int] = []
+        gaps.reserveCapacity(uniqueMinutes.count - 1)
+        for i in 1..<uniqueMinutes.count {
+            let g = uniqueMinutes[i] - uniqueMinutes[i - 1]
+            if g > 0 { gaps.append(g) }
+        }
+        guard !gaps.isEmpty else { return (.insufficient, nil) }
+        // Ignore multi-hour unworn breaks (> 180 min) when intra-day gaps exist so one gap doesn't distort cadence.
+        let intraDay = gaps.filter { $0 <= 180 }
+        let chosen = (intraDay.isEmpty ? gaps : intraDay).sorted()
+        let mid = chosen.count / 2
+        let medianGap: Int
+        if chosen.count % 2 == 1 {
+            medianGap = chosen[mid]
+        } else {
+            medianGap = Int((Double(chosen[mid - 1] + chosen[mid]) / 2.0).rounded())
+        }
+        let cadence: CardioSamplingCadence = medianGap <= maxDenseIntervalMinutes ? .dense : .sparse
+        return (cadence, medianGap)
+    }
+
+    /// Computes daily cardiovascular strain (0.0 to 21.0) from daytime HR samples, tracking sampling cadence.
     public static func compute(
         samples: [CardioHRSample],
         restingHR: Double = 60.0,
         maxHR: Double = 185.0
     ) -> CardioStrainSummary {
         guard restingHR.isFinite, maxHR.isFinite else {
-            return CardioStrainSummary(score: 0.0, zoneMinutes: [:], cardioMinutes: 0, peakBPM: nil, band: "Rest")
+            return CardioStrainSummary(score: 0.0, zoneMinutes: [:], cardioMinutes: 0, peakBPM: nil, band: "Rest",
+                                       samplingCadence: .insufficient)
         }
         let valid = samples.filter {
             $0.bpm.isFinite && $0.bpm >= 35 && $0.bpm <= 220 && $0.durationMinutes.isFinite && $0.durationMinutes > 0
         }
         guard !valid.isEmpty else {
-            return CardioStrainSummary(score: 0.0, zoneMinutes: [:], cardioMinutes: 0, peakBPM: nil, band: "Rest")
+            return CardioStrainSummary(score: 0.0, zoneMinutes: [:], cardioMinutes: 0, peakBPM: nil, band: "Rest",
+                                       samplingCadence: .insufficient)
         }
 
+        let (cadence, typicalGap) = inferCadence(samples: valid)
         var rawImpulse = 0.0
         var zoneMinsRaw: [HeartRateZone: Double] = [:]
         var peak: Double = 0
+        var elevatedCount = 0
 
         for s in valid {
             if s.bpm > peak { peak = s.bpm }
             if let z = zone(bpm: s.bpm, restingHR: restingHR, maxHR: maxHR) {
                 rawImpulse += s.durationMinutes * z.weightPerMinute
                 zoneMinsRaw[z, default: 0] += s.durationMinutes
+                if z.rawValue >= HeartRateZone.zone2Aerobic.rawValue {
+                    elevatedCount += 1
+                }
             } else {
                 // Gentle baseline load when awake and moving below Zone 1 (30% to 50% HRR).
                 let reserve = max(30.0, maxHR - restingHR)
@@ -150,9 +222,13 @@ public enum CardioStrain {
         return CardioStrainSummary(
             score: rounded,
             zoneMinutes: zoneMinutes,
-            cardioMinutes: cardio,
+            cardioMinutes: cadence == .dense ? cardio : 0,
             peakBPM: peak > 0 ? Int(peak.rounded()) : nil,
-            band: band
+            band: band,
+            samplingCadence: cadence,
+            typicalIntervalMinutes: typicalGap,
+            elevatedReadingCount: elevatedCount,
+            totalReadingCount: valid.count
         )
     }
 }
@@ -235,12 +311,25 @@ public enum CardioStrainWording {
     }
 
     public static func summaryLine(strain: CardioStrainSummary, target: DynamicDailyTarget) -> String {
-        let scoreText = DashboardWording.number(strain.score, decimals: 1)
         let targetRange = "\(formatBound(target.strainLow)) to \(formatBound(target.strainHigh))"
         let stepText = Wording.steps(target.stepGoal) ?? "\(target.stepGoal)"
-        if strain.cardioMinutes > 0 {
-            return "Cardio load \(scoreText) / 21 (\(strain.band), \(strain.cardioMinutes)\(Wording.unitGap)m aerobic+). \(target.title) target: \(stepText) steps, load \(targetRange)."
+        let targetSuffix = "\(target.title) target: \(stepText) steps, load \(targetRange)."
+        switch strain.samplingCadence {
+        case .dense:
+            let scoreText = DashboardWording.number(strain.score, decimals: 1)
+            if strain.cardioMinutes > 0 {
+                return "Cardio load \(scoreText) / 21 (\(strain.band), \(strain.cardioMinutes)\(Wording.unitGap)m aerobic+). \(targetSuffix)"
+            }
+            return "Cardio load \(scoreText) / 21 (\(strain.band)). \(targetSuffix)"
+        case .sparse, .insufficient:
+            // Readings further apart than 10 minutes (the ring's usual 30) can't tell minutes of effort
+            // from a moment: no load is shown, only the target.
+            return targetOnlyLine(target: target)
         }
-        return "Cardio load \(scoreText) / 21 (\(strain.band)). \(target.title) target: \(stepText) steps, load \(targetRange)."
+    }
+
+    public static func targetOnlyLine(target: DynamicDailyTarget) -> String {
+        let stepText = Wording.steps(target.stepGoal) ?? "\(target.stepGoal)"
+        return "\(target.title) target: \(stepText) steps."
     }
 }

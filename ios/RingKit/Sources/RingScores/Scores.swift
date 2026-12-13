@@ -213,6 +213,10 @@ public enum Scores {
     public static let rangeFloorRestingHR = 1.0
     /// Points lost per half-width outside the band.
     public static let rangeSlope = 20.0
+    /// Resting heart rate gets full 100 points up to 2 half-widths below its normal range.
+    public static let rangeLowRHRGrace = 2.0
+    /// Gentle taper per half-width beyond 2 half-widths below the normal range for resting heart rate.
+    public static let rangeLowRHRSlope = 10.0
 
     // MARK: helpers (scores._clamp, _combine, _ramp)
 
@@ -271,6 +275,7 @@ public enum Scores {
         guard let sl, !sl.stages.isEmpty else { return .empty }
         let mins = stageMinutes(sl.stages)
         let asleep = asleepMinutes(mins)
+        guard asleep > 0 else { return .empty }
         let awake = mins["awake"] ?? 0
         let span = Double(sl.end.minutes(since: sl.start) * 60) / 60   // total_seconds() / 60
         let inBed = max(span, Double(asleep + awake), 1)
@@ -342,6 +347,11 @@ public enum Scores {
             points = clamp(100.0 - rangeSlope * ((lo - m7) / half))
         } else if kind == .restingHR && state == .above {
             points = clamp(100.0 - rangeSlope * ((m7 - hi) / half))
+        } else if kind == .restingHR && state == .below {
+            let dist = (lo - m7) / half
+            points = dist <= rangeLowRHRGrace
+                ? 100.0
+                : clamp(100.0 - rangeLowRHRSlope * (dist - rangeLowRHRGrace))
         } else {
             points = 100.0
         }
@@ -374,7 +384,12 @@ public enum Scores {
         var balance: PyNum?
         if let prev = previousSteps, prev != 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn
             let ratio = Double(prev) / b
-            balance = (0.6 <= ratio && ratio <= 1.5) ? .int(100) : .float(clamp(100 - abs(ratio - 1) * 60))
+            if 0.6 <= ratio && ratio <= 1.5 {
+                balance = .int(100)
+            } else {
+                let deviation = ratio < 0.6 ? (0.6 - ratio) : (ratio - 1.5)
+                balance = .float(clamp(100 - deviation * 60))
+            }
         }
         var restingPart = rel(today.restingHR, baseline.restingHR, -1, 3)   // 3 bpm below -> 100
         var hrvPart = rel(today.hrvNight, baseline.hrvNight, 1, 5)            // 5 ms above -> 100
@@ -398,13 +413,14 @@ public enum Scores {
             apply(&r.restingHR, &restingPart)
             outRanges = r
         }
-        let out = combine([
+        let hasOvernight = restingPart != nil || hrvPart != nil || temp != nil || sleep != nil
+        let out = hasOvernight ? combine([
             ("resting_hr", restingPart, 25),
             ("hrv", hrvPart, 25),
             ("temperature", temp, 15),
             ("sleep", sleep.map { PyNum.int($0) }, 25),
             ("activity_balance", balance, 10),
-        ])
+        ]) : .empty
         let calibrating = baseline.restingHR == nil && baseline.hrvNight == nil && baseline.tempNight == nil
         return ReadinessScore(score: out.score, parts: out.parts, calibrating: calibrating, nights: baseline.nights,
                               ranges: outRanges)

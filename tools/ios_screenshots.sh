@@ -13,7 +13,8 @@ WORK_TMP=""
 if [ -n "${RUNNER_TEMP:-}" ]; then
   WORK="$RUNNER_TEMP/ring-diary-shots"
 else
-  WORK_TMP="$(mktemp -d)"
+  # An explicit template: macOS mktemp -d alone may ignore TMPDIR.
+  WORK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/ring-diary-shots.XXXXXX")"
   WORK="$WORK_TMP/ring-diary-shots"
   # "|| true": a folder that cannot be removed must not change how the script ends.
   trap '[ -z "$WORK_TMP" ] || rm -rf "$WORK_TMP" || true' EXIT

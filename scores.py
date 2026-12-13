@@ -39,6 +39,8 @@ def sleep_score(sl: dict | None) -> dict:
     for _, stage, m in sl["stages"]:
         mins[stage] = mins.get(stage, 0) + m
     asleep = sum(mins.get(k, 0) for k in ("light", "deep", "rem"))  # unknown codes not counted
+    if asleep <= 0:
+        return {"score": None, "parts": {}}
     in_bed = max((sl["end"] - sl["start"]).total_seconds() / 60, asleep + mins.get("awake", 0), 1)
     total = 100 if 420 <= asleep <= 540 else (_ramp(asleep, 240, 420) if asleep < 420 else _ramp(asleep, 720, 540))
     mid = sl["start"] + (sl["end"] - sl["start"]) / 2
@@ -80,7 +82,11 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
     balance = None
     if prev_steps and baseline.get("steps"):  # 0 steps = ring not worn
         ratio = prev_steps / baseline["steps"]
-        balance = 100 if 0.6 <= ratio <= 1.5 else _clamp(100 - abs(ratio - 1) * 60)
+        if 0.6 <= ratio <= 1.5:
+            balance = 100
+        else:
+            deviation = (0.6 - ratio) if ratio < 0.6 else (ratio - 1.5)
+            balance = _clamp(100 - deviation * 60)
     v1 = {"resting_hr": rel("resting_hr", -1, 3),     # 3 bpm below baseline -> 100
           "hrv": rel("hrv_night", +1, 5)}              # 5 ms above baseline -> 100
     part = dict(v1)
@@ -91,13 +97,14 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
                 part[k] = ranges[k]["points"]
             elif st == "missing":       # None, 0, negative or not finite: left out, as in version 1
                 part[k] = None
+    has_overnight = any(v is not None for v in (part["resting_hr"], part["hrv"], temp, sleep))
     out = _combine({
         "resting_hr": (part["resting_hr"], 25),
         "hrv": (part["hrv"], 25),
         "temperature": (temp, 15),
         "sleep": (sleep, 25),
         "activity_balance": (balance, 10),
-    })
+    }) if has_overnight else {"score": None, "parts": {}}
     # Calibrating = no body-signal baseline yet (fewer than MIN_BASELINE_NIGHTS nights).
     out["calibrating"] = all(baseline.get(k) is None for k in ("resting_hr", "hrv_night", "temp_night"))
     out["nights"] = baseline.get("nights", 0)
@@ -126,6 +133,8 @@ RANGE_LEARN_NIGHTS = RANGE_RECENT_DAYS + RANGE_MIN_BASELINE   # nights worn unti
 RANGE_BAND_SD = 0.5           # half-width of the band in sample SDs (Vesterinen 2016; Nuuttila 2022)
 RANGE_FLOOR = {"hrv": 0.03, "resting_hr": 1.0}   # smallest half-width: ln units / bpm (Buchheit 2014)
 RANGE_SLOPE = 20.0            # points lost per half-width outside the band (product choice)
+RANGE_LOW_RHR_GRACE = 2.0     # resting HR gets full 100 up to 2 half-widths below its normal range
+RANGE_LOW_RHR_SLOPE = 10.0    # gentle taper per half-width beyond 2 half-widths below (unusually low / fit check)
 RANGE_KEYS = {"hrv": "hrv_night", "resting_hr": "resting_hr"}
 ESTABLISHED = ("below", "within", "above")
 
@@ -177,6 +186,9 @@ def normal_range(kind: str, nights: list) -> dict:
         points = _clamp(100.0 - RANGE_SLOPE * ((lo - m7) / half))
     elif kind == "resting_hr" and state == "above":
         points = _clamp(100.0 - RANGE_SLOPE * ((m7 - hi) / half))
+    elif kind == "resting_hr" and state == "below":
+        dist = (lo - m7) / half
+        points = 100.0 if dist <= RANGE_LOW_RHR_GRACE else _clamp(100.0 - RANGE_LOW_RHR_SLOPE * (dist - RANGE_LOW_RHR_GRACE))
     else:
         points = 100.0
     out.update(state=state, points=points, m7=m7, mean=mean, sd=sd, half=half,
@@ -207,7 +219,6 @@ def range_text(kind: str, status: dict | None) -> str | None:
     unit = "ms" if kind == "hrv" else "bpm"
     st = status["state"]
     if st in ESTABLISHED:
-        word = {"below": "Below", "within": "Within", "above": "Above"}[st]
         avg, low, high = (f"{status[k]:.1f}" for k in ("avg7", "low", "high"))
         # The state is decided on the unrounded values. When the average and the edge it is outside
         # would print the same number, the edge is rounded towards the range's inside instead, and if
@@ -221,8 +232,25 @@ def range_text(kind: str, status: dict | None) -> str | None:
             high = _tenth(status["high"], -1)
             if high == avg:
                 avg = _tenth(status["avg7"], +1)
+        suffix = ""
+        if kind == "resting_hr" and st != "within":
+            half = status.get("half")
+            if not half or half <= 0:
+                half = (status["high"] - status["low"]) / 2.0
+            if st == "below":
+                dist = (status["low"] - status["avg7"]) / half if half > 0 else 0.0
+                if dist <= RANGE_LOW_RHR_GRACE:
+                    word = "Slightly below"
+                else:
+                    word = "Lower than"
+                    suffix = ". Check ring fit if unexpected."
+            else:
+                dist = (status["avg7"] - status["high"]) / half if half > 0 else 0.0
+                word = "Slightly above" if dist <= RANGE_LOW_RHR_GRACE else "Higher than"
+        else:
+            word = {"below": "Below", "within": "Within", "above": "Above"}[st]
         return (f"{word} your normal range \u00b7 7-night average {avg} {unit} "
-                f"(normal {low}\u2013{high})")
+                f"(normal {low}\u2013{high}){suffix}")
     if status["baseline_nights"] < RANGE_MIN_BASELINE:
         # Every recorded night of the 35 counts, so the number grows each morning from the first night
         # (the baseline alone would sit at 0 for the whole first week). With a night every day the range
@@ -358,3 +386,4 @@ def insights(day: dict, body_signals: bool = False) -> dict:
         left = max(0, 10000 - steps)
         out["activity"] = f"{steps:,} steps" + (f", {left:,} to go for 10,000." if left else ", goal reached.")
     return out
+

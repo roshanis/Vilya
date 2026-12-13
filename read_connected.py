@@ -25,12 +25,9 @@ from bleak import BleakScanner
 from bleak.backends.device import BLEDevice
 from CoreBluetooth import CBUUID
 
-from colmi_r02_client.client import Client
-from colmi_r02_client.packet import make_packet
-from colmi_r02_client import steps
-
 import parsers as P
 import ring_pin
+from ring_client import Client, GET_TODAY_STEPS_PACKET, make_packet
 from ring_pin import (NOT_PINNED, PIN_COMMAND, RING_COMPANY_ID, RING_DATA_PREFIX,  # noqa: F401 (read_connected's names)
                       RingNotPinned, pick_pinned, pin_problem, ring_address)
 
@@ -497,7 +494,7 @@ async def main(a) -> None:
             except Exception as e:
                 print(f"[{ts()}] {label}: FAILED {type(e).__name__}: {e}")
 
-        await client.send_packet(steps.GET_TODAY_STEPS_PACKET)
+        await client.send_packet(GET_TODAY_STEPS_PACKET)
         await asyncio.sleep(4)
 
         # ---- gesture window ----

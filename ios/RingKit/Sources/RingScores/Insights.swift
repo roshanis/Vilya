@@ -82,7 +82,6 @@ extension Scores {
             return nil
         case .below, .within, .above:
             guard let avg7 = status.avg7, let low = status.low, let high = status.high else { return nil }
-            let word = status.state == .below ? "Below" : (status.state == .above ? "Above" : "Within")
             var avg = oneDecimal(avg7), lo = oneDecimal(low), hi = oneDecimal(high)
             // When the average and the edge it is outside would print the same number, the edge is
             // rounded towards the range's inside, and if that is not enough the average away from it
@@ -94,8 +93,27 @@ extension Scores {
                 hi = tenth(high, -1)
                 if hi == avg { avg = tenth(avg7, 1) }
             }
+            let word: String
+            var suffix = ""
+            if kind == .restingHR && status.state != .within {
+                let half = (status.half ?? 0) > 0 ? status.half! : (high - low) / 2.0
+                if status.state == .below {
+                    let dist = half > 0 ? (low - avg7) / half : 0.0
+                    if dist <= rangeLowRHRGrace {
+                        word = "Slightly below"
+                    } else {
+                        word = "Lower than"
+                        suffix = ". Check ring fit if unexpected."
+                    }
+                } else {
+                    let dist = half > 0 ? (avg7 - high) / half : 0.0
+                    word = dist <= rangeLowRHRGrace ? "Slightly above" : "Higher than"
+                }
+            } else {
+                word = status.state == .below ? "Below" : (status.state == .above ? "Above" : "Within")
+            }
             return "\(word) your normal range \u{00B7} 7-night average \(avg) \(unit) "
-                + "(normal \(lo)\u{2013}\(hi))"
+                + "(normal \(lo)\u{2013}\(hi))\(suffix)"
         case .learning:
             var text: String
             if status.baselineNights < rangeMinBaseline {

@@ -116,7 +116,7 @@ struct RingScreen: View {
                     scrolled = isScrolled
                 }
                 .refreshable {
-                    PullToSync.run(summary: model, dash: dash, ring: ring)
+                    await PullToSync.run(summary: model, dash: dash, ring: ring)
                 }
                 .task {
                     // Sample mode only: the ring's settings, the Your Mac and About sections, Your backups, or the
@@ -174,27 +174,17 @@ struct RingStatusHeader: View {
     @EnvironmentObject var ring: RingSyncModel
     let battery: BatteryPage?
 
-    /// One battery number: the newest of the last sync's reading and the battery log's last reading,
-    /// with the time when it is the log's (so the two never disagree on screen).
-    struct Level {
-        let percent: Int
-        /// The log's wall-clock minute, when the shown level is the log's reading.
-        let at: String?
-    }
-
-    var level: Level? {
-        let synced = ring.lastSync.flatMap { s in s.battery.map { Level(percent: $0, at: WallClock.isoMinute(s.at)) } }
-        let logged = battery?.levels.last.map { Level(percent: Int($0.value.rounded()), at: $0.iso) }
-        switch (synced, logged) {
-        case let (s?, l?):
-            return (l.at ?? "") > (s.at ?? "") ? l : Level(percent: s.percent, at: nil)
-        case let (s?, nil):
-            return Level(percent: s.percent, at: nil)
-        case let (nil, l?):
-            return l
-        case (nil, nil):
-            return nil
-        }
+    /// One battery number: the newest of the last sync's reading (by its own measurement time) and the
+    /// battery log's last reading, keeping the measurement time whenever the reading came from the log or
+    /// an earlier sync.
+    var level: BatteryReadingDisplay? {
+        BatteryReadingDisplay.choose(
+            syncAt: ring.lastSync?.at,
+            syncBattery: ring.lastSync?.battery,
+            syncBatteryAt: ring.lastSync?.batteryAt,
+            loggedPercent: battery?.levels.last?.value,
+            loggedISO: battery?.levels.last?.iso
+        )
     }
 
     /// "at 05:00" today, "at 15 Nov 05:00" on another day.

@@ -22,6 +22,14 @@ struct HealthSection: View {
                         StepsNoteSheet(onContinue: { health.stepsNoteContinued() },
                                        onCancel: { health.stepsNoteCancelled() })
                     }
+                if card.switchOn {
+                    Toggle("Export sleep", isOn: Binding(get: { health.exportSleep }, set: { health.setExportSleep($0) }))
+                        .tint(Status.good)
+                        .disabled(!card.switchEnabled)
+                    Toggle("Export steps", isOn: Binding(get: { health.exportSteps }, set: { health.setExportSteps($0) }))
+                        .tint(Status.good)
+                        .disabled(!card.switchEnabled)
+                }
             }
             ForEach(card.lines, id: \.text) { line in
                 HealthStatusLine(line: line)

@@ -13,7 +13,7 @@
   {
    "date": "2026-11-07",
    "sleep": 100,
-   "readiness": 92,
+   "readiness": 93,
    "activity": 100,
    "calibrating": false,
    "steps": 12899,
@@ -24,14 +24,14 @@
    ],
    "insights": {
     "sleep": "7h 08m asleep. Solid on every contributor.",
-    "readiness": "Good to go. Weakest contributor: resting heart rate (82).",
+    "readiness": "Good to go. Weakest contributor: HRV balance (84).",
     "activity": "12,899 steps, goal reached."
    }
   },
   {
    "date": "2026-11-08",
    "sleep": 99,
-   "readiness": 93,
+   "readiness": 91,
    "activity": 100,
    "calibrating": false,
    "steps": 12349,
@@ -42,14 +42,14 @@
    ],
    "insights": {
     "sleep": "6h 55m asleep. Solid on every contributor.",
-    "readiness": "Good to go. Weakest contributor: resting heart rate (83).",
+    "readiness": "Good to go. Weakest contributor: resting heart rate (74).",
     "activity": "12,349 steps, goal reached."
    }
   },
   {
    "date": "2026-11-09",
    "sleep": 98,
-   "readiness": 92,
+   "readiness": 94,
    "activity": 100,
    "calibrating": false,
    "steps": 9938,
@@ -85,7 +85,7 @@
   {
    "date": "2026-11-11",
    "sleep": 100,
-   "readiness": 88,
+   "readiness": 89,
    "activity": 100,
    "calibrating": false,
    "steps": 10516,
@@ -96,14 +96,14 @@
    ],
    "insights": {
     "sleep": "7h 11m asleep. Solid on every contributor.",
-    "readiness": "Good to go. Weakest contributor: resting heart rate (74).",
+    "readiness": "Good to go. Weakest contributor: HRV balance (76).",
     "activity": "10,516 steps, goal reached."
    }
   },
   {
    "date": "2026-11-12",
    "sleep": 99,
-   "readiness": 93,
+   "readiness": 95,
    "activity": 100,
    "calibrating": false,
    "steps": 11860,
@@ -121,7 +121,7 @@
   {
    "date": "2026-11-13",
    "sleep": 94,
-   "readiness": 94,
+   "readiness": 92,
    "activity": 67,
    "calibrating": false,
    "steps": 5816,

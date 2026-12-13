@@ -71,4 +71,45 @@ final class CardioStrainTests: XCTestCase {
                                               restingHR: .nan, maxHR: 185)
         XCTAssertEqual(nanResting.score, 0.0)
     }
+
+    func testThirtyMinuteLoggingSuppressesMisleadingMinuteClaims() {
+        // Codex reproduction: 1 hour at 140 bpm sampled every 30 minutes vs every 5 minutes.
+        let denseSamples = (0..<12).map { CardioHRSample(minuteOfDay: 600 + $0 * 5, bpm: 140) }
+        let dense = CardioStrain.compute(samples: denseSamples, restingHR: 60, maxHR: 185)
+        XCTAssertEqual(dense.samplingCadence, .dense)
+        XCTAssertEqual(dense.typicalIntervalMinutes, 5)
+        XCTAssertTrue(dense.hasMinuteCoverage)
+        XCTAssertEqual(dense.cardioMinutes, 60)
+        XCTAssertEqual(dense.elevatedReadingCount, 12)
+        let denseLine = CardioStrainWording.summaryLine(strain: dense, target: .forDay(readiness: 88))
+        XCTAssertTrue(denseLine.contains("60\u{00A0}m aerobic+"), denseLine)
+
+        let sparseSamples = (0..<6).map { i in
+            // 30-min logging across 3 hours, two readings at 140 bpm (1 hour elevated)
+            CardioHRSample(minuteOfDay: 540 + i * 30, bpm: (i == 2 || i == 3) ? 140 : 72)
+        }
+        let sparse = CardioStrain.compute(samples: sparseSamples, restingHR: 60, maxHR: 185)
+        XCTAssertEqual(sparse.samplingCadence, .sparse)
+        XCTAssertEqual(sparse.typicalIntervalMinutes, 30)
+        XCTAssertFalse(sparse.hasMinuteCoverage)
+        XCTAssertEqual(sparse.cardioMinutes, 0)
+        XCTAssertEqual(sparse.elevatedReadingCount, 2)
+        let sparseLine = CardioStrainWording.summaryLine(strain: sparse, target: .forDay(readiness: 94, flagged: true))
+        XCTAssertEqual(sparseLine, "Steady day target: 9,000 steps.")
+    }
+
+    func testSingleDefaultSnapshotIsInsufficientCoverage() {
+        let one = CardioStrain.compute(samples: [CardioHRSample(minuteOfDay: 600, bpm: 142)])
+        XCTAssertEqual(one.samplingCadence, .insufficient)
+        XCTAssertFalse(one.hasMinuteCoverage)
+        XCTAssertEqual(one.elevatedReadingCount, 1)
+        let line = CardioStrainWording.summaryLine(strain: one, target: .forDay(readiness: 80))
+        XCTAssertEqual(line, CardioStrainWording.targetOnlyLine(target: .forDay(readiness: 80)))
+    }
+
+    func testTargetOnlyLineMatchesStepGoal() {
+        let t = DynamicDailyTarget.forDay(readiness: 94, flagged: true)
+        XCTAssertEqual(t.tier, .steady)
+        XCTAssertEqual(CardioStrainWording.targetOnlyLine(target: t), "Steady day target: 9,000 steps.")
+    }
 }

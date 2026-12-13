@@ -104,7 +104,7 @@ def test_keep_profile_writes_nothing_for_a_profile_with_a_problem(monkeypatch, t
     assert "The ring's logging settings were left as they are." in out
 
 
-def test_the_sync_runs_the_profile_step_after_the_clock_and_the_battery_reading(monkeypatch):
+def test_the_sync_runs_the_profile_step_after_battery_and_before_history_and_clock(monkeypatch):
     order = []
 
     class Client:
@@ -129,7 +129,7 @@ def test_the_sync_runs_the_profile_step_after_the_clock_and_the_battery_reading(
 
     async def keep(client, tap, started):
         order.append("profile")
-        raise Stop  # the test ends here, before the history requests
+        raise Stop  # the test ends here, before history requests and clock set
 
     monkeypatch.setattr(S, "connected_ring", found)
     monkeypatch.setattr(S, "make_client", lambda dev: Client())
@@ -138,4 +138,4 @@ def test_the_sync_runs_the_profile_step_after_the_clock_and_the_battery_reading(
     monkeypatch.setattr(S, "keep_profile", keep)
     with pytest.raises(Stop):
         asyncio.run(S.sync(None, datetime(2026, 3, 14, 8)))
-    assert order == ["clock", "battery", "profile"]
+    assert order == ["battery", "profile"]
