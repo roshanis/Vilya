@@ -1,7 +1,7 @@
 // RingReportTests: the plain data export (roshi-ring #131). Read back with JSONSerialization; synthetic data only.
 import Foundation
 import XCTest
-import RingReport
+@testable import RingReport
 import RingScores
 import RingTime
 
@@ -114,5 +114,13 @@ final class DataExportTests: XCTestCase {
         let b = ReportSample.report(lastDay: lastDay, length: .days60)
         XCTAssertEqual(try DataExport.json(a), try DataExport.json(b))
         XCTAssertEqual(try DataExport.csv(a), try DataExport.csv(b))
+    }
+
+    func testAFileOverTheSizeLimitIsRefused() {
+        let atLimit = String(repeating: "x", count: DataExport.maxBytes)
+        XCTAssertEqual(try DataExport.capped(atLimit), atLimit)
+        XCTAssertThrowsError(try DataExport.capped(atLimit + "x")) { error in
+            XCTAssertEqual(error as? DataExport.Problem, .tooBig(DataExport.maxBytes + 1))
+        }
     }
 }
