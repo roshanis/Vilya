@@ -12,13 +12,14 @@ public enum DriftNotice {
     /// begun earlier than its count says.
     public static let maxCountedNights = 14
     public static let title = "Roshi Ring"
-    public static let body = "Your overnight numbers have been off your usual for a few nights. Open the app to see more."
+    /// Neutral on purpose: on a locked screen it says nothing about a change (Codex's review).
+    public static let body = "Open the app to see your overnight summary."
     /// The Ring tab's switch and its footer.
     public static let switchLabel = "Early-warning notice"
     public static let footer =
-        "One notification when your resting heart rate, HRV or skin temperature has been off your own usual for "
-        + "3 nights or more, at most once until your nights settle again. It shows no numbers. Off unless you "
-        + "turn it on."
+        "One notification when at least two of your resting heart rate, HRV and skin temperature have been off "
+        + "your own usual for 3 nights or more, at most once until your nights settle again. It says only \"Open "
+        + "the app to see your overnight summary.\" Off unless you turn it on."
     /// No notification before the wake time or from this minute of the day on (21:00).
     public static let lastMinute = 21 * 60
 
@@ -38,5 +39,25 @@ public enum DriftNotice {
         // Once per run: the run of nights that ends today began `nights - 1` days ago.
         let runStart = today - (nights - 1)
         return last < runStart
+    }
+
+    /// One notice at a time, and the day is saved only once iOS has taken the notice. `begin` says whether to
+    /// send now (false while another read's notice is still being handed to iOS); `finish` gives the day to save
+    /// as the last one sent, or nil when iOS refused it, so the run can still get its notice at a later read.
+    public struct Sending: Sendable, Equatable {
+        public private(set) var inFlightDay: String?
+
+        public init() {}
+
+        public mutating func begin(day: String) -> Bool {
+            guard inFlightDay == nil else { return false }
+            inFlightDay = day
+            return true
+        }
+
+        public mutating func finish(added: Bool) -> String? {
+            defer { inFlightDay = nil }
+            return added ? inFlightDay : nil
+        }
     }
 }

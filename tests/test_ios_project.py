@@ -1500,6 +1500,11 @@ def test_the_early_warning_notice_is_off_by_default_and_shows_no_numbers():
     assert "guard !isDemo" in post and "DriftNotice.shouldNotify(on: driftNoticeOn" in post
     assert "content.body = DriftNotice.body" in post and "snap.drift?.nights" in post
     assert "drift?.signals" not in post and "headline" not in post
+    # One at a time, and the day is saved only after iOS took the notice (Codex's review).
+    assert post.index("driftSending.begin(day: day)") < post.index("UNUserNotificationCenter.current().add(request)")
+    assert post.index("try await UNUserNotificationCenter.current().add(request)") < post.index(
+        "defaults.set(sent, forKey: Key.driftNotified)")
+    assert post.count("defaults.set(") == 1 and "driftSending.finish(added: added)" in post
     refresh = _body(model, "func refreshPhoneSummary() async")
     assert refresh.index("postDriftNoticeIfDue(snap)") < refresh.index("lastPhoneSnapshot = snap")
     settings = _code(APP / "RingSettingsSection.swift")

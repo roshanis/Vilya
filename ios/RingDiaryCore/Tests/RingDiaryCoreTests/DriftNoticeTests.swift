@@ -64,4 +64,34 @@ final class DriftNoticeTests: XCTestCase {
         XCTAssertTrue(ok(day: "2026-12-27", nights: 14, last: nil))
         XCTAssertEqual(DriftNotice.maxCountedNights, 14)
     }
+
+    func testTheLockScreenWordsSayNothingAboutAChange() {
+        XCTAssertEqual(DriftNotice.body, "Open the app to see your overnight summary.")
+        XCTAssertTrue(DriftNotice.footer.contains("at least two of"))
+    }
+
+    func testTheDayIsSavedOnlyAfterIOSTookTheNotice() {
+        var s = DriftNotice.Sending()
+        XCTAssertTrue(s.begin(day: "2026-12-13"))
+        XCTAssertEqual(s.finish(added: true), "2026-12-13")
+        XCTAssertNil(s.inFlightDay)
+    }
+
+    func testARefusedNoticeIsTriedAgainAtTheNextRead() {
+        var s = DriftNotice.Sending()
+        XCTAssertTrue(s.begin(day: "2026-12-13"))
+        XCTAssertNil(s.finish(added: false))
+        // Nothing was saved, so shouldNotify still says yes, and the next read may send it.
+        XCTAssertTrue(ok(day: "2026-12-13", nights: 3, last: nil))
+        XCTAssertTrue(s.begin(day: "2026-12-13"))
+        XCTAssertEqual(s.finish(added: true), "2026-12-13")
+    }
+
+    func testTwoReadsAtOnceSendOneNotice() {
+        var s = DriftNotice.Sending()
+        XCTAssertTrue(s.begin(day: "2026-12-13"))
+        XCTAssertFalse(s.begin(day: "2026-12-13"))
+        XCTAssertEqual(s.finish(added: true), "2026-12-13")
+        XCTAssertNil(s.finish(added: true))
+    }
 }

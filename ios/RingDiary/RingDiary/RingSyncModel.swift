@@ -130,6 +130,8 @@ final class RingSyncModel: ObservableObject {
     @Published private(set) var weekReminderOn: Bool
     /// The early-warning notice's switch (`DriftNotice`), off unless turned on.
     @Published private(set) var driftNoticeOn: Bool
+    /// The early-warning notice being handed to iOS, if any.
+    private var driftSending = DriftNotice.Sending()
     /// The person's choice on the Today screen when both summaries exist.
     @Published var preferredSource: TodaySource? = nil
     /// The tab a tap on a notification asked for (`NotificationRouter`). The tabs or the first screen,
@@ -987,21 +989,33 @@ final class RingSyncModel: ObservableObject {
 
     /// After a read of the phone's data: one notification when the nudge (`BodyDrift`) is on Today and
     /// `DriftNotice.shouldNotify` says so (switch on, a waking hour, once per run of nights). It is delivered at
-    /// once and shows no numbers. Never in sample mode.
+    /// once and shows no numbers. Never in sample mode. One at a time (`DriftNotice.Sending`), and the day is
+    /// saved only after iOS has taken the notice, so a refused one is tried again at a later read.
     private func postDriftNoticeIfDue(_ snap: PhoneRingStore.Snapshot) {
         guard !isDemo, let today = WallMinute(instant: Date(), timeZone: .current) else { return }
         let day = today.ringDay.iso
         guard DriftNotice.shouldNotify(on: driftNoticeOn, day: day, nights: snap.drift?.nights,
                                        lastNotifiedDay: defaults.string(forKey: Key.driftNotified),
                                        minuteOfDay: today.minuteOfDay, wakeMinute: wakeMinute) else { return }
-        defaults.set(day, forKey: Key.driftNotified)
+        guard driftSending.begin(day: day) else { return }
         let content = UNMutableNotificationContent()
         content.title = DriftNotice.title
         content.body = DriftNotice.body
         content.sound = .default
         content.categoryIdentifier = DriftNotice.category
         let request = UNNotificationRequest(identifier: DriftNotice.id(day: day), content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request) { _ in }
+        Task {
+            let added: Bool
+            do {
+                try await UNUserNotificationCenter.current().add(request)
+                added = true
+            } catch {
+                added = false
+            }
+            if let sent = driftSending.finish(added: added) {
+                defaults.set(sent, forKey: Key.driftNotified)
+            }
+        }
     }
 
     /// Turning the Monday notification on asks for notification permission (only then), as the morning
