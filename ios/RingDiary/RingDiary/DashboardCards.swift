@@ -138,12 +138,26 @@ struct HeroScore: Identifiable {
     var inProgress = false
     /// Today's Activity: when its steps were read ("07:42"), added to the explainer's "Yours" line.
     var asOf: String? = nil
+
+    /// The score's colour as text: the ink variant, which passes contrast in light mode.
+    var ink: Color {
+        switch title {
+        case "Readiness": return Metric.readinessInk
+        case "Sleep": return Metric.sleepInk
+        case "Activity": return Metric.activityInk
+        default: return color
+        }
+    }
 }
 
-/// The top of Today: three rings, the vitals strip (this phone's own days only), the morning note's
-/// first sentence, and the calibrating pill. Tapping a ring, or a column of the strip, opens its
-/// explainer card (MetricExplainers.swift). VoiceOver reads the rings as one element, with one action
-/// per score that opens its card, then one sentence per vital, then the note.
+/// The top of Today: the first score (Readiness) as one large, calm number with "Compared with you: 5 above
+/// your usual" under it (`UsualComparison`: the person's own last 28 days, never other people), the other
+/// scores (Sleep, Activity) smaller in one row below, the vitals strip (this phone's own days only), the
+/// morning note's first sentence, and the calibrating pill. Nothing was removed from the three-ring hero:
+/// the same three scores, bands, taps and long presses. Tapping a score, or a column of the strip, opens
+/// its explainer card (MetricExplainers.swift). VoiceOver reads the scores as one element, with one action
+/// per score that opens its card, then one sentence per vital, then the note. At accessibility text sizes
+/// the scores stack as rows with their rings, as before.
 struct ScoreHero: View {
     let heading: String
     let scores: [HeroScore]
@@ -162,30 +176,32 @@ struct ScoreHero: View {
     /// tab, a swipe to another day) never opens it again.
     @MainActor private static var demoCardOpened = false
     @Environment(\.dynamicTypeSize) var typeSize
+    @Environment(\.colorScheme) private var colorScheme
     @State var noteExpanded = false
     @State var explainer: ExplainerRequest? = nil
 
     var body: some View {
         let ax = typeSize.isAccessibilitySize
-        let layout = ax ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.l))
-                        : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s))
         VStack(alignment: .leading, spacing: Space.l) {
-            layout {
-                ForEach(scores) { s in
-                    Button { explain(s) } label: {
-                        column(s, accessibilitySize: ax)
+            Group {
+                if ax {
+                    VStack(alignment: .leading, spacing: Space.l) {
+                        ForEach(scores) { s in scoreButton(s) { column(s) } }
                     }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        if let comp = comparison(for: s) {
-                            Section(s.title) {
-                                ForEach(comp.lines, id: \.self) { item in
-                                    Text(item)
+                } else {
+                    VStack(spacing: Space.l) {
+                        if let lead = scores.first {
+                            scoreButton(lead) { leadColumn(lead) }
+                        }
+                        if scores.count > 1 {
+                            Hairline()
+                            HStack(alignment: .top, spacing: 0) {
+                                ForEach(Array(scores.dropFirst().enumerated()), id: \.element.id) { item in
+                                    if item.offset > 0 { StatDivider() }
+                                    scoreButton(item.element) { smallColumn(item.element) }
                                 }
                             }
-                            Divider()
                         }
-                        Button("About \(s.title)") { explain(s) }
                     }
                 }
             }
@@ -247,7 +263,35 @@ struct ScoreHero: View {
     /// Yesterday, 7-day average, and 30-day average for the long-press menu on a score ring.
     private func comparison(for s: HeroScore) -> ScoreComparison? {
         guard let dayISO, !trends.isEmpty else { return nil }
-        let points: [TrendScorePoint] = trends.map { d in
+        return ScoreComparison.compute(day: dayISO, points: points(for: s))
+    }
+
+    /// A score as a button: a tap opens its card, a long press shows yesterday and the averages.
+    private func scoreButton<Content: View>(_ s: HeroScore, @ViewBuilder label: () -> Content) -> some View {
+        Button { explain(s) } label: { label() }
+            .buttonStyle(.plain)
+            .contextMenu {
+                if let comp = comparison(for: s) {
+                    Section(s.title) {
+                        ForEach(comp.lines, id: \.self) { item in
+                            Text(item)
+                        }
+                    }
+                    Divider()
+                }
+                Button("About \(s.title)") { explain(s) }
+            }
+    }
+
+    /// The day's score next to the person's own usual (the 28 days before), or nil: no score, a score
+    /// still in progress, or too few earlier days.
+    private func usual(for s: HeroScore) -> UsualComparison? {
+        guard let dayISO, !s.inProgress else { return nil }
+        return UsualComparison.compute(day: dayISO, score: s.score, points: points(for: s))
+    }
+
+    private func points(for s: HeroScore) -> [TrendScorePoint] {
+        trends.map { d in
             let value: Int?
             switch s.title {
             case "Readiness": value = d.readiness
@@ -257,31 +301,86 @@ struct ScoreHero: View {
             }
             return TrendScorePoint(iso: d.iso, score: value)
         }
-        return ScoreComparison.compute(day: dayISO, points: points)
     }
 
-    @ViewBuilder private func column(_ s: HeroScore, accessibilitySize: Bool) -> some View {
-        if accessibilitySize {
-            HStack(spacing: Space.m) {
-                ScoreRing(score: s.score, color: s.color, inProgress: s.inProgress, size: 56)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.title).font(.footnote).foregroundStyle(Ink.secondary)
-                    bandLine(s)
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        } else {
-            VStack(spacing: Space.s) {
-                ScoreRing(score: s.score, color: s.color, inProgress: s.inProgress, maxSize: 92)
-                VStack(spacing: 2) {
-                    Text(s.title).font(.footnote).foregroundStyle(Ink.secondary)
-                    bandLine(s)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+    /// The first score: its name, one large number, the band word and the line against the person's usual.
+    /// The line's place is always kept (the learning line, or an empty line), so the layout never shifts.
+    private func leadColumn(_ s: HeroScore) -> some View {
+        VStack(spacing: Space.xs) {
+            Text(s.title.uppercased())
+                .font(.footnote.weight(.medium))
+                .tracking(1.4)
+                .foregroundStyle(Ink.secondary)
+            Text(s.score.map(String.init) ?? "–")
+                .font(DashFont.leadNumber)
+                .foregroundStyle(s.score == nil ? Ink.secondary : Ink.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+            bandLine(s)
+            Text(leadLine(s))
+                .font(DashFont.body)
+                .foregroundStyle(Ink.primary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Space.m)
+                .padding(.vertical, 6)
+                .background(Surface.hairline.opacity(leadLine(s) == " " ? 0 : 0.6), in: Capsule())
+                .padding(.top, Space.xs)
         }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    /// "Compared with you: 5 above your usual", or "Learning your usual: 3 of 7 days" while there are too
+    /// few earlier days, or one space (the line keeps its height) when there is nothing to say.
+    private func leadLine(_ s: HeroScore) -> String {
+        if let u = usual(for: s) { return u.line }
+        if let dayISO, s.score != nil, !trends.isEmpty,
+           let learning = UsualComparison.learningLine(day: dayISO, points: points(for: s)) {
+            return learning
+        }
+        return " "
+    }
+
+    /// A smaller score under the first: the number in the score's ink, its name, and "3 above usual" (or
+    /// the band word when there is no usual yet, or "In progress").
+    private func smallColumn(_ s: HeroScore) -> some View {
+        VStack(spacing: 2) {
+            Text(s.score.map(String.init) ?? "–")
+                .font(DashFont.heroNumber)
+                .foregroundStyle(s.score == nil ? Ink.secondary : s.ink)
+                .opacity(s.inProgress ? inProgressOpacity(colorScheme) : 1)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+            Text(s.title).font(.footnote).foregroundStyle(Ink.secondary)
+            bandLine(s)
+            if let u = usual(for: s) {
+                Text(u.shortLine)
+                    .font(DashFont.caption)
+                    .foregroundStyle(Ink.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    /// Accessibility text sizes: one row per score, its ring beside its name, band and usual line.
+    private func column(_ s: HeroScore) -> some View {
+        HStack(spacing: Space.m) {
+            ScoreRing(score: s.score, color: s.color, inProgress: s.inProgress, size: 56)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.title).font(.footnote).foregroundStyle(Ink.secondary)
+                bandLine(s)
+                if let u = usual(for: s) {
+                    Text(u.shortLine).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
     }
 
     /// The band word in plain ink; a small symbol only when it needs attention.
@@ -340,7 +439,9 @@ struct ScoreHero: View {
     private var spokenLabel: String {
         var parts = [heading]
         for s in scores {
-            parts.append("\(s.title) \(s.score.map(String.init) ?? "no score"), \(s.band.lowercased())")
+            var part = "\(s.title) \(s.score.map(String.init) ?? "no score"), \(s.band.lowercased())"
+            if let u = usual(for: s) { part += ", \(u.shortLine)" }
+            parts.append(part)
         }
         return parts.joined(separator: ". ")
     }

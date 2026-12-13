@@ -1,0 +1,85 @@
+import Foundation
+
+/// "Compared with you": one day's score next to the person's own usual, the line under the big number on
+/// Today. The usual is the median of the scores on the 28 days before the day shown (the day itself never
+/// counts), so one odd morning moves it little. It compares a person only with their own history, never
+/// with other people, and it changes no score: it only reads the numbers the app already shows.
+public struct UsualComparison: Equatable, Sendable {
+    /// Where the day stands next to the usual. The morning tint reads this, never the score itself.
+    public enum Standing: String, Equatable, Sendable {
+        case above, atUsual, below
+    }
+
+    /// The days looked back over.
+    public static let windowDays = 28
+    /// Scored days needed in that window before a usual is shown.
+    public static let minimumDays = 7
+    /// Within this many points of the usual, the day counts as "at your usual" for the tint (the line
+    /// still says the exact difference).
+    public static let nearPoints = 2
+
+    /// The median of the earlier scores, rounded to a whole point (half up).
+    public let usual: Int
+    /// The day's score minus the usual.
+    public let delta: Int
+    /// How many scored days the usual is made from.
+    public let days: Int
+
+    public var standing: Standing {
+        if delta > Self.nearPoints { return .above }
+        if delta < -Self.nearPoints { return .below }
+        return .atUsual
+    }
+
+    /// "Compared with you: 5 above your usual".
+    public var line: String {
+        "Compared with you: \(Self.phrase(delta: delta, usual: "your usual"))"
+    }
+
+    /// The short form beside a smaller score: "3 above usual".
+    public var shortLine: String {
+        Self.phrase(delta: delta, usual: "usual")
+    }
+
+    /// "Your usual is 79, the middle of your last 28 scored days."
+    public var detail: String {
+        "Your usual is \(usual), the middle of your last \(days) scored days."
+    }
+
+    static func phrase(delta: Int, usual: String) -> String {
+        if delta == 0 { return "right at \(usual)" }
+        return "\(abs(delta)) \(delta > 0 ? "above" : "below") \(usual)"
+    }
+
+    /// The comparison for `day`, from days strictly before it and no older than `windowDays` days. Nil when
+    /// the day has no score, the date can't be read, or fewer than `minimumDays` earlier days have a score.
+    public static func compute(day: String, score: Int?, points: [TrendScorePoint]) -> UsualComparison? {
+        guard let score, let target = DayFormatters.parse(day) else { return nil }
+        let earlier: [Int] = points.compactMap { pt in
+            guard let value = pt.score, pt.iso < day, let date = DayFormatters.parse(pt.iso) else { return nil }
+            let daysBack = Int((target.timeIntervalSince(date) / 86_400).rounded())
+            return (1...windowDays).contains(daysBack) ? value : nil
+        }
+        guard earlier.count >= minimumDays else { return nil }
+        let usual = median(earlier)
+        return UsualComparison(usual: usual, delta: score - usual, days: earlier.count)
+    }
+
+    /// While the usual is still being learned: "Learning your usual: 3 of 7 days". Nil once there are enough.
+    public static func learningLine(day: String, points: [TrendScorePoint]) -> String? {
+        guard let target = DayFormatters.parse(day) else { return nil }
+        let have = points.filter { pt in
+            guard pt.score != nil, pt.iso < day, let date = DayFormatters.parse(pt.iso) else { return false }
+            return (1...windowDays).contains(Int((target.timeIntervalSince(date) / 86_400).rounded()))
+        }.count
+        guard have < minimumDays else { return nil }
+        return "Learning your usual: \(have) of \(minimumDays) days"
+    }
+
+    static func median(_ values: [Int]) -> Int {
+        let sorted = values.sorted()
+        let mid = sorted.count / 2
+        if sorted.count % 2 == 1 { return sorted[mid] }
+        return Int((Double(sorted[mid - 1] + sorted[mid]) / 2).rounded(.toNearestOrAwayFromZero))
+    }
+}

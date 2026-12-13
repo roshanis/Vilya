@@ -1,0 +1,86 @@
+"""The cleaner top of Today (cleaner look, part 1): one large Readiness number with the person's own usual
+under it, and nothing lost from the three-ring hero. The rules are RingDiaryCore's (UsualComparisonTests);
+this file checks that the screen uses them and still shows every part, and that the docs say so."""
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+APP = HERE / "ios" / "RingDiary" / "RingDiary"
+CORE = HERE / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore"
+
+
+def _code(path):
+    """A Swift file without its // comments."""
+    return "\n".join(line.split("//", 1)[0] for line in path.read_text().splitlines())
+
+
+def _body(code, head):
+    """The braced body that follows `head` in `code`, braces included."""
+    at = code.index(head)
+    start = code.index("{", at + len(head) - 1)
+    depth = 0
+    for i in range(start, len(code)):
+        depth += {"{": 1, "}": -1}.get(code[i], 0)
+        if depth == 0:
+            return code[start:i + 1]
+    raise AssertionError(head)
+
+
+HERO = _body(_code(APP / "DashboardCards.swift"), "struct ScoreHero: View")
+USUAL = _code(CORE / "UsualComparison.swift")
+
+
+def test_the_hero_keeps_every_part_it_had():
+    # The readings strip, the morning note, the calibrating line, the explainer cards, the long-press
+    # comparisons and VoiceOver's one element with one action per score.
+    for part in ["VitalStrip(vitals: vitals)", "noteView(note)", "CalibratingPill(nights: calibratingNights)",
+                 "ExplainerCard(explainer: r.explainer", "ScoreComparison.compute(day: dayISO",
+                 ".accessibilityLabel(spokenLabel)", 'Button("About \\(s.title)") { explain(s) }',
+                 "bandLine(s)"]:
+        assert part in HERO, part
+    # All three scores are still drawn: the first large, the others smaller, and rows with rings at the
+    # largest text sizes.
+    assert "scoreButton(lead) { leadColumn(lead) }" in HERO
+    assert "scores.dropFirst()" in HERO and "smallColumn(item.element)" in HERO
+    assert "ForEach(scores) { s in scoreButton(s) { column(s) } }" in HERO
+    assert "ScoreRing(score: s.score" in _body(HERO, "func column(_ s: HeroScore)")
+
+
+def test_today_still_passes_three_scores_and_every_card():
+    today = _code(APP / "TodayView.swift")
+    cards = _body(today, "func dayCards(")
+    for title in ["Readiness", "Sleep", "Activity"]:
+        assert f'HeroScore(title: "{title}"' in cards
+        assert f'ScoreDetailCard(title: "{title}"' in cards
+    for card in ["MorningCheckInCard(", "BodyDriftCard(", "LastNightCard(", "VitalsCard(", "ActivityCard(",
+                 "ThroughTheDayCard(", "DailyTimelineCard(", "DailyTagsCard(", "ScoreRevisionNoticeCard(",
+                 "SmartNudgeRow("]:
+        assert card in cards, card
+
+
+def test_the_usual_line_comes_from_the_core_rules_and_never_from_a_score_in_progress():
+    usual = _body(HERO, "func usual(for s: HeroScore)")
+    assert "!s.inProgress" in usual
+    assert "UsualComparison.compute(day: dayISO, score: s.score, points: points(for: s))" in usual
+    lead = _body(HERO, "func leadLine(_ s: HeroScore)")
+    assert "u.line" in lead and "UsualComparison.learningLine(" in lead
+    # The line's place is always kept, so the layout never shifts.
+    assert 'return " "' in lead
+    # No wording of its own on the screen: the sentences are the core's.
+    assert "above your usual" not in HERO and "below" not in HERO
+
+
+def test_the_usual_is_the_persons_own_history_only():
+    assert "static let windowDays = 28" in USUAL and "static let minimumDays = 7" in USUAL
+    assert "pt.iso < day" in USUAL
+    # Display rules only: nothing here stores, syncs or scores.
+    for word in ["import SQLite", "RingKit", "UserDefaults", "FileManager", "URLSession"]:
+        assert word not in USUAL, word
+
+
+def test_the_docs_say_what_the_screen_does():
+    for name in ["README.md", "CHANGELOG.md", "docs/IPHONE.md"]:
+        text = (HERE / name).read_text()
+        assert "Compared with you: 5 above your usual" in text, name
+    iphone = (HERE / "docs" / "IPHONE.md").read_text()
+    assert "Learning your usual: 3 of 7 days" in iphone
+    assert "changes no score" in iphone
