@@ -1495,7 +1495,25 @@ def test_the_report_page_shares_plain_data_without_the_name():
     # roshi-ring #131: Share plain data writes DataExport's two files for the days shown, never with the typed name.
     page = _code(APP / "DoctorReportPage.swift")
     make = _body(page, "func makeDataFiles()")
-    assert "DoctorReportFiles.writeData(shown)" in make and "name" not in make
-    write = _body(page, "static func writeData(_ report: DoctorReport) throws -> [URL]")
+    assert "DoctorReportFiles.writeData(shown, into: dir)" in make and "name" not in make
+    write = _body(page, "static func writeData(_ report: DoctorReport, into dir: URL) throws -> [URL]")
     assert "DataExport.json(report)" in write and "DataExport.csv(report)" in write
-    assert write.count(".completeFileProtection]") == 2 and "folder.appendingPathComponent" in write
+    assert "TempExport.write(into: dir" in write and "FileProtectionType.complete" in write
+    assert ".completeFileProtection]" in write
+
+
+def test_share_files_of_a_closed_page_are_removed_and_never_shown():
+    # Codex's review of #66: each request writes in its own folder (TempExport.write removes it on any failure);
+    # closing the page ends the request, and a request that is no longer current removes only its own folder.
+    page = _code(APP / "DoctorReportPage.swift")
+    for name in ("func makeFiles()", "func makeDataFiles()"):
+        make = _body(page, name)
+        assert "let id = ticket.start()" in make and "show(urls, id: id, dir: dir)" in make
+        assert "files =" not in make
+    show = _body(page, "private func show(_ urls: [URL]?, id: UUID, dir: URL)")
+    assert show.index("guard ticket.isCurrent(id)") < show.index("DoctorReportFiles.remove(dir)") < show.index("files = urls")
+    assert "removeAll" not in show
+    assert "ticket.invalidate()" in _body(page, "func cancel()")
+    ended = _body(page, "func sharingEnded()")
+    assert "removeAll" not in ended and "DoctorReportFiles.remove(dir)" in ended
+    assert "TempExport.write(into: dir" in _body(page, "static func write(_ report: DoctorReport, into dir: URL) throws -> [URL]")
