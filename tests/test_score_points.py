@@ -72,6 +72,7 @@ def test_the_overnight_sentence_reads_only_what_the_page_already_has():
     cards = _code(APP / "DashboardCards.swift")
     assert "OvernightChange.sentence(" in cards
     assert "trends.filter { $0.iso < dayISO }" in cards
+    assert "guard let dayISO, usualWindowLoaded, let day = trends.first" in cards
     change = _code(CORE / "OvernightChange.swift")
     for word in ["import SQLite", "RingKit", "UserDefaults", "FileManager", "URLSession"]:
         assert word not in change, word

@@ -92,6 +92,19 @@ final class UsualComparisonTests: XCTestCase {
         }
     }
 
+    func testOnlyDaysWhoseWholeWindowWasReadAreCompared() {
+        // 30 calendar days ending today are read: today and yesterday have their 28 earlier days in hand.
+        XCTAssertTrue(UsualComparison.windowIsLoaded(day: "2026-11-29", today: "2026-11-29", loadedDays: 30))
+        XCTAssertTrue(UsualComparison.windowIsLoaded(day: "2026-11-28", today: "2026-11-29", loadedDays: 30))
+        XCTAssertFalse(UsualComparison.windowIsLoaded(day: "2026-11-27", today: "2026-11-29", loadedDays: 30))
+        XCTAssertFalse(UsualComparison.windowIsLoaded(day: "2026-11-04", today: "2026-11-29", loadedDays: 30))
+        // A later day than today, or an unreadable one, is never compared.
+        XCTAssertFalse(UsualComparison.windowIsLoaded(day: "2026-11-30", today: "2026-11-29", loadedDays: 30))
+        XCTAssertFalse(UsualComparison.windowIsLoaded(day: "x", today: "2026-11-29", loadedDays: 30))
+        // With more days read, older days are compared too.
+        XCTAssertTrue(UsualComparison.windowIsLoaded(day: "2026-11-01", today: "2026-11-29", loadedDays: 58))
+    }
+
     func testStepsSoFarReplaceAnActivityScoreOnlyWhileInProgress() {
         XCTAssertEqual(TodayHeroWording.stepsSoFar(inProgress: true, steps: 1240), "1,240")
         XCTAssertEqual(TodayHeroWording.stepsSoFar(inProgress: true, steps: 0), "0")

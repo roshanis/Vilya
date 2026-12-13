@@ -172,6 +172,9 @@ struct ScoreHero: View {
     /// The day shown and the trend series, for long-press score comparisons (yesterday, 7-day, 30-day).
     var dayISO: String? = nil
     var trends: [TrendDay] = []
+    /// Today's date as the day list has it. The line against the usual is shown only for a day whose 28
+    /// earlier days are all among `trends` (`UsualComparison.windowIsLoaded`): today and yesterday.
+    var todayISO: String? = nil
     /// The first score's card data (its parts and one-line reason), for "Why this score?". Nil where the
     /// parts are not known (the Mac's summary, the loading placeholder), and then the link is left out.
     var leadBlock: ScoreBlock? = nil
@@ -198,9 +201,10 @@ struct ScoreHero: View {
     }
 
     /// What changed overnight next to the person's own usual (`OvernightChange`), from the day's row of the
-    /// trend series and the nights before it. Nil without that row or with too little history.
+    /// trend series and the nights before it. Nil without that row, with too little history, or for a day
+    /// whose 28 earlier days were not all read (as the usual line).
     private var overnightLine: String? {
-        guard let dayISO, let day = trends.first(where: { $0.iso == dayISO }) else { return nil }
+        guard let dayISO, usualWindowLoaded, let day = trends.first(where: { $0.iso == dayISO }) else { return nil }
         let earlier = trends.filter { $0.iso < dayISO }.sorted { $0.iso < $1.iso }.compactMap(\.asleepMinutes)
         return OvernightChange.sentence(
             asleepMinutes: day.asleepMinutes, earlierAsleep: earlier,
@@ -339,8 +343,15 @@ struct ScoreHero: View {
     /// The day's score next to the person's own usual (the 28 days before), or nil: no score, a score
     /// still in progress, or too few earlier days.
     private func usual(for s: HeroScore) -> UsualComparison? {
-        guard let dayISO, !s.inProgress else { return nil }
+        guard let dayISO, !s.inProgress, usualWindowLoaded else { return nil }
         return UsualComparison.compute(day: dayISO, score: s.score, points: points(for: s))
+    }
+
+    /// The day's 28 earlier days are all in `trends` (it holds `DashboardDay.defaultDays` calendar days
+    /// ending today).
+    private var usualWindowLoaded: Bool {
+        guard let dayISO, let todayISO else { return false }
+        return UsualComparison.windowIsLoaded(day: dayISO, today: todayISO, loadedDays: DashboardDay.defaultDays)
     }
 
     private func points(for s: HeroScore) -> [TrendScorePoint] {
@@ -359,7 +370,8 @@ struct ScoreHero: View {
     /// The first score: its name, one large number, the band word and the line against the person's usual.
     /// The line's place is always kept (the learning line, or an empty line), so the layout never shifts.
     private func leadColumn(_ s: HeroScore) -> some View {
-        VStack(spacing: Space.xs) {
+        let line = leadLine(s)
+        return VStack(spacing: Space.xs) {
             Text(s.title.uppercased())
                 .font(.footnote.weight(.medium))
                 .tracking(1.4)
@@ -371,14 +383,14 @@ struct ScoreHero: View {
                 .minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
             bandLine(s)
-            Text(leadLine(s))
+            Text(line)
                 .font(DashFont.body)
                 .foregroundStyle(Ink.primary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Space.m)
                 .padding(.vertical, 6)
-                .background(Surface.hairline.opacity(leadLine(s) == " " ? 0 : 0.6), in: Capsule())
+                .background(Surface.hairline.opacity(line == " " ? 0 : 0.6), in: Capsule())
                 .padding(.top, Space.xs)
         }
         .frame(maxWidth: .infinity)
@@ -389,7 +401,7 @@ struct ScoreHero: View {
     /// few earlier days, or one space (the line keeps its height) when there is nothing to say.
     private func leadLine(_ s: HeroScore) -> String {
         if let u = usual(for: s) { return u.line }
-        if let dayISO, s.score != nil, !trends.isEmpty,
+        if let dayISO, s.score != nil, !trends.isEmpty, usualWindowLoaded,
            let learning = UsualComparison.learningLine(day: dayISO, points: points(for: s)) {
             return learning
         }
@@ -432,13 +444,35 @@ struct ScoreHero: View {
 
     /// Accessibility text sizes: one row per score, its ring beside its name, band and usual line.
     private func column(_ s: HeroScore) -> some View {
-        HStack(spacing: Space.m) {
-            ScoreRing(score: s.score, color: s.color, inProgress: s.inProgress, size: 56)
+        let isLead = s.id == scores.first?.id
+        let steps = isLead ? nil : TodayHeroWording.stepsSoFar(inProgress: s.inProgress, steps: s.stepsSoFar)
+        let line = isLead ? leadLine(s) : (usual(for: s)?.shortLine ?? " ")
+        return HStack(spacing: Space.m) {
+            if let steps {
+                // As at standard sizes: the steps so far, never a score that is low only because the day
+                // has just begun.
+                Text(steps)
+                    .font(DashFont.heroNumber)
+                    .foregroundStyle(s.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            } else {
+                ScoreRing(score: s.score, color: s.color, inProgress: s.inProgress, size: 56)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).font(.footnote).foregroundStyle(Ink.secondary)
-                bandLine(s)
-                if let u = usual(for: s) {
-                    Text(u.shortLine).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                if steps != nil {
+                    Text(TodayHeroWording.stepsSoFarCaption)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Ink.secondary)
+                } else {
+                    bandLine(s)
+                }
+                if line != " " {
+                    Text(line)
+                        .font(DashFont.caption)
+                        .foregroundStyle(Ink.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
