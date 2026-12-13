@@ -260,7 +260,7 @@ final class DoctorReportModel: ObservableObject {
 
     /// Makes the two files for the report shown, with the name as typed now, then opens the share sheet.
     func makeFiles() {
-        guard case .ready(let shown) = state, !shown.isEmpty, !making else { return }
+        guard case .ready(let shown) = state, !shown.isEmpty, !making, !makingData else { return }
         making = true
         writeFailed = false
         let report = DoctorReport(window: shown.window, made: shown.made, name: name, days: shown.days)
