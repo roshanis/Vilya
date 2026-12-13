@@ -45,4 +45,10 @@ final class CardFoldingTests: XCTestCase {
         XCTAssertEqual(stored, CardFolding.cards.map(\.key).joined(separator: ","))
         XCTAssertNil(stored.rangeOfCharacter(from: .decimalDigits))
     }
+
+    func testAnActivityStillInProgressShowsNoScoreOnItsFoldedLine() {
+        XCTAssertEqual(CardFolding.scoreSummary(score: 7, label: "In progress", inProgress: true), "In progress")
+        XCTAssertEqual(CardFolding.scoreSummary(score: 7, label: "", inProgress: true), "No score")
+        XCTAssertEqual(CardFolding.scoreSummary(score: 72, label: "Fair"), "72 · Fair")
+    }
 }

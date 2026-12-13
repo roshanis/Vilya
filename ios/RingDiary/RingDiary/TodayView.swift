@@ -376,7 +376,8 @@ struct TodayView: View {
             }
             .id("Sleep")
             FoldCard(key: "Activity", summary: CardFolding.scoreSummary(
-                score: page.activity.score, label: activityLabel.text), alwaysOpen: open) {
+                score: page.activity.score, label: activityLabel.text, inProgress: activityLabel.muted),
+                     alwaysOpen: open) {
                 ScoreDetailCard(title: "Activity", block: page.activity, color: Metric.activity,
                                 ink: Metric.activityInk, label: activityLabel.text, inProgress: activityLabel.muted)
             }

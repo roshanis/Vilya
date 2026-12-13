@@ -39,8 +39,10 @@ public enum CardFolding {
     }
 
     /// A score card's folded value: "98 · Good", "No score", or the label alone ("In progress").
-    public static func scoreSummary(score: Int?, label: String) -> String {
-        guard let score else { return label.isEmpty ? "No score" : label }
+    public static func scoreSummary(score: Int?, label: String, inProgress: Bool = false) -> String {
+        // A day still in progress shows no score on the folded line, as at the top of Today: the number is
+        // low only because the day has just begun. The steps are on the "Steps and movement" line.
+        guard let score, !inProgress else { return label.isEmpty ? "No score" : label }
         return label.isEmpty ? "\(score)" : "\(score) · \(label)"
     }
 
