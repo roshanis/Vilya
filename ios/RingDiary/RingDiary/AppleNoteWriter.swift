@@ -72,8 +72,9 @@ enum AppleNoteWriter {
     private static func ask(_ payload: String) async throws -> String {
         let session = LanguageModelSession(model: SystemLanguageModel.default,
                                            instructions: AppleNoteWording.chosen)
-        // samplingMode: is the label from iOS 26.0 on; sampling: is deprecated (iPhoneOS 27.2 SDK).
-        let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: AppleNoteWording.maxReplyTokens)
+        // sampling: is the label every SDK from iOS 26 has. The iPhoneOS 27.2 SDK adds samplingMode: and
+        // only warns about this one; Xcode 26 (the build check) does not know samplingMode: at all.
+        let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: AppleNoteWording.maxReplyTokens)
         return try await session.respond(to: payload, options: options).content
     }
 #endif
