@@ -46,7 +46,8 @@ def test_export_csv_blocks_path_traversal_and_neutralizes_formulas_and_sets_0600
         db.close()
 
 
-def test_import_phone_backup_rejects_gzip_bomb_and_invalid_rows(tmp_path):
+def test_import_phone_backup_rejects_gzip_bomb_and_invalid_rows(tmp_path, capsys):
+    assert import_phone_backup.MAX_DECOMPRESSED_BYTES == 4 * 1024 * 1024 * 1024
     target_db = tmp_path / "target.db"
     store.connect(str(target_db)).close()
 
@@ -57,8 +58,9 @@ def test_import_phone_backup_rejects_gzip_bomb_and_invalid_rows(tmp_path):
     with pytest.raises(import_phone_backup.ImportErrorRefused) as excinfo:
         import_phone_backup.import_backup(target_db, bomb, max_decompressed_bytes=64 * 1024)
     assert excinfo.value.code == "too_large"
+    assert "import limit" in str(excinfo.value) and "nothing was changed" in str(excinfo.value)
 
-    # 2) Unsafe sample kind and non-integer battery percent are skipped during import
+    # 2) Unsafe sample kind and non-integer battery percent are skipped and explicitly reported
     src_db_path = tmp_path / "ring-phone-2026-11-17.db"
     src_db = store.connect(str(src_db_path))
     try:
@@ -76,31 +78,49 @@ def test_import_phone_backup_rejects_gzip_bomb_and_invalid_rows(tmp_path):
     finally:
         src_db.close()
 
+    rc = import_phone_backup.main([str(src_db_path), "--db", str(target_db), "--dry-run"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "left out:" in out
+    assert "1 samples row with invalid kind" in out
+    assert "1 battery_log row with invalid percent" in out
+
     report = import_phone_backup.import_backup(target_db, src_db_path)
     assert report["tables"]["samples"]["added"] == 1
     assert report["tables"]["samples"]["skipped"] == 1
     assert report["tables"]["battery_log"]["added"] == 1
     assert report["tables"]["battery_log"]["skipped"] == 1
+    assert report["skipped_reasons"] == {
+        "samples row with invalid kind": 1,
+        "battery_log row with invalid percent": 1,
+    }
 
 
-def test_morning_note_rejects_symlink_and_group_writable_settings(tmp_path):
+def test_morning_note_rejects_symlink_and_group_writable_settings(tmp_path, capsys):
     real = tmp_path / "real.json"
     real.write_text('{"engine": "plain", "notify": true}', encoding="utf-8")
     os.chmod(real, 0o600)
     data, err = morning_note.load_settings(real)
     assert err is None and data["engine"] == "plain"
+    assert morning_note.settings_problem(real) is None
 
-    # Group/world-writable settings file is refused
+    # Group/world-writable settings file is refused with a specific chmod message
     os.chmod(real, 0o664)
+    why_perm = morning_note.settings_problem(real)
+    assert why_perm and "writable by group or others" in why_perm and "chmod 600" in why_perm
     data, err = morning_note.load_settings(real)
     assert data is None and err == "setting_unreadable"
+    assert "writable by group or others" in capsys.readouterr().err
     os.chmod(real, 0o600)
 
-    # Symlinked settings file is refused
+    # Symlinked settings file is refused with a specific symlink message
     link = tmp_path / "link.json"
     link.symlink_to(real)
+    why_link = morning_note.settings_problem(link)
+    assert why_link and "symbolic link" in why_link
     data, err = morning_note.load_settings(link)
     assert data is None and err == "setting_unreadable"
+    assert "symbolic link" in capsys.readouterr().err
 
 
 def test_make_decode_golden_replaces_eval_with_safe_ast_evaluator():
@@ -131,6 +151,8 @@ def test_shell_scripts_and_dashboard_hardening():
     backup = (ROOT / "backup_db.sh").read_text(encoding="utf-8")
     assert "umask 077" in backup
     assert "RING_DISABLE_ICLOUD" in backup
+    assert "RING_DISABLE_ICLOUD=1" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "RING_DISABLE_ICLOUD=1" in (ROOT / "docs" / "PRIVACY.md").read_text(encoding="utf-8")
 
     install = (ROOT / "autosync_install.sh").read_text(encoding="utf-8")
     assert "xml_esc()" in install

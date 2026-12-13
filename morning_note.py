@@ -70,36 +70,53 @@ USAGE = "Use one of: --enable, --enable-plain, --disable."
 
 # ---------------------------------------------------------------- the switch
 
+def settings_problem(path: Path | None = None) -> str | None:
+    """Plain-language reason `morning-note.local.json` cannot be used, or None when absent or valid."""
+    path = SETTINGS_FILE if path is None else path
+    if not path.exists() and not path.is_symlink():
+        return None
+    try:
+        st = os.lstat(path)
+        if path.is_symlink():
+            return f"{path.name} is a symbolic link; replace it with a regular file (mode 0600)."
+        if not os.path.isfile(path):
+            return f"{path.name} is not a regular file."
+        if hasattr(os, "getuid") and st.st_uid != os.getuid():
+            return f"{path.name} is not owned by the current user."
+        if st.st_mode & 0o022:
+            return f"{path.name} is writable by group or others (run: chmod 600 {path.name})."
+        raw = path.read_bytes()
+        if len(raw) > SETTINGS_MAX_BYTES:
+            return f"{path.name} is larger than {SETTINGS_MAX_BYTES} bytes."
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict) or data.get("engine") not in ENGINES:
+            return f"{path.name} has an unsupported engine setting."
+        if "model" in data and not (isinstance(data["model"], str) and _MODEL_SETTING_RE.fullmatch(data["model"])):
+            return f"{path.name} has an invalid model setting."
+        if "claude_path" in data and not (isinstance(data["claude_path"], str)
+                                          and os.path.isabs(data["claude_path"])):
+            return f"{path.name} has a non-absolute claude_path."
+        if "notify" in data and not isinstance(data["notify"], bool):
+            return f"{path.name} has a non-boolean notify setting."
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError) as exc:
+        return f"{path.name} could not be read: {exc}."
+    return None
+
+
 def load_settings(path: Path | None = None) -> tuple[dict | None, str | None]:
     """(None, None) when the file is absent; (dict, None) when valid;
     (None, "setting_unreadable") when it is there but cannot be used."""
     path = SETTINGS_FILE if path is None else path
     if not path.exists() and not path.is_symlink():
         return None, None
+    why = settings_problem(path)
+    if why is not None:
+        print(f"note: {why}", file=sys.stderr)
+        return None, "setting_unreadable"
     try:
-        st = os.lstat(path)
-        if not os.path.isfile(path) or path.is_symlink():
-            raise ValueError("not a regular file")
-        if hasattr(os, "getuid") and st.st_uid != os.getuid():
-            raise ValueError("owner")
-        if st.st_mode & 0o022:
-            raise ValueError("writable by others")
-        raw = path.read_bytes()
-        if len(raw) > SETTINGS_MAX_BYTES:
-            raise ValueError("too long")
-        data = json.loads(raw.decode("utf-8"))
-        if not isinstance(data, dict) or data.get("engine") not in ENGINES:
-            raise ValueError("engine")
-        if "model" in data and not (isinstance(data["model"], str) and _MODEL_SETTING_RE.fullmatch(data["model"])):
-            raise ValueError("model")
-        if "claude_path" in data and not (isinstance(data["claude_path"], str)
-                                          and os.path.isabs(data["claude_path"])):
-            raise ValueError("claude_path")
-        if "notify" in data and not isinstance(data["notify"], bool):
-            raise ValueError("notify")
+        return json.loads(path.read_bytes().decode("utf-8")), None
     except (OSError, ValueError, UnicodeDecodeError, RecursionError):
         return None, "setting_unreadable"
-    return data, None
 
 
 def _write_switch(content: dict) -> None:
