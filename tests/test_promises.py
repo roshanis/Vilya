@@ -11,6 +11,7 @@ saved months are current, fixed examples at each threshold, the doc lists every 
 tests/test_promises_fixed.py. Thresholds are written here as plain numbers, not read from the code,
 so a changed constant fails a test. Every value is made up.
 """
+import math
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -48,8 +49,8 @@ def last_days(n=6):
 
 
 def in_range(s: dict) -> bool:
-    ok_score = s["score"] is None or (isinstance(s["score"], int) and 0 <= s["score"] <= 100)
-    ok_parts = all(isinstance(v, int) and 0 <= v <= 100 for v in s["parts"].values())
+    ok_score = s["score"] is None or (type(s["score"]) is int and 0 <= s["score"] <= 100)
+    ok_parts = all(type(v) is int and 0 <= v <= 100 for v in s["parts"].values())
     return ok_score and ok_parts
 
 
@@ -130,33 +131,43 @@ def test_S3_a_missing_part_does_not_pull_the_score_down(steps, hours):
     assert only_steps["score"] == both["parts"]["steps"]
 
 
-@MONTHS
-@given(seeds)
-def test_S4_readiness_waits_for_enough_nights(seed):
-    month, get = month_and_get(seed)
-    for d in last_days():
-        day = scores.daily(get, d)
-        r = day["readiness"]
-        hist = [get(d - timedelta(days=i)) for i in range(1, 15)]
+def _valid(v):
+    return isinstance(v, (int, float)) and math.isfinite(v) and v > 0
 
-        def seen(key):
-            return sum(1 for h in hist if h.get(key) is not None)
-        # Still learning while no body reading has 3 nights in the 14 days before.
-        learning = all(seen(k) < 3 for k in ("resting_hr", "hrv_night", "temp_night"))
-        assert r["calibrating"] == learning
-        # Activity balance waits for a week of steps.
-        if seen("steps") < 7:
-            assert "activity_balance" not in r["parts"]
-        # No overnight reading at all: no Readiness number.
-        m = get(d)
-        if all(m[k] is None for k in ("resting_hr", "hrv_night", "temp_night")) and day["sleep"]["score"] is None:
-            assert r["score"] is None
-        # The normal range is only used once it has its nights.
-        for kind in ("hrv", "resting_hr"):
-            rng = r["ranges"][kind]
-            if rng["method"] == "normal_range":
-                assert rng["baseline_nights"] >= 21
-                assert rng["recent_nights"] >= 3
+
+@MONTHS
+@given(seeds, st.integers(1, 40))
+def test_S4_readiness_waits_for_enough_nights(seed, keep_days):
+    """On a full month and on the same month cut to its last `keep_days` days (a new ring), so the
+    learning, few-steps and no-range cases are reached on every run."""
+    month, _ = month_and_get(seed)
+    short = {d: m for d, m in month.items() if (DAY - d).days < keep_days}
+    for get in (gen.metrics_for(month), gen.metrics_for(short)):
+        for d in last_days():
+            day = scores.daily(get, d)
+            r = day["readiness"]
+            hist = [get(d - timedelta(days=i)) for i in range(1, 15)]
+
+            def seen(key):
+                return sum(1 for h in hist if h.get(key) is not None)
+            # Still learning while no body reading has 3 nights in the 14 days before.
+            learning = all(seen(k) < 3 for k in ("resting_hr", "hrv_night", "temp_night"))
+            assert r["calibrating"] == learning
+            # Activity balance waits for a week of steps, and for yesterday's steps.
+            if seen("steps") < 7 or not hist[0].get("steps"):
+                assert "activity_balance" not in r["parts"]
+            # No overnight reading at all: no Readiness number.
+            m = get(d)
+            if all(m[k] is None for k in ("resting_hr", "hrv_night", "temp_night")) and day["sleep"]["score"] is None:
+                assert r["score"] is None
+            # The normal range is used only with 21 valid nights in its 28 and 3 in the last 7 (last
+            # night one of them), counted here from the month itself.
+            for kind, key in (("hrv", "hrv_night"), ("resting_hr", "resting_hr")):
+                vals = [get(d - timedelta(days=i)).get(key) for i in range(35)]
+                recent = sum(_valid(v) for v in vals[:7])
+                base = sum(_valid(v) for v in vals[7:])
+                ready = _valid(vals[0]) and recent >= 3 and base >= 21
+                assert (r["ranges"][kind]["method"] == "normal_range") == ready, (seed, keep_days, d, kind)
 
 
 # ------------------------------------------------------------------ the early-warning nudge
@@ -235,12 +246,13 @@ def test_N6_wording_names_no_illness(nights):
 
 
 @MONTHS
-@given(seeds)
-def test_N7_one_reading_alone_never_nudges(seed):
-    """A night counts as off only with MIN_SIGNALS_OFF signals off, so a month where only one
-    reading exists never shows the nudge."""
+@given(seeds, st.sampled_from(["resting_hr", "hrv_night", "temp_night"]))
+def test_N7_one_reading_alone_never_nudges(seed, kept):
+    """A night counts as off only with 2 signals off, so a month where only one kind of reading
+    exists never shows the nudge, whichever kind it is."""
     month, _ = month_and_get(seed)
-    only_temp = {d: {**m, "resting_hr": None, "hrv_night": None} for d, m in month.items()}
-    get = gen.metrics_for(only_temp)
+    gone = [k for k in ("resting_hr", "hrv_night", "temp_night") if k != kept]
+    only_one = {d: {**m, **{k: None for k in gone}} for d, m in month.items()}
+    get = gen.metrics_for(only_one)
     for d in last_days(6):
         assert body_drift.compute(d, get) is None

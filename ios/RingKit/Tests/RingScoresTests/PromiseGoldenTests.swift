@@ -1,5 +1,5 @@
 // RingScoresTests: the promises (docs/PROMISES.md) on the phone. Golden/promises.json holds forty random
-// made-up months and six short ones (tools/make_promise_golden.py) and what the Mac's scores.py and body_drift.py make of
+// made-up months and six short ones (tools/make_promise_golden.py) and what the Mac's mac/scores.py and mac/body_drift.py make of
 // their last days. Scores.daily and BodyDrift.compute must give exactly the same numbers (S5), and what
 // they give must keep S1, N1 and N2. Synthetic data only.
 import Foundation
@@ -93,8 +93,8 @@ final class PromiseGoldenTests: XCTestCase {
                     XCTAssertEqual(d.headline, wantDrift["headline"].string, ctx)
                     XCTAssertEqual(d.doctorLine, wantDrift["doctor_line"].string, ctx)
                     // N1 and N2 on the phone's own nudge.
-                    XCTAssertTrue((BodyDrift.minNights...BodyDrift.lookBackNights).contains(d.nights), "N1 \(ctx)")
-                    XCTAssertEqual(!d.doctorLine.isEmpty, d.nights >= BodyDrift.doctorLineNights, "N2 \(ctx)")
+                    XCTAssertTrue((3...14).contains(d.nights), "N1 \(ctx)")   // the promise's numbers, not the code's
+                    XCTAssertEqual(!d.doctorLine.isEmpty, d.nights >= 5, "N2 \(ctx)")
                     nudges += 1
                     if !d.doctorLine.isEmpty { doctorLines += 1 }
                 }
