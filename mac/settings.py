@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: MIT
 """The Mac's settings: settings.local.json in the project folder (git-ignored, like every *.local.json).
 
-What it holds (both parts are optional; anything left out keeps its default):
+What it holds (the logging part is optional; anything left out keeps its default):
 
     {
       "schema": 1,
-      "logging": {"heart_rate": {"enabled": true, "interval_min": 30}, "spo2": {"enabled": false}},
-      "icloud_backup": true
+      "logging": {"heart_rate": {"enabled": true, "interval_min": 30}, "spo2": {"enabled": false}}
     }
 
 - "logging": what the ring measures on its own. Each state is true or false; the heart-rate interval
   is one of 5, 10, ... 60 minutes. The sync re-applies it every time (a dead battery can reset it).
-- "icloud_backup": whether backup_db.sh also copies the backups and today.json into iCloud Drive.
+- "icloud_backup": left from the old iCloud Drive copy, which was removed with the Mac-only extras
+  (AGENTS.md). A file that still has it is read as before; the value is no longer used.
 
 Change it with ./vilya settings (no need to open the file):
 
@@ -19,16 +19,13 @@ Change it with ./vilya settings (no need to open the file):
     ./vilya settings heart-rate 15         heart rate every 15 minutes (5, 10, ... 60)
     ./vilya settings heart-rate off        heart rate logging off (on turns it back on)
     ./vilya settings spo2 off              also: stress, hrv, temperature (on or off)
-    ./vilya settings icloud off            keep backups on this Mac only
-    ./vilya settings reset                 back to the defaults; never turns the iCloud copy on
+    ./vilya settings reset                 back to the defaults
 
 A settings file that cannot be used (also: a link to another file, or one other users can change) is
 never guessed at: the sync then leaves the ring's settings as
-they are (and still reads the history), and the backup skips the iCloud copy (the local copy is still
-made). Both say why.
+they are (and still reads the history), and says why.
 
-This module imports nothing for Bluetooth, so backup_db.sh can ask it about iCloud:
-    python mac/settings.py icloud-check    exits 0 for on, 1 for off, 2 (printing why) for a broken file
+This module imports nothing for Bluetooth.
 """
 from __future__ import annotations
 
@@ -55,15 +52,14 @@ DEFAULT_LOGGING = {
     "hrv": {"enabled": True},
     "temperature": {"enabled": True},
 }
-DEFAULT_ICLOUD = True
 # Same names as read_connected.PREFS and the same intervals as read_connected.HR_INTERVALS_OK
 # (docs/PROTOCOL.md); a test keeps them equal. Kept here so this module never imports Bluetooth code.
 LOGGING_NAMES = tuple(DEFAULT_LOGGING)
 HR_INTERVALS_OK = range(5, 61, 5)
-ICLOUD_ON, ICLOUD_OFF, BROKEN = 0, 1, 2  # exit codes of `settings.py icloud-check`
+BROKEN = 2  # exit code for a broken file or a wrong value
 # What a person types after ./vilya settings, and the setting it means.
 TYPED_NAMES = {"heart-rate": "heart_rate", "spo2": "spo2", "stress": "stress", "hrv": "hrv",
-               "temperature": "temperature", "icloud": "icloud_backup"}
+               "temperature": "temperature"}
 
 
 class SettingsProblem(ValueError):
@@ -105,7 +101,7 @@ def read_file(path: Path | None = None) -> dict:
         return {}
     except OSError as e:
         raise SettingsProblem(f"{path.name} cannot be read ({getattr(e, 'strerror', None) or e})")
-    # It decides what is written to the ring and what goes to iCloud: only a plain file that only you can change.
+    # It decides what is written to the ring: only a plain file that only you can change.
     if stat.S_ISLNK(st.st_mode):
         raise SettingsProblem(f"{path.name} is a link to another file, which is not used")
     if not stat.S_ISREG(st.st_mode):
@@ -129,8 +125,6 @@ def read_file(path: Path | None = None) -> dict:
     unknown = sorted(set(data) - {"schema", "logging", "icloud_backup"})
     if unknown:
         raise SettingsProblem(f"{path.name}: {', '.join(map(repr, unknown))} is not a setting")
-    if "icloud_backup" in data and type(data["icloud_backup"]) is not bool:
-        raise SettingsProblem(f'{path.name}: "icloud_backup" must be true or false')
     if "logging" in data:
         problems = profile_problems(data["logging"])
         if problems:
@@ -148,10 +142,6 @@ def logging_profile(path: Path | None = None) -> dict:
     if problems:
         raise SettingsProblem("; ".join(problems))
     return out
-
-
-def icloud_backup(path: Path | None = None) -> bool:
-    return read_file(path).get("icloud_backup", DEFAULT_ICLOUD)
 
 
 def write_file(data: dict, path: Path | None = None) -> None:
@@ -178,12 +168,6 @@ def change(typed_name: str, value: str, path: Path | None = None) -> str:
     value = value.lower()
     data = read_file(path)  # a broken file is reported, never overwritten
     data.setdefault("schema", 1)
-    if name == "icloud_backup":
-        if value not in ("on", "off"):
-            raise WrongValue("icloud takes on or off")
-        data["icloud_backup"] = value == "on"
-        write_file(data, path)
-        return f"iCloud Drive copy of the backups: {value}"
     logging = data.setdefault("logging", {})
     entry = dict(logging.get(name, {}))
     if value in ("on", "off"):
@@ -212,39 +196,27 @@ def show(path: Path | None = None) -> str:
     profile = logging_profile(path)
     rows = [f"  {typed:<12} {describe(name, profile[name])}" for typed, name in TYPED_NAMES.items()
             if name in profile]
-    rows.append(f"  {'icloud':<12} {'on' if icloud_backup(path) else 'off'}")
     where = "settings.local.json" if (SETTINGS_FILE if path is None else Path(path)).exists() else "defaults"
     return f"Mac settings ({where}):\n" + "\n".join(rows)
 
 
 def reset(path: Path | None = None) -> str:
-    """Back to the defaults, except that reset never turns the iCloud copy on: an opt-out is kept, and
-    when the file is damaged (the old choice can't be read) the copy stays off. Turning it on is always
-    its own step: ./vilya settings icloud on."""
-    try:
-        was_on = icloud_backup(path)
-        why = "" if was_on else " (kept off, as you had it)"
-    except SettingsProblem:
-        was_on, why = False, " (kept off: the old settings could not be read)"
-    write_file({"schema": 1} if was_on else {"schema": 1, "icloud_backup": False}, path)
-    tail = "" if was_on else "\nTo copy backups to iCloud Drive again: ./vilya settings icloud on"
-    return f"Settings are back to the defaults; iCloud copy {'on' if was_on else 'off'}{why}.\n{show(path)}{tail}"
+    """Back to the defaults (also from a file that cannot be read)."""
+    write_file({"schema": 1}, path)
+    return f"Settings are back to the defaults.\n{show(path)}"
 
 
 USAGE = """Usage: ./vilya settings [NAME VALUE | reset]
   ./vilya settings                    show every setting
   ./vilya settings heart-rate 15      every 5, 10, ... 60 minutes; or on / off
   ./vilya settings spo2 off           also stress, hrv, temperature: on / off
-  ./vilya settings icloud off         backups stay on this Mac only
-  ./vilya settings reset              back to the defaults (never turns the iCloud copy on)
+  ./vilya settings reset              back to the defaults
 These are the Mac's settings. The iPhone app has its own, on its Ring tab."""
 
 
 def main(argv: list[str] | None = None, path: Path | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     try:
-        if args == ["icloud-check"]:
-            return ICLOUD_ON if icloud_backup(path) else ICLOUD_OFF
         if not args or args == ["show"]:
             print(show(path))
             return 0
@@ -263,8 +235,8 @@ def main(argv: list[str] | None = None, path: Path | None = None) -> int:
         print(f"settings: {e}. Nothing was changed.", file=sys.stderr)
         return BROKEN
     except SettingsProblem as e:
-        print(f"settings: {e}. To start again from the defaults: ./vilya settings reset "
-              "(it keeps the iCloud copy off unless it was clearly on)", file=sys.stderr)
+        print(f"settings: {e}. To start again from the defaults: ./vilya settings reset",
+              file=sys.stderr)
         return BROKEN
 
 

@@ -1,18 +1,12 @@
-"""Unified CLI entry point for Vilya (Roshi Ring) on macOS.
+"""Command line for the Mac side of Vilya (Roshi Ring).
 
-Wraps the existing scripts under one memorable command without changing or breaking any
-individual script:
-  ./vilya demo [--open]            build synthetic demo dashboard (no ring needed)
+The iPhone app is the product; on a Mac only the spare manual sync and a few tools are left
+(AGENTS.md):
   ./vilya pin                      pin the ring this Mac may sync
-  ./vilya sync [args...]           sync ring -> ring.db -> backup -> dashboard
-  ./vilya dashboard [args...]      rebuild dashboard.html from ring.db
-  ./vilya doctor                   read-only setup check (safe to paste in bug reports)
-  ./vilya backup [args...]         run verified gzipped local + iCloud backup
-  ./vilya export [args...]         export readings, sleep, battery & scores to CSV
-  ./vilya note [args...]           manage morning note settings / status
-  ./vilya import-phone <path>      add-only import of a phone backup (.db or .db.gz)
+  ./vilya sync [args...]           sync ring -> ring.db -> verified local backup
+  ./vilya backup                   verified gzipped local backup of ring.db
+  ./vilya settings [NAME VALUE]    show or change the ring logging settings the Mac sync writes
   ./vilya probe [--json]           sanitized environment report (no paths, names, or readings)
-  ./vilya settings [NAME VALUE]    show or change the Mac's settings (ring logging, iCloud copy)
 """
 from __future__ import annotations
 
@@ -61,15 +55,6 @@ def probe_report() -> dict:
     }
 
 
-def _cmd_demo(args: list[str]) -> int:
-    open_after = "--open" in args
-    rest = [a for a in args if a != "--open"]
-    rc = _run([_python_bin(), str(MAC / "build_dashboard.py"), "--demo", *rest])
-    if rc == 0 and open_after and platform.system() == "Darwin":
-        _run(["open", str(HERE / "demo-dashboard.html")])
-    return rc
-
-
 def _cmd_sync(args: list[str]) -> int:
     if args:
         return _run([_python_bin(), str(MAC / "ring_sync.py"), *args])
@@ -80,31 +65,8 @@ def _cmd_pin(args: list[str]) -> int:
     return _run([_python_bin(), str(MAC / "read_connected.py"), "--pin", *args])
 
 
-def _cmd_dashboard(args: list[str]) -> int:
-    return _run([_python_bin(), str(MAC / "build_dashboard.py"), *args])
-
-
-def _cmd_doctor(args: list[str]) -> int:
-    return _run([_python_bin(), str(MAC / "doctor.py"), *args])
-
-
 def _cmd_backup(args: list[str]) -> int:
     return _run(["zsh", str(SCRIPTS / "backup_db.sh"), *args])
-
-
-def _cmd_export(args: list[str]) -> int:
-    return _run([_python_bin(), str(MAC / "export_csv.py"), *args])
-
-
-def _cmd_note(args: list[str]) -> int:
-    return _run([_python_bin(), str(MAC / "morning_note.py"), *args])
-
-
-def _cmd_import_phone(args: list[str]) -> int:
-    if str(MAC) not in sys.path:
-        sys.path.insert(0, str(MAC))
-    import import_phone_backup
-    return import_phone_backup.main(args)
 
 
 def _cmd_settings(args: list[str]) -> int:
@@ -129,17 +91,11 @@ def _cmd_probe(args: list[str]) -> int:
 
 
 COMMANDS = {
-    "demo": ("Build synthetic demo dashboard (no ring needed)", _cmd_demo),
     "pin": ("Pin the ring this Mac may sync", _cmd_pin),
-    "sync": ("Sync ring history, back up, and update dashboard", _cmd_sync),
-    "dashboard": ("Rebuild dashboard.html from ring.db", _cmd_dashboard),
-    "doctor": ("Run read-only setup check", _cmd_doctor),
-    "backup": ("Create verified gzipped local and iCloud backup", _cmd_backup),
-    "export": ("Export readings, sleep, battery, and scores to CSV", _cmd_export),
-    "note": ("Manage the morning note", _cmd_note),
-    "import-phone": ("Add-only import of a phone backup (.db or .db.gz) into ring.db", _cmd_import_phone),
+    "sync": ("Sync ring history, then make a verified local backup", _cmd_sync),
+    "backup": ("Make a verified gzipped local backup of ring.db", _cmd_backup),
     "probe": ("Print sanitized environment info for compatibility reports", _cmd_probe),
-    "settings": ("Show or change the Mac's settings (ring logging, iCloud copy)", _cmd_settings),
+    "settings": ("Show or change the ring logging settings the Mac sync writes", _cmd_settings),
 }
 
 
