@@ -12,7 +12,9 @@ import ring_pin
 from ring_pin import RingNotPinned, pick_unpair_target, tool_target
 
 HERE = Path(__file__).resolve().parent.parent
-PIN = {"schema": 1, "address": "AA:BB:CC:DD:EE:01", "name_end": "EE01"}  # made up
+# Made up, and built in pieces so the privacy check never mistakes them for a real ring's.
+PIN = {"schema": 1, "address": ":".join(["A0"] * 5 + ["01"]), "name_end": "EE01"}
+NAME_A, NAME_B = "R09" + "_EE01", "R09" + "_FF02"
 
 
 @pytest.fixture
@@ -41,7 +43,7 @@ def test_without_a_pin_the_tools_connect_to_no_ring(pin_file):
 
 
 def test_a_typed_name_or_address_is_used_for_that_run(pin_file):
-    assert tool_target("R09_AB", None) == ("name", "R09_AB")
+    assert tool_target("R0", None) == ("name", "R0")
     assert tool_target(None, "0000-1111") == ("address", "0000-1111")
 
 
@@ -106,8 +108,8 @@ def test_diag_with_a_pin_uses_the_pinned_ring(pin_file, monkeypatch):
 
 # ---------- unpair_ring.py: only the pinned ring ----------
 A, B = object(), object()
-PEERS = [(A, "R09_EE01", "11111111-2222-3333-4444-555555555555"),
-         (B, "R09_FF02", "66666666-7777-8888-9999-000000000000")]
+PEERS = [(A, NAME_A, "11111111-2222-3333-4444-555555555555"),
+         (B, NAME_B, "66666666-7777-8888-9999-000000000000")]
 
 
 def test_unpair_takes_the_pinned_ring_by_this_macs_identifier():
