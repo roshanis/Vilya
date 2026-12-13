@@ -45,6 +45,23 @@ and to every pull request, however small:
 
 A pull request without these is sent back or reworked before it merges.
 
+## Promises
+
+`docs/PROMISES.md` lists the rules the scores and the early-warning
+nudge must always keep (for example "every score is 0 to 100 or blank"
+and "the nudge never shows before 3 nights in a row").
+`tests/test_promises.py`, `tests/test_promises_fixed.py` and the phone's
+`PromiseGoldenTests` check them.
+
+- Never weaken, skip or delete a promise test to make a change pass.
+- If a change really needs a promise to change, say so at the top of
+  the pull request. It needs the repository owner's OK in a comment of
+  their own, and `docs/PROMISES.md` and its tests change in the same
+  pull request.
+- After a deliberate change to `mac/scores.py` or `mac/body_drift.py`, run
+  `tools/make_promise_golden.py` and check the phone's copy gives the
+  same numbers.
+
 ## Cross-review before merge
 
 No coding agent reviews its own pull request alone. Before Claude merges
@@ -67,6 +84,38 @@ agents who did not author it:
 - When a reviewer agent does not answer, the pull request waits; only
   the repository owner may waive a missing review, in a comment of
   their own.
+
+## The iPhone app is the product; the Mac code is frozen
+
+The iPhone app (`ios/`) does the whole job on its own. Do **not** add new
+features that only work on the Mac. The Python in `mac/` stays for two
+reasons only:
+
+- **Reference copy.** These modules are what the phone's Swift is checked
+  against, through the golden files (`tools/make_*_golden.py`) and the
+  promise tests. Change them only together with the matching Swift and
+  the golden files: `mac/parsers.py`, `mac/ingest.py`, `mac/store.py`,
+  `mac/scores.py`, `mac/battery_stats.py`, `mac/body_drift.py`,
+  `mac/ring_guard.py`, `mac/note_facts.py`, `mac/note_ai.py`,
+  `mac/demo_data.py`, and the numbers in `mac/build_dashboard.py`
+  (`build_data`, `day_baseline`).
+- **Spare manual sync.** `./vilya pin` and `./vilya sync`
+  (`mac/ring_client.py`, `mac/ring_pin.py`, `mac/read_connected.py`,
+  `mac/ring_sync.py`) stay as a frozen spare that can read the ring's
+  last week from a Mac if the phone app ever cannot. Ring research tools
+  (`tools/probe.py`, `tools/diag.py`, `tools/scan.py`) stay too.
+
+Everything else on the Mac side is frozen and will be removed in a later
+pull request: the automatic morning sync (`scripts/auto_sync.sh`, the
+launchd installers, `RingSync.app` and its launcher, the link logger),
+the iCloud Drive copy in `scripts/backup_db.sh`, the `dashboard.html`
+page (`mac/dashboard_template.html`, `vendor/`), the Mac morning note
+(`mac/morning_note.py`), `mac/doctor.py`, `mac/export_csv.py`,
+`mac/import_phone_backup.py`, `mac/input_listener.py`,
+`scripts/ring_check.sh` and `tools/unpair_ring.py`.
+
+For frozen code, only fix bugs and safety problems. A pull request that
+adds a Mac-only feature is sent back.
 
 ## Content rules
 
