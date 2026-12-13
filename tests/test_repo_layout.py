@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MAC = ROOT / "mac"
 SCRIPTS = ROOT / "scripts"
 PROGRAM_ENDINGS = {".py", ".sh", ".c", ".html", ".txt"}
-TOP_LEVEL_TEXT = {"requirements.txt", "requirements-dev.txt"}
+TOP_LEVEL_TEXT = {"requirements.txt", "requirements-dev.txt", "requirements-diagnostics.txt"}
 
 
 def _tracked() -> list[str]:
