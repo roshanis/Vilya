@@ -105,6 +105,31 @@ struct TodayView: View {
     @State var shownRevision: ScoreRevision? = nil
     @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
+    /// "Check in before the score" (CheckInFirst): the switch, the day skipped, and today's answer as the
+    /// check-in card last reported it.
+    @AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false
+    @AppStorage(CheckInFirst.skippedDayKey) private var checkInSkippedDay = ""
+    @State private var checkInAnswer = CheckInFirst.Answer.unknown
+    /// The day `checkInAnswer` was reported for: it counts for that day only.
+    @State private var checkInAnswerDay: String? = nil
+
+    /// The check-in card's report for `day`. An answer cleared after it was given counts as a skip, so
+    /// numbers already seen are not covered again.
+    private func noteCheckIn(_ answer: CheckInFirst.Answer, day: String) {
+        let was = CheckInFirst.answer(for: day, reportedDay: checkInAnswerDay, reported: checkInAnswer)
+        if CheckInFirst.clearedAfterAnswer(was: was, now: answer) { checkInSkippedDay = day }
+        checkInAnswer = answer
+        checkInAnswerDay = day
+    }
+
+    /// Whether `day`'s numbers wait for the check-in (CheckInFirst), on the dashboard and on the phone
+    /// summary shown before the dashboard is read.
+    private func checkInWaits(day: String, isToday: Bool, demoCheckIn: Bool = false) -> Bool {
+        CheckInFirst.waits(enabled: checkInFirst || demoCheckIn, isToday: isToday,
+                           sample: ring.isDemo && !demoCheckIn,
+                           answer: CheckInFirst.answer(for: day, reportedDay: checkInAnswerDay, reported: checkInAnswer),
+                           skippedDay: checkInSkippedDay, day: day)
+    }
 
     private var sectionSpacing: CGFloat { compactDashboard ? Space.m : Space.xl }
 
@@ -235,7 +260,20 @@ struct TodayView: View {
             PageHeader(title: "Today", subtitle: ring.lastSync.map { RingWording.fromRing(syncedAt: $0.at) },
                        updating: ring.isSyncing)
             banners
-            summaryCards(s, proxy: proxy)
+            // The same check-in decision as the dashboard, so this page never shows the morning's numbers
+            // first. It is today's page by its title; Privacy mode covers it as well.
+            let day = String(WallClock.isoMinute(DashboardDates.fixedNow ?? Date()).prefix(10))
+            let waiting = checkInWaits(day: day, isToday: true)
+            if waiting {
+                MorningCheckInCard(day: day, trends: [], saves: !ring.isDemo, readsFile: !ring.isDemo, waiting: true,
+                                   onAnswer: { noteCheckIn($0, day: day) }, onSkip: { checkInSkippedDay = day })
+            }
+            Group {
+                summaryCards(s, proxy: proxy)
+            }
+            .redacted(reason: (privacyMode || waiting) ? .placeholder : [])
+            .allowsHitTesting(!waiting)
+            .accessibilityHidden(waiting)
         } else if dash.failed {
             PageHeader(title: "Today", subtitle: nil)
             banners
@@ -311,7 +349,21 @@ struct TodayView: View {
             inProgress: DashboardWording.activityInProgress(day: page.iso, today: today, stepsReadAt: ring.stepsAsOf))
         // When today's steps were read, for today's Activity ("As of 07:42"); nil on a past day.
         let stepsAsOf = todaysStepsReadAt(page, today: today)
+        // With "Check in before the score" on, today's page asks first and keeps its numbers covered until
+        // an answer or Skip (CheckInFirst). The sample screen "checkin-first" shows that state.
+        let demoCheckIn = ring.isDemo && model.demoScreen == "checkin-first"
+        let waiting = checkInWaits(day: page.iso, isToday: isToday, demoCheckIn: demoCheckIn)
         VStack(alignment: .leading, spacing: sectionSpacing) {
+            if isToday, waiting {
+                MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
+                                   saves: live && !ring.isDemo, readsFile: !ring.isDemo, waiting: true,
+                                   onAnswer: { noteCheckIn($0, day: page.iso) }, onSkip: { checkInSkippedDay = page.iso })
+                    .id("checkin")
+            }
+            Group {
+            // The clock is read again every minute, so today's page turns to its evening look at 18:00 while
+            // it stays open (and on the first frame back from the background). A past day gets no clock.
+            TimelineView(.everyMinute) { context in
             ScoreHero(heading: screenTitle,
                       scores: [
                           HeroScore(title: "Readiness", score: page.readiness.score, color: Metric.readiness,
@@ -331,16 +383,20 @@ struct TodayView: View {
                       trends: dash.index?.trends ?? [],
                       todayISO: today,
                       leadBlock: page.readiness,
-                      demoExplainer: live ? demoExplainer : nil)
+                      demoExplainer: live ? demoExplainer : nil,
+                      minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? context.date) : nil,
+                      daySteps: page.steps)
+            }
             if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                 ScoreRevisionNoticeCard(revision: rev) {
                     shownRevision = rev
                 }
             }
-            if isToday {
+            if isToday, !waiting {
                 // Near the top, folded to one line once answered (docs/SCORES.md "Morning check-in").
                 MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
-                                   saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+                                   saves: live && !ring.isDemo, readsFile: !ring.isDemo,
+                                   onAnswer: { noteCheckIn($0, day: page.iso) })
                     .id("checkin")
             }
             if live, isToday, !ring.isDemo {
@@ -359,34 +415,66 @@ struct TodayView: View {
                 }
             }
             if let drift = page.drift { BodyDriftCard(drift: drift).id("drift") }
-            ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
-                            ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
-                .id("Readiness")
-            ScoreDetailCard(title: "Sleep", block: page.sleep, color: Metric.sleep, ink: Metric.sleepInk,
-                            label: DashboardWording.scoreLabel(page.sleep.score))
-                .id("Sleep")
-            ScoreDetailCard(title: "Activity", block: page.activity, color: Metric.activity,
-                            ink: Metric.activityInk, label: activityLabel.text, inProgress: activityLabel.muted)
-                .id("Activity")
+            // Under the scores every card is one line until tapped (FoldCard); sample mode shows them all.
+            // Its one screenshot of the folded page is the sample screen "folded".
+            let open = ring.isDemo && model.demoScreen != "folded"
+            FoldCard(key: "Readiness", summary: CardFolding.scoreSummary(
+                score: page.readiness.score, label: DashboardWording.scoreLabel(page.readiness.score)),
+                     alwaysOpen: open) {
+                ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
+                                ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
+            }
+            .id("Readiness")
+            FoldCard(key: "Sleep", summary: CardFolding.scoreSummary(
+                score: page.sleep.score, label: DashboardWording.scoreLabel(page.sleep.score)), alwaysOpen: open) {
+                ScoreDetailCard(title: "Sleep", block: page.sleep, color: Metric.sleep, ink: Metric.sleepInk,
+                                label: DashboardWording.scoreLabel(page.sleep.score))
+            }
+            .id("Sleep")
+            FoldCard(key: "Activity", summary: CardFolding.scoreSummary(
+                score: page.activity.score, label: activityLabel.text, inProgress: activityLabel.muted),
+                     alwaysOpen: open) {
+                ScoreDetailCard(title: "Activity", block: page.activity, color: Metric.activity,
+                                ink: Metric.activityInk, label: activityLabel.text, inProgress: activityLabel.muted)
+            }
+            .id("Activity")
             // The Ring tab's wake-up time, for today's bedtime line only.
-            LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil).id("night")
-            VitalsCard(page: page, isToday: isToday).id("vitals")
-            ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf).id("activity")
-            ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() }).id("day")
-            DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() }).id("timeline")
+            FoldCard(key: "night", alwaysOpen: open) {
+                LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil)
+            }
+            .id("night")
+            FoldCard(key: "vitals", alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
+            FoldCard(key: "activity", summary: CardFolding.stepsSummary(page.steps), alwaysOpen: open) {
+                ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf)
+            }
+            .id("activity")
+            FoldCard(key: "day", alwaysOpen: open) {
+                ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() })
+            }
+            .id("day")
+            FoldCard(key: "timeline", alwaysOpen: open) {
+                DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() })
+            }
+            .id("timeline")
             // The card follows the clock, read again every minute: before the wake-up time, today's card is for
             // yesterday (an evening's tags tapped after midnight). Its day, its nights and whether last night is
             // in all come from that one moment, never from the day the day list was last read on, so a page
             // left open past midnight keeps its own day.
-            TimelineView(.everyMinute) { context in
-                let now = DashboardDates.fixedNow ?? context.date
-                let clockDay = DashboardDates.wallDay(now) ?? today
-                let tags = TagComparison.tagDay(page: page.iso, today: clockDay,
-                                                minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute)
-                DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now),
-                              trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+            FoldCard(key: "tags", alwaysOpen: open) {
+                TimelineView(.everyMinute) { context in
+                    let now = DashboardDates.fixedNow ?? context.date
+                    let clockDay = DashboardDates.wallDay(now) ?? today
+                    let tags = TagComparison.tagDay(page: page.iso, today: clockDay,
+                                                    minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute)
+                    DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now),
+                                  trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+                }
             }
             .id("tags")
+            }
+            .redacted(reason: (privacyMode || waiting) ? .placeholder : [])
+            .allowsHitTesting(!waiting)
+            .accessibilityHidden(waiting)
         }
     }
 
@@ -559,7 +647,8 @@ struct TodayView: View {
     /// Sample mode only: scroll to one part of Today for a screenshot.
     func demoScroll(_ proxy: ScrollViewProxy) async {
         guard model.isDemo, let screen = model.demoScreen,
-              ["note", "scores", "drift", "night", "vitals", "activity", "activity-today", "day", "end"].contains(screen)
+              ["note", "scores", "folded", "drift", "night", "vitals", "activity", "activity-today", "day", "end"]
+                  .contains(screen)
         else { return }
         for _ in 0..<30 where dash.page == nil {
             try? await Task.sleep(for: .milliseconds(100))
@@ -578,7 +667,7 @@ struct TodayView: View {
         case "end": proxy.scrollTo("end", anchor: .bottom)
         // The score cards from the Readiness card down (the hero, now with the vitals strip, is too tall
         // to keep in view as well).
-        case "scores": proxy.scrollTo("Readiness", anchor: .top)
+        case "scores", "folded": proxy.scrollTo("Readiness", anchor: .top)
         case "note": proxy.scrollTo("Sleep", anchor: .top)
         // Today so far: the steps "As of 07:42" (the sample sync) and 07:42 to 10:15 (this screen's sample
         // "now") shaded as not synced yet.
@@ -1065,6 +1154,11 @@ private struct MorningCheckInCard: View {
     let trends: [TrendDay]
     let saves: Bool
     let readsFile: Bool
+    /// Today's numbers are covered until this card is answered or skipped (CheckInFirst).
+    var waiting = false
+    /// Tells Today what is known about the day's answer, after each read and each pick.
+    var onAnswer: (CheckInFirst.Answer) -> Void = { _ in }
+    var onSkip: () -> Void = {}
 
     @State private var contents: MorningCheckInFile.Contents? = nil
     @State private var saveFailed = false
@@ -1126,6 +1220,13 @@ private struct MorningCheckInCard: View {
                     if saveFailed {
                         ChartCaption("That check-in could not be saved. Try again.")
                     }
+                    if waiting {
+                        ChartCaption(CheckInFirst.waitingLine)
+                        Button(CheckInFirst.skip) { onSkip() }
+                            .font(DashFont.body)
+                            .frame(minHeight: 44)
+                            .accessibilityHint(CheckInFirst.spokenCovered)
+                    }
                 }
             } else if contents == .unreadable {
                 VStack(alignment: .leading, spacing: Space.s) {
@@ -1136,11 +1237,19 @@ private struct MorningCheckInCard: View {
             }
         }
         .onAppear { load() }
+        // A new day (midnight with the app open) reads again, so Today learns that day's answer.
+        .onChange(of: day) { _, _ in load() }
     }
 
     private func load() {
         saveFailed = false
         contents = readsFile ? MorningCheckInStore.read() : .none
+        report()
+    }
+
+    private func report() {
+        guard let log = contents?.shownLog else { return onAnswer(.unreadable) }
+        onAnswer(log.feeling(on: day) == nil ? .notYet : .answered)
     }
 
     private func pick(_ feeling: MorningFeeling) {
@@ -1150,12 +1259,14 @@ private struct MorningCheckInCard: View {
         guard saves else {
             contents = .log(log)
             saveFailed = false
+            report()
             return
         }
         do {
             try MorningCheckInFile.save(log, to: try MorningCheckInStore.url(), was: was)
             contents = .log(log)
             saveFailed = false
+            report()
         } catch {
             saveFailed = true
         }

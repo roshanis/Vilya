@@ -125,6 +125,54 @@ final class HistoryImportEdgeTests: XCTestCase {
         try assertRefused(p, .notRingDatabase(missing: requiredTables))
     }
 
+    /// A file whose `samples` is a view over another table (same columns) is refused: each table the import
+    /// reads must be a real table in the file.
+    func testViewInPlaceOfARequiredTableIsRefused() throws {
+        let p = path("ring-2026-11-15.db")
+        do {
+            let db = try SQLiteConnection(path: p)
+            try db.executeScript("""
+                CREATE TABLE hidden (kind TEXT, ts TEXT, value REAL);
+                CREATE VIEW samples AS SELECT kind, ts, value FROM hidden;
+                CREATE TABLE sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
+                CREATE TABLE sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER);
+                CREATE TABLE raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT);
+                CREATE TABLE sync_runs (synced_at TEXT PRIMARY KEY, battery INTEGER, notes TEXT);
+                INSERT INTO hidden VALUES ('hr', '2026-11-15T01:00', 55);
+                """)
+        }
+        try assertRefused(p, .notRingDatabase(missing: ["samples"]))
+    }
+
+    /// A view in place of an optional table is refused too, not taken as an older backup without it.
+    func testViewInPlaceOfAnOptionalTableIsRefused() throws {
+        let p = path("ring-2026-11-15.db")
+        do {
+            let db = try SQLiteConnection(path: p)
+            try db.executeScript("""
+                CREATE TABLE samples (kind TEXT, ts TEXT, value REAL, PRIMARY KEY (kind, ts));
+                CREATE TABLE sleep_sessions (start TEXT PRIMARY KEY, end TEXT, wake_day TEXT);
+                CREATE TABLE sleep_stages (session TEXT, ts TEXT, stage TEXT, minutes INTEGER);
+                CREATE TABLE raw_packets (id INTEGER PRIMARY KEY, synced_at TEXT, label TEXT, hex TEXT);
+                CREATE TABLE sync_runs (synced_at TEXT PRIMARY KEY, battery INTEGER, notes TEXT);
+                CREATE VIEW link_log AS SELECT ts, 1 AS linked FROM samples;
+                """)
+        }
+        try assertRefused(p, .notRingDatabase(missing: ["link_log"]))
+    }
+
+    /// A normal ring file still imports with the view check in place, and the read-only connection does
+    /// not trust the file's schema.
+    func testNormalFileImportsAndSchemaIsNotTrusted() throws {
+        let p = try makeRingFile("ring-2026-11-15.db", rows: 5)
+        let src = try SQLiteConnection.openReadOnly(path: p)
+        XCTAssertEqual(try src.scalar("PRAGMA trusted_schema")?.int, 0)
+        let phone = try RingDatabase.inMemory()
+        let report = try phone.importHistory(fromBackupAt: p, now: now)
+        XCTAssertFalse(report.alreadyImported)
+        XCTAssertEqual(report.tables["samples"]?.added, 5)
+    }
+
     func testMissingColumnIsNotARingDatabase() throws {
         let p = path("ring-2026-11-15.db")
         do {

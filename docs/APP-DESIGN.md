@@ -64,8 +64,8 @@ is easier; nothing outside this target uses them.
 
 ### 2.1 Colour
 
-`Color(light:dark:)` stays as it is. **Marks** are lines, bars, rings and swatches. **Ink** is text only. A metric's or a state's ink
-appears only on a card surface.
+`Color(light:dark:)` stays as it is. **Marks** are lines, bars, rings and swatches. **Ink** is mostly text; the greys also tint small controls
+(buttons, steppers and the selected chip's border). A metric's or a state's ink appears only on a card surface.
 
 ```swift
 enum Metric {               // marks                                   // ink (text)
@@ -99,7 +99,7 @@ enum Surface { // light: page, card and line as on the Mac dashboard; dark: dark
 }
 enum Ink {
     static let primary   = Color(light: 0x17181A, dark: 0xF1F1F2)
-    static let secondary = Color(light: 0x6B6D72, dark: 0xA0A2A8)   // replaces system .secondary for text
+    static let secondary = Color(light: 0x67696E, dark: 0xA0A2A8)   // replaces system .secondary for text
     static let accent    = primary                                   // app tint (see 1)
 }
 ```
@@ -116,7 +116,7 @@ Use `Ink.secondary` instead of `.foregroundStyle(.secondary)` for all text. The 
 | activityInk | 5.26 | 7.72 | | goodInk | 5.16 | 7.42 |
 | heartRateInk | 5.75 | 5.52 | | fairInk | 5.12 | 7.45 |
 | hrvInk | 5.32 | 7.77 | | lowInk | 5.44 | 5.28 |
-| spo2Ink | 5.30 | 6.67 | | Ink.secondary | 5.18 | 6.23 |
+| spo2Ink | 5.30 | 6.67 | | Ink.secondary | 5.49 | 6.23 |
 | stressInk | 6.00 | 6.17 | | | | |
 
 Before this pass the light-mode text was 2.5:1 to 4.0:1 (for example activity 2.52, "Good" 3.19, heart rate 3.96). A metric's
@@ -808,7 +808,8 @@ The owner asked for dark green in place of black. In dark mode these surfaces ar
   and every mark colour (metric, stage and status, at full strength) is 3.2:1 or more. Readiness and "good" are green
   too: they are 7.42:1 on the card. `Ink.primary` and `Ink.secondary` are also drawn on `Surface.track` (the calibrating
   pill, an explainer's "Yours" box, the setup step numbers). In dark mode the track is lighter than the card, and they
-  are 5.2:1 or more on it.
+  are 5.2:1 or more on it. In light mode both are 4.5:1 or more on the track (`Ink.secondary` light was darkened
+  from `#6B6D72` to `#67696E` for this, roshi-ring #118).
 - This sets rule 2 (section 0, "Everything else is greyscale") aside for surfaces. In dark mode the page, the cards, the
   hairlines (card edges, gridlines, dividers) and the empty tracks are dark green, and the prominent button is green in
   both modes while it is enabled (section 7), no longer one of the "black buttons" of section 1. Marks and text keep

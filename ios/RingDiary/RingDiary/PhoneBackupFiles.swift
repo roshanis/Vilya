@@ -1,4 +1,5 @@
 import Foundation
+import RingDiaryCore
 import RingKit
 
 /// The folder the person chose for this phone's backups (Ring tab > Your backups), as RingStore's
@@ -46,7 +47,12 @@ final class PhoneBackupFolderOnDisk: PhoneBackupFolderAccess {
         for attempt in 0..<3 {
             var coordinationError: NSError?
             NSFileCoordinator().coordinate(readingItemAt: marker, options: [], error: &coordinationError) { url in
-                data = try? Data(contentsOf: url)
+                switch CappedRead.read(url) {
+                case .data(let bytes): data = bytes
+                // Far bigger than any marker this app writes: not this install's, read as one that isn't.
+                case .tooBig: data = Data()
+                case .unreadable: data = nil
+                }
             }
             if data != nil { break }
             if attempt < 2 { Thread.sleep(forTimeInterval: 1) }
