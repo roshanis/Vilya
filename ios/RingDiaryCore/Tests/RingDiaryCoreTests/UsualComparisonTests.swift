@@ -1,0 +1,124 @@
+import XCTest
+@testable import RingDiaryCore
+
+final class UsualComparisonTests: XCTestCase {
+    private func points(_ scores: [Int?], endingBefore day: Int = 29, month: String = "2026-11") -> [TrendScorePoint] {
+        // The last score is the day before `day`.
+        scores.enumerated().map { i, s in
+            TrendScorePoint(iso: String(format: "\(month)-%02d", day - scores.count + i), score: s)
+        }
+    }
+
+    func testAboveBelowAndAtUsual() {
+        let pts = points([70, 75, 79, 79, 80, 82, 90])
+        let above = UsualComparison.compute(day: "2026-11-29", score: 84, points: pts)
+        XCTAssertEqual(above?.usual, 79)
+        XCTAssertEqual(above?.delta, 5)
+        XCTAssertEqual(above?.days, 7)
+        XCTAssertEqual(above?.standing, .above)
+        XCTAssertEqual(above?.line, "Compared with you: 5 above your usual")
+        XCTAssertEqual(above?.shortLine, "5 above usual")
+        XCTAssertEqual(above?.detail, "Your usual is 79, the middle of your last 7 scored days.")
+
+        let below = UsualComparison.compute(day: "2026-11-29", score: 71, points: pts)
+        XCTAssertEqual(below?.standing, .below)
+        XCTAssertEqual(below?.line, "Compared with you: 8 below your usual")
+
+        let same = UsualComparison.compute(day: "2026-11-29", score: 79, points: pts)
+        XCTAssertEqual(same?.standing, .atUsual)
+        XCTAssertEqual(same?.line, "Compared with you: right at your usual")
+    }
+
+    func testNearTheUsualKeepsTheExactWordsButNoTint() {
+        let pts = points([79, 79, 79, 79, 79, 79, 79])
+        let near = UsualComparison.compute(day: "2026-11-29", score: 81, points: pts)
+        XCTAssertEqual(near?.standing, .atUsual)
+        XCTAssertEqual(near?.line, "Compared with you: 2 above your usual")
+        XCTAssertEqual(UsualComparison.compute(day: "2026-11-29", score: 82, points: pts)?.standing, .above)
+        XCTAssertEqual(UsualComparison.compute(day: "2026-11-29", score: 76, points: pts)?.standing, .below)
+    }
+
+    func testTheDayItselfAndLaterDaysNeverCount() {
+        var pts = points([80, 80, 80, 80, 80, 80, 80])
+        pts.append(TrendScorePoint(iso: "2026-11-29", score: 10))
+        pts.append(TrendScorePoint(iso: "2026-11-30", score: 10))
+        let c = UsualComparison.compute(day: "2026-11-29", score: 10, points: pts)
+        XCTAssertEqual(c?.usual, 80)
+        XCTAssertEqual(c?.days, 7)
+    }
+
+    func testDaysOlderThanTheWindowNeverCount() {
+        // 28 days of 80 right before the day, and older days of 20 that must be ignored.
+        var pts: [TrendScorePoint] = []
+        for d in 1...31 { pts.append(TrendScorePoint(iso: String(format: "2026-10-%02d", d), score: 20)) }
+        for d in 1...28 { pts.append(TrendScorePoint(iso: String(format: "2026-11-%02d", d), score: 80)) }
+        let c = UsualComparison.compute(day: "2026-11-29", score: 80, points: pts)
+        XCTAssertEqual(c?.usual, 80)
+        XCTAssertEqual(c?.days, 28)
+    }
+
+    func testMissingScoresAreSkippedAndTooFewGivesNothing() {
+        let six = points([80, nil, 80, 80, nil, 80, 80, 80])
+        XCTAssertNil(UsualComparison.compute(day: "2026-11-29", score: 84, points: six))
+        XCTAssertEqual(UsualComparison.learningLine(day: "2026-11-29", points: six), "Learning your usual: 6 of 7 days")
+        let seven = points([80, nil, 80, 80, 80, 80, 80, 80])
+        XCTAssertNotNil(UsualComparison.compute(day: "2026-11-29", score: 84, points: seven))
+        XCTAssertNil(UsualComparison.learningLine(day: "2026-11-29", points: seven))
+        XCTAssertEqual(UsualComparison.learningLine(day: "2026-11-29", points: []), "Learning your usual: 0 of 7 days")
+    }
+
+    func testNoScoreOrUnreadableDayGivesNothing() {
+        let pts = points([80, 80, 80, 80, 80, 80, 80])
+        XCTAssertNil(UsualComparison.compute(day: "2026-11-29", score: nil, points: pts))
+        XCTAssertNil(UsualComparison.compute(day: "not a day", score: 80, points: pts))
+    }
+
+    func testMedianOfAnEvenCountRoundsHalfUp() {
+        XCTAssertEqual(UsualComparison.median([70, 81]), 76)
+        XCTAssertEqual(UsualComparison.median([70, 80]), 75)
+        XCTAssertEqual(UsualComparison.median([3, 1, 2]), 2)
+    }
+
+    func testWordingStaysWellness() {
+        let pts = points([70, 75, 79, 79, 80, 82, 90])
+        for score in [40, 79, 99] {
+            let c = UsualComparison.compute(day: "2026-11-29", score: score, points: pts)!
+            for text in [c.line, c.shortLine, c.detail] {
+                let lower = text.lowercased()
+                for banned in ["normal", "diagnos", "treat", "healthy", "abnormal", "—"] {
+                    XCTAssertFalse(lower.contains(banned), text)
+                }
+            }
+        }
+    }
+
+    func testThreeScoredDaysReadAsLearning() {
+        let three = points([80, 82, 84])
+        XCTAssertNil(UsualComparison.compute(day: "2026-11-29", score: 84, points: three))
+        XCTAssertEqual(UsualComparison.learningLine(day: "2026-11-29", points: three), "Learning your usual: 3 of 7 days")
+    }
+
+    func testOnlyDaysWhoseWholeWindowWasReadAreCompared() {
+        // 30 calendar days ending today are read: today and yesterday have their 28 earlier days in hand.
+        XCTAssertTrue(UsualComparison.windowIsLoaded(day: "2026-11-29", today: "2026-11-29", loadedDays: 30))
+        XCTAssertTrue(UsualComparison.windowIsLoaded(day: "2026-11-28", today: "2026-11-29", loadedDays: 30))
+        XCTAssertFalse(UsualComparison.windowIsLoaded(day: "2026-11-27", today: "2026-11-29", loadedDays: 30))
+        XCTAssertFalse(UsualComparison.windowIsLoaded(day: "2026-11-04", today: "2026-11-29", loadedDays: 30))
+        // A later day than today, or an unreadable one, is never compared.
+        XCTAssertFalse(UsualComparison.windowIsLoaded(day: "2026-11-30", today: "2026-11-29", loadedDays: 30))
+        XCTAssertFalse(UsualComparison.windowIsLoaded(day: "x", today: "2026-11-29", loadedDays: 30))
+        // With more days read, older days are compared too.
+        XCTAssertTrue(UsualComparison.windowIsLoaded(day: "2026-11-01", today: "2026-11-29", loadedDays: 58))
+    }
+
+    func testStepsSoFarReplaceAnActivityScoreOnlyWhileInProgress() {
+        XCTAssertEqual(TodayHeroWording.stepsSoFar(inProgress: true, steps: 1240), "1,240")
+        XCTAssertEqual(TodayHeroWording.stepsSoFar(inProgress: true, steps: 0), "0")
+        XCTAssertNil(TodayHeroWording.stepsSoFar(inProgress: false, steps: 1240))
+        XCTAssertNil(TodayHeroWording.stepsSoFar(inProgress: true, steps: nil))
+        XCTAssertNil(TodayHeroWording.stepsSoFar(inProgress: true, steps: -1))
+        XCTAssertEqual(TodayHeroWording.stepsSoFarCaption, "steps so far")
+        XCTAssertEqual(TodayHeroWording.spokenStepsSoFar(title: "Activity", steps: "1,240"),
+                       "Activity in progress, 1,240 steps so far")
+    }
+}

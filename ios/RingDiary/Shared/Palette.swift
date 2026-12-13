@@ -141,7 +141,9 @@ enum DashFont {
     static let moduleTitle = Font.subheadline.weight(.semibold)
     /// 15, a module's "latest 37", in the metric's ink.
     static let moduleValue = Font.subheadline.monospacedDigit()
-    /// 28, inside the score rings: the largest thing on a card.
+    /// 76, the one large score at the top of Today (at accessibility text sizes the scores are rows instead).
+    static let leadNumber = Font.system(size: 76, weight: .light, design: .rounded).monospacedDigit()
+    /// 28, inside the score rings and the smaller scores at the top of Today.
     static let heroNumber = Font.system(.title, design: .rounded, weight: .semibold).monospacedDigit()
     /// 22, steps, battery, time asleep.
     static let statNumber = Font.system(.title2, design: .rounded, weight: .semibold).monospacedDigit()
