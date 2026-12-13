@@ -30,24 +30,24 @@ def test_five_tier_personalized_rhr_ranges_and_low_taper():
 
     within = S.normal_range("resting_hr", [60.0] * 7 + base)
     assert within["points"] == 100.0
-    assert S.range_text("resting_hr", within).startswith("Within your normal range")
+    assert S.range_text("resting_hr", within).startswith("Within your usual range")
 
     slight_low = S.normal_range("resting_hr", [57.5] * 7 + base)  # 1.5 halves below 59 -> still 100
     assert slight_low["points"] == 100.0
     t_slight = S.range_text("resting_hr", slight_low)
-    assert t_slight.startswith("Slightly below your normal range")
+    assert t_slight.startswith("Slightly below your usual range")
     assert "Check ring fit" not in t_slight
 
     deep_low = S.normal_range("resting_hr", [55.0] * 7 + base)    # 4 halves below 59 -> 2 past grace -> 80
     assert deep_low["points"] == 80.0
     t_deep = S.range_text("resting_hr", deep_low)
-    assert t_deep.startswith("Lower than your normal range")
+    assert t_deep.startswith("Lower than your usual range")
     assert "Check ring fit if unexpected." in t_deep
 
     slight_high = S.normal_range("resting_hr", [62.5] * 7 + base)  # 1.5 halves above 61 -> 70
     assert slight_high["points"] == 70.0
-    assert S.range_text("resting_hr", slight_high).startswith("Slightly above your normal range")
+    assert S.range_text("resting_hr", slight_high).startswith("Slightly above your usual range")
 
     higher = S.normal_range("resting_hr", [64.0] * 7 + base)       # 3 halves above 61 -> 40
     assert higher["points"] == 40.0
-    assert S.range_text("resting_hr", higher).startswith("Higher than your normal range")
+    assert S.range_text("resting_hr", higher).startswith("Higher than your usual range")
