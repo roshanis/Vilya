@@ -43,4 +43,27 @@ final class SleepStagesStateTests: XCTestCase {
     func testKnownStagesMatchTheScores() {
         XCTAssertEqual(SleepStagesState.known, ["light", "deep", "rem", "awake"])
     }
+
+    func testTheChartLeavesUnreadableSpansAsAGap() {
+        // 200 min light, then 45 min of an unknown code, then deep: the unknown span is not drawn as light, and no
+        // step line goes into or out of it.
+        let stages = ["light", "0x05", "deep"]
+        XCTAssertEqual(SleepStagesState.drawnSpans(stages), [0, 2])
+        XCTAssertEqual(SleepStagesState.connectors(stages), [])
+    }
+
+    func testConnectorsJoinOnlyNeighbouringReadableStagesThatDiffer() {
+        let stages = ["light", "deep", "deep", "0x07", "rem", "awake", "light"]
+        XCTAssertEqual(SleepStagesState.drawnSpans(stages), [0, 1, 2, 4, 5, 6])
+        XCTAssertEqual(SleepStagesState.connectors(stages), [1, 5, 6])
+    }
+
+    func testALaterReadOfTheSameNightDrawsEverySpan() {
+        // The same night once the code is read as REM: every span is drawn, with its step lines.
+        let before = ["light", "0x05", "deep"], after = ["light", "rem", "deep"]
+        XCTAssertEqual(SleepStagesState.drawnSpans(before).count, 2)
+        XCTAssertEqual(SleepStagesState.drawnSpans(after), [0, 1, 2])
+        XCTAssertEqual(SleepStagesState.connectors(after), [1, 2])
+        XCTAssertEqual(SleepStagesState.of(totals: ["light": 200, "rem": 45, "deep": 60]), .readable(unknownMinutes: 0))
+    }
 }

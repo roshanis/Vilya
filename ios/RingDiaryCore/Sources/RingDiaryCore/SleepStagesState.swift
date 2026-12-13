@@ -34,6 +34,23 @@ public enum SleepStagesState: Equatable, Sendable {
         return .empty
     }
 
+    /// Whether the app can read this stage name.
+    public static func isKnown(_ stage: String) -> Bool { known.contains(stage) }
+
+    /// Which spans of a night the stage chart draws (indices into `stages`, in order): only stages the app can
+    /// read. An unreadable span leaves a gap, so it is never drawn as light sleep or as awake.
+    public static func drawnSpans(_ stages: [String]) -> [Int] {
+        stages.indices.filter { isKnown(stages[$0]) }
+    }
+
+    /// Where the stage chart draws a step line between two spans (the index of the later span): between two
+    /// neighbouring readable spans of different stages, never into or out of a gap.
+    public static func connectors(_ stages: [String]) -> [Int] {
+        stages.indices.dropFirst().filter { k in
+            isKnown(stages[k - 1]) && isKnown(stages[k]) && stages[k - 1] != stages[k]
+        }
+    }
+
     /// The line the Last night card shows for this case, or nil when the stages speak for themselves.
     public var line: String? {
         switch self {

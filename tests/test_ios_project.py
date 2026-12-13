@@ -1489,3 +1489,13 @@ def test_privacy_lists_every_backup_file():
     for doc in ("docs/PRIVACY.md", "docs/IPHONE.md", "CHANGELOG.md"):
         assert "not on any phone yet" in (HERE / doc).read_text(), doc
 
+
+
+def test_last_night_says_when_its_stages_could_not_be_read():
+    # vilya #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
+    # with some unknown minutes adds the line under the stage totals, and the chart draws only readable spans.
+    cards = _code(APP / "DashboardCards.swift")
+    assert "case .unreadable = SleepStagesState.of(totals: night.totals)" in cards
+    assert cards.count("SleepStagesState.of(totals: night.totals).line") == 2
+    assert "ForEach(Self.drawnSpans(night.spans))" in cards and "ForEach(night.spans)" not in cards
+    assert "SleepStagesState.connectors(spans.map(\\.stage))" in cards
