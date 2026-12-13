@@ -1,0 +1,45 @@
+"""Privacy mode is one switch under Ring tab > Display; Today and Trends have no eye button."""
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+APP = HERE / "ios" / "RingDiary" / "RingDiary"
+
+
+def _read(name: str) -> str:
+    return (APP / name).read_text(encoding="utf-8")
+
+
+def test_no_eye_button_on_today_or_trends():
+    for name in ("TodayView.swift", "TrendsScreen.swift"):
+        text = _read(name)
+        assert '"eye"' not in text and '"eye.slash"' not in text, name
+        assert "privacyMode.toggle()" not in text, name
+        assert "Hide readings" not in text and "Show readings" not in text, name
+
+
+def test_the_switch_is_the_only_control():
+    writers = [p.name for p in sorted(APP.rglob("*.swift"))
+               if "$privacyMode" in p.read_text(encoding="utf-8")
+               or "privacyMode.toggle()" in p.read_text(encoding="utf-8")
+               or "privacyMode =" in p.read_text(encoding="utf-8").replace("privacyMode = false", "")]
+    assert writers == ["RingScreen.swift"]
+    ring = _read("RingScreen.swift")
+    assert 'Toggle("Privacy mode", isOn: $privacyMode)' in ring
+    assert "@AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false" in ring
+    # The note under Display says what it covers and where to turn it off.
+    assert "Privacy mode: covers the scores and readings on Today and Trends until you turn it off here." in ring
+
+
+def test_both_pages_still_cover_their_numbers():
+    today = _read("TodayView.swift")
+    trends = _read("TrendsScreen.swift")
+    for text in (today, trends):
+        assert "@AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false" in text
+    assert today.count("privacyMode") >= 5
+    assert trends.count(".redacted(reason: privacyMode ? .placeholder : [])") == 2
+
+
+def test_docs_say_where_the_switch_is():
+    assert "Ring tab > Display > Privacy mode" in (HERE / "docs" / "IPHONE.md").read_text(encoding="utf-8")
+    assert "no button on Today or Trends" in (HERE / "README.md").read_text(encoding="utf-8")
+    assert "eye button is gone" in (HERE / "CHANGELOG.md").read_text(encoding="utf-8")
