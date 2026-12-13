@@ -1,6 +1,6 @@
 # Privacy
 
-There is no account, no server and no analytics. Your ring data stays on your Mac and in the Roshi Ring app on your iPhone, with four exceptions described below: the Mac's iCloud Drive copy, the phone's backups if you choose a folder for them, the optional AI morning note, and the optional copy of sleep and steps to Apple Health on the iPhone. The two optional ones are off unless you switch them on.
+There is no account, no server and no analytics. Your ring data stays on your Mac and in the Roshi Ring app on your iPhone, with four exceptions described below: the Mac's iCloud Drive copy, the phone's backups if you choose a folder for them, the optional AI morning note, and the optional copy of sleep and steps to Apple Health on the iPhone. The two optional ones are off unless you switch them on. A report for your doctor leaves the phone only when you share it yourself.
 
 ## What is stored, and where
 
@@ -79,6 +79,10 @@ If you turn on Ring tab > Apple Health, Roshi Ring writes the ring's nights (in 
 Once in Health, the data is handled by Health under your own settings. Other apps you allow to read sleep or steps in Health can read it. If Health is set to sync with iCloud, Health copies it to your iCloud account; Apple says Health data is encrypted in iCloud and on the way (support.apple.com/en-us/108779). Apple also says summaries of data that apps save to Health can appear as suggestions in the Journal app.
 
 Turning the switch off stops new writes and keeps what is in Health. "Remove what Roshi Ring sent to Health" deletes all of it and turns sending off, as long as Health still allows the app to write that kind of data. You can always delete it in the Health app yourself. Each phone has its own switch: the second person's phone sends nothing until they turn it on there and allow it.
+
+### Report for your doctor (only when you share it)
+
+Ring tab > Your doctor > Report for your doctor makes a PDF and a FHIR file of the last 30, 60 or 90 days on the phone. The app sends them nowhere: Share report opens the iOS share sheet, and the files go only where you send them from there. Once shared, they are wherever you sent them (an email, a message, a folder, the clinic's system), outside the app's reach. They hold the day-by-day numbers listed in `docs/IPHONE.md` ("Report for your doctor"), the period, and the name if you typed one; no ring name, ring address or other device identifier. The name is not kept. The files are made in the app's temporary folder, protected while the phone is locked, and removed when the share sheet closes and whenever the report page opens or closes.
 
 ### The morning note (off unless you switch it on)
 

@@ -87,6 +87,24 @@ finish() {   # stop the app, then smaller copies, easy to send on
   ls -l "$OUT" "$OUT/small"
 }
 
+if [ -n "${DOCTOR_REPORT:-}" ]; then
+  # Only the Report for your doctor page (sample mode opens the Ring tab, scrolls to the row and opens the
+  # page in a sheet), light and dark. The page then scrolls down by itself after 4 s, so each "-later" shot
+  # shows Share report and the note under it.
+  PY="${PYTHON:-$(command -v python || command -v python3)}"
+  DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents"
+  mkdir -p "$DATA"
+  "$PY" tools/make_screenshot_data.py --day "$(date +%F)" --out "$DATA/sample-today.json" --db "$DATA/sample-ring.db"
+  for look in light dark; do
+    xcrun simctl ui "$UDID" appearance "$look"
+    DEMO="$DATA/sample-today.json" DEMO_DB="$DATA/sample-ring.db" shot "11d-doctor-report-$look" doctor-report
+    sleep 10
+    xcrun simctl io "$UDID" screenshot "$OUT/11d-doctor-report-$look-later.png"
+  done
+  finish
+  exit 0
+fi
+
 if [ -n "${NIGHT_ENDS:-}" ]; then
   # The night charts' time axis at several wake-up times: the Last night screen only, light look.
   PY="${PYTHON:-$(command -v python || command -v python3)}"

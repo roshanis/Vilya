@@ -96,7 +96,7 @@ def test_the_app_links_ringkit_and_ringsync_from_the_local_package():
     assert len(phases) == 1
     frameworks = _objects(text, "PBXFrameworksBuildPhase")[phases[0]]
     deps = _objects(text, "XCSwiftPackageProductDependency")
-    for product in ("RingKit", "RingSync", "RingDiaryCore", "RingHealth"):
+    for product in ("RingKit", "RingSync", "RingDiaryCore", "RingHealth", "RingReport"):
         dep = products.get(product)
         assert dep in deps and f"productName = {product};" in deps[dep], product
         build = re.search(r"(\w{24}) /\* %s in Frameworks \*/ = \{isa = PBXBuildFile; productRef = %s " % (product, dep),
@@ -977,7 +977,8 @@ def test_worded_texts_are_shown_with_the_gap():
     assert owner.findall('Text(Wording.spacedDurations(page.note.text)); .text("a"); case .text(let s):') == ["note"]
     owners = {"DashboardCards.swift": {"note", "line", "c"}, "DesignSystem.swift": {"self"},
               "HealthSection.swift": {"line", "\\"}, "RingSyncModel.swift": {"note", "problem"},
-              "TodayView.swift": {"note", "activityLabel"}}
+              "TodayView.swift": {"note", "activityLabel"},
+              "DoctorReportPage.swift": {"doc"}}   # the "doc.text" picture name, not a text
     screens = []
     for folder in (APP, WIDGET_DIR, SHARED_DIR):
         screens += sorted(folder.rglob("*.swift"))

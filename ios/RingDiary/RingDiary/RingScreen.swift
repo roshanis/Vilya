@@ -60,6 +60,8 @@ struct RingScreen: View {
 
                     HealthSection()
 
+                    DoctorReportSection()
+
 #if RING_GESTURE_TEST
                     Section {
                         NavigationLink {
@@ -150,7 +152,7 @@ struct RingScreen: View {
                     // battery history with its Nights list, for a screenshot.
                     guard model.isDemo, let screen = model.demoScreen,
                           screen == "settings" || screen == "ring-mac" || screen == "ring-backups"
-                            || screen == "battery-nights" else { return }
+                            || screen == "battery-nights" || screen == "doctor-report" else { return }
                     // The battery history is in the list only once the day list has been read (as
                     // TodayView's demoScroll waits for its page).
                     for _ in 0..<30 where screen == "battery-nights" && dash.index == nil {
@@ -162,6 +164,7 @@ struct RingScreen: View {
                     case "settings": target = "ring"
                     case "battery-nights": target = "battery"
                     case "ring-backups": target = "backups"
+                    case "doctor-report": target = "doctor"
                     default: target = "mac"
                     }
                     proxy.scrollTo(target, anchor: .top)

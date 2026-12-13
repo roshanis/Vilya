@@ -2,6 +2,7 @@ import Foundation
 import RingDiaryCore
 import RingHealth
 import RingKit
+import RingReport
 import RingSync
 
 /// The phone's own ring database (`Application Support/Ring/ring.db`, the Mac's schema) and the only
@@ -387,6 +388,16 @@ actor PhoneRingStore {
         guard !syncing else { throw StoreError.busy }
         let rows = try history.healthRows(window: window)
         return HealthSourceRows(window: window, steps: rows.steps, nights: rows.nights)
+    }
+
+    // MARK: the report for the doctor
+
+    /// What the report for the doctor reads (`DoctorReport.build`): the day metrics of each day in `window`,
+    /// oldest first, as the dashboard reads them. Read-only. Refused (`busy`) while a sync runs, like
+    /// `healthSource`; the report page asks again after the sync.
+    func reportMetrics(window: ReportWindow) throws -> [DayMetrics] {
+        guard !syncing else { throw StoreError.busy }
+        return try window.days.map { try history.metrics(for: $0) }
     }
 
     // MARK: the dashboard
