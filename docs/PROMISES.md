@@ -5,7 +5,7 @@ negative or silly numbers, odd sleep records. The list combines the first 12 pro
 proposals of Antigravity (PR 70) and Codex (PR 71) and adds promises for features neither covered;
 the repository owner approved it on 2026-12-13.
 
-Each promise is checked by tests: random made-up months (thousands of them) and fixed examples on
+Each promise is checked by tests, except those on the "Waiting for their tests" line below: random made-up months (thousands of them) and fixed examples on
 both sides of every threshold, with the numbers written into the tests rather than read from the
 code. The phone's own promises are checked by Swift tests with answers worked out by hand.
 
