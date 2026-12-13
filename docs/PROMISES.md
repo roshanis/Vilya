@@ -23,7 +23,13 @@ note here until it has one):
 
 - **P4**: the Ambient look is on until you turn it off (`AmbientLook.defaultLook`).
 - **D5**: the doctor report's temporary files are removed when its page opens or closes, not at the
-  next launch, and one report's clean-up can remove another's files mid-share.
+  next launch, and one report's clean-up can remove another's files mid-share. A restore stopped
+  midway (the app closed or killed) can leave its unlocked copy (`phone-restore-<id>`) or its
+  unzipped copy (`ring-import-gz-<id>`) behind: the launch clean-up (`TempCopiesOnDisk`) removes only
+  backup and Mac-import copies.
+- **D4**: moving the cached summary out of the settings removes the old copy once the write succeeds,
+  without reading the new file back; a summary over the 1 MB read limit would be written, then refused
+  when read, and the old copy would be gone.
 
 ## The scores (Sleep, Activity, Readiness)
 

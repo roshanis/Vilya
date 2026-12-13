@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-import doctor
 import ingest
 import read_connected
 import ring_guard
@@ -291,6 +290,7 @@ def test_P3_the_environment_report_holds_only_versions():
 
 
 def test_P3_the_setup_check_never_shows_a_reading_a_ring_or_a_path(tmp_path):
+    doctor = pytest.importorskip("doctor", reason="the Mac setup check is removed with the Mac trim (PR 64)")
     home = tmp_path / "home"
     (home / "logs").mkdir(parents=True)
     db = store.connect(home / "ring.db")
