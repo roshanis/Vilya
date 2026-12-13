@@ -91,4 +91,15 @@ final class UsualComparisonTests: XCTestCase {
             }
         }
     }
+
+    func testStepsSoFarReplaceAnActivityScoreOnlyWhileInProgress() {
+        XCTAssertEqual(TodayHeroWording.stepsSoFar(inProgress: true, steps: 1240), "1,240")
+        XCTAssertEqual(TodayHeroWording.stepsSoFar(inProgress: true, steps: 0), "0")
+        XCTAssertNil(TodayHeroWording.stepsSoFar(inProgress: false, steps: 1240))
+        XCTAssertNil(TodayHeroWording.stepsSoFar(inProgress: true, steps: nil))
+        XCTAssertNil(TodayHeroWording.stepsSoFar(inProgress: true, steps: -1))
+        XCTAssertEqual(TodayHeroWording.stepsSoFarCaption, "steps so far")
+        XCTAssertEqual(TodayHeroWording.spokenStepsSoFar(title: "Activity", steps: "1,240"),
+                       "Activity in progress, 1,240 steps so far")
+    }
 }

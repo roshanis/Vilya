@@ -84,3 +84,15 @@ def test_the_docs_say_what_the_screen_does():
     iphone = (HERE / "docs" / "IPHONE.md").read_text()
     assert "Learning your usual: 3 of 7 days" in iphone
     assert "changes no score" in iphone
+
+
+def test_a_morning_activity_shows_steps_so_far_and_the_score_stays_in_its_card():
+    small = _body(HERO, "func smallColumn(_ s: HeroScore)")
+    assert "TodayHeroWording.stepsSoFar(inProgress: s.inProgress, steps: s.stepsSoFar)" in small
+    assert "TodayHeroWording.stepsSoFarCaption" in small
+    cards = _body(_code(APP / "TodayView.swift"), "func dayCards(")
+    # Only an Activity that is still in progress gets the steps, and its score card is still there.
+    assert "stepsSoFar: activityLabel.muted ? page.steps : nil" in cards
+    assert 'ScoreDetailCard(title: "Activity", block: page.activity' in cards
+    assert "1,240 steps so far" in (HERE / "docs" / "IPHONE.md").read_text()
+    assert "1,240 steps so far" in (HERE / "CHANGELOG.md").read_text()

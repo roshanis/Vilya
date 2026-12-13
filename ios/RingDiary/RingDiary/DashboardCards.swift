@@ -138,6 +138,9 @@ struct HeroScore: Identifiable {
     var inProgress = false
     /// Today's Activity: when its steps were read ("07:42"), added to the explainer's "Yours" line.
     var asOf: String? = nil
+    /// Today's Activity while in progress: the day's steps so far, shown at the top of Today in place of
+    /// a score that is low only because the day has just begun. The score stays in the Activity card.
+    var stepsSoFar: Int? = nil
 
     /// The score's colour as text: the ink variant, which passes contrast in light mode.
     var ink: Color {
@@ -346,15 +349,25 @@ struct ScoreHero: View {
     /// A smaller score under the first: the number in the score's ink, its name, and "3 above usual" (or
     /// the band word when there is no usual yet, or "In progress").
     private func smallColumn(_ s: HeroScore) -> some View {
-        VStack(spacing: 2) {
-            Text(s.score.map(String.init) ?? "–")
+        let steps = TodayHeroWording.stepsSoFar(inProgress: s.inProgress, steps: s.stepsSoFar)
+        return VStack(spacing: 2) {
+            Text(steps ?? s.score.map(String.init) ?? "–")
                 .font(DashFont.heroNumber)
-                .foregroundStyle(s.score == nil ? Ink.secondary : s.ink)
-                .opacity(s.inProgress ? inProgressOpacity(colorScheme) : 1)
+                .foregroundStyle(steps == nil && s.score == nil ? Ink.secondary : s.ink)
+                .opacity(steps == nil && s.inProgress ? inProgressOpacity(colorScheme) : 1)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
             Text(s.title).font(.footnote).foregroundStyle(Ink.secondary)
-            bandLine(s)
+            if steps != nil {
+                Text(TodayHeroWording.stepsSoFarCaption)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Ink.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            } else {
+                bandLine(s)
+            }
             if let u = usual(for: s) {
                 Text(u.shortLine)
                     .font(DashFont.caption)
@@ -439,6 +452,11 @@ struct ScoreHero: View {
     private var spokenLabel: String {
         var parts = [heading]
         for s in scores {
+            if s.id != scores.first?.id,
+               let steps = TodayHeroWording.stepsSoFar(inProgress: s.inProgress, steps: s.stepsSoFar) {
+                parts.append(TodayHeroWording.spokenStepsSoFar(title: s.title, steps: steps))
+                continue
+            }
             var part = "\(s.title) \(s.score.map(String.init) ?? "no score"), \(s.band.lowercased())"
             if let u = usual(for: s) { part += ", \(u.shortLine)" }
             parts.append(part)

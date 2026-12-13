@@ -83,3 +83,22 @@ public struct UsualComparison: Equatable, Sendable {
         return Int((Double(sorted[mid - 1] + sorted[mid]) / 2).rounded(.toNearestOrAwayFromZero))
     }
 }
+
+/// Words for the smaller scores at the top of Today.
+public enum TodayHeroWording {
+    /// Under the step count shown in place of today's Activity score while the day is still in progress.
+    public static let stepsSoFarCaption = "steps so far"
+
+    /// Today's Activity while the day is in progress: the steps so far ("1,240"), shown in place of a
+    /// score that is still low only because the day has just begun. Nil when there are no steps to show
+    /// (not in progress, or no count), and then the score is shown as on any other day.
+    public static func stepsSoFar(inProgress: Bool, steps: Int?) -> String? {
+        guard inProgress, let steps, steps >= 0 else { return nil }
+        return Wording.steps(steps)
+    }
+
+    /// VoiceOver: "Activity in progress, 1,240 steps so far".
+    public static func spokenStepsSoFar(title: String, steps: String) -> String {
+        "\(title) in progress, \(steps) \(stepsSoFarCaption)"
+    }
+}
