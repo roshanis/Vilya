@@ -8,9 +8,9 @@ CoreBluetooth) or the ring is advertising (falls back to a scan).
 Protocol constants: see docs/PROTOCOL.md; docs/PROVENANCE.md says where they come from.
 
 Usage (run from Terminal.app or another app that holds the macOS Bluetooth permission):
-  .venv/bin/python read_connected.py --set-time --enable-logging --listen-input --seconds 60
-  .venv/bin/python read_connected.py --restore settings-backup-XXXX.json
-  .venv/bin/python read_connected.py --pin   (once, by hand: choose the one ring this Mac may sync)
+  .venv/bin/python mac/read_connected.py --set-time --enable-logging --listen-input --seconds 60
+  .venv/bin/python mac/read_connected.py --restore settings-backup-XXXX.json
+  .venv/bin/python mac/read_connected.py --pin   (once, by hand: choose the one ring this Mac may sync)
 """
 import argparse
 import asyncio
@@ -31,7 +31,7 @@ from ring_client import Client, GET_TODAY_STEPS_PACKET, make_packet
 from ring_pin import (NOT_PINNED, PIN_COMMAND, RING_COMPANY_ID, RING_DATA_PREFIX,  # noqa: F401 (read_connected's names)
                       RingNotPinned, pick_pinned, pin_problem, ring_address)
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 UART_SVC = "6E40FFF0-B5A3-F393-E0A9-E50E24DCCA9E"
 UART_TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 V2_SVC = "DE5BF728-D711-4E47-AF26-65E3012A5DC7"
@@ -114,7 +114,7 @@ def ts() -> str:
     return datetime.now().strftime("%H:%M:%S.%f")[:-3]
 
 
-KNOWN_ID_FILE = Path(__file__).with_name(".ring_id")
+KNOWN_ID_FILE = HERE / ".ring_id"
 
 # ---------- the one ring this Mac may sync ----------
 # A second ring of the same model can be near the Mac. The Mac's sync connects only to the ring pinned in
@@ -475,7 +475,7 @@ async def main(a) -> None:
             for n in PREFS:
                 ok = after[n].get("enabled") is True
                 print(f"    {n:<12} {'ENABLED' if ok else 'NOT accepted'}  (was {before[n].get('enabled')})")
-            print(f"[{ts()}] undo with: .venv/bin/python read_connected.py --restore {backup_path.name}")
+            print(f"[{ts()}] undo with: .venv/bin/python mac/read_connected.py --restore {backup_path.name}")
 
         for label, coro in [
             ("device info", client.get_device_info()),

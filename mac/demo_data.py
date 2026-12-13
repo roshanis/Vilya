@@ -1,8 +1,8 @@
 """Synthetic ring data for screenshots, demos and tests. Nothing here comes
 from a real ring or person.
 
-    .venv/bin/python demo_data.py              # -> demo.db
-    .venv/bin/python build_dashboard.py --demo # -> demo-dashboard.html
+    .venv/bin/python mac/demo_data.py              # -> demo.db
+    .venv/bin/python mac/build_dashboard.py --demo # -> demo-dashboard.html
 """
 import argparse
 import random
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 
 
 def build(path, days: int = 21, today: date | None = None, seed: int = 7):

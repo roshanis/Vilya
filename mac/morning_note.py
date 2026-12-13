@@ -1,8 +1,8 @@
 """The morning note step, run by auto_sync.sh, and the owner's switch commands.
 
-  .venv/bin/python morning_note.py --enable        switch on the AI wording (after the checks below)
-  .venv/bin/python morning_note.py --enable-plain  a morning notification with the plain note, nothing sent
-  .venv/bin/python morning_note.py --disable       switch off (rows already in ring.db stay)
+  .venv/bin/python mac/morning_note.py --enable        switch on the AI wording (after the checks below)
+  .venv/bin/python mac/morning_note.py --enable-plain  a morning notification with the plain note, nothing sent
+  .venv/bin/python mac/morning_note.py --disable       switch off (rows already in ring.db stay)
 
 auto_sync.sh calls `--after-sync` once after the sync, the dashboard and the backup all
 worked, only when the switch file morning-note.local.json exists, and never before 05:00
@@ -27,7 +27,7 @@ import note_ai
 import note_facts
 import store
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 DB = HERE / "ring.db"
 SETTINGS_FILE = HERE / "morning-note.local.json"
 SELFTEST_FILE = HERE / "logs" / "note-selftest.json"

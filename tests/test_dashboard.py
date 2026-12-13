@@ -500,7 +500,7 @@ def test_stage_share_guides_are_where_the_sleep_score_gives_full_marks():
     assert ("deep:[16,null,null,'16%+'], rem:[20,null,null,'20%+'], light:[null,180,null,'3h+'], "
             "awake:[null,null,30,'< 30m']") in B.TEMPLATE
     assert "(hi==null || v<hi)" in B.TEMPLATE
-    root = Path(B.__file__).resolve().parent
+    root = B.HERE
     swift = (root / "ios/RingDiaryCore/Sources/RingDiaryCore/Dashboard.swift").read_text(encoding="utf-8")
     assert 'case "deep": return StageTarget(minPercent: 16, text: "16%+")' in swift
     assert 'case "rem": return StageTarget(minPercent: 20, text: "20%+")' in swift
@@ -626,7 +626,7 @@ def test_the_drain_hint_names_the_48_hours_in_the_phones_words():
     from pathlib import Path
     hint = re.search(r"i===1&&P\.rate_pct_per_h==null\?'<span class=\"flat\">([^<]*)</span>'", B.TEMPLATE).group(1)
     assert battery_stats.WINDOW == timedelta(hours=48) and hint.endswith(" in the last 48 hours")
-    swift = (Path(B.__file__).resolve().parent / "ios/RingDiaryCore/Sources/RingDiaryCore/Dashboard.swift").read_text(
+    swift = (B.HERE / "ios/RingDiaryCore/Sources/RingDiaryCore/Dashboard.swift").read_text(
         encoding="utf-8")
     phone = re.search(r'guard let rate else \{\s*return "No estimate yet: it ([^"]*)\."', swift).group(1)
     assert hint == phone

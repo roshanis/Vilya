@@ -1,13 +1,14 @@
 #!/bin/zsh
 # Installs ONLY the 5-minute link logger (never touches the morning-sync schedule).
-# Safe to run more than once. Run from the project folder: ./linklog_install.sh
-cd "${0:A:h}"; DIR="$PWD"
+# Safe to run more than once. Run from the project folder: ./scripts/linklog_install.sh
+SCRIPT_DIR="${0:A:h}"
+[[ "${SCRIPT_DIR:t}" == "scripts" ]] && cd "${SCRIPT_DIR:h}" || cd "$SCRIPT_DIR"; DIR="$PWD"
 UIDN=$(id -u)
 SUP="$HOME/Library/Application Support/colmi-ring"; CSV="$SUP/link_log.csv"
 LL=local.colmi-ring.linklog; LPLIST="$HOME/Library/LaunchAgents/$LL.plist"
 
 mkdir -p "$SUP" "$HOME/Library/LaunchAgents" || { echo "PROBLEM: can't create $SUP"; exit 1; }
-cp "$DIR/link_log.sh" "$SUP/link_log.sh" && chmod +x "$SUP/link_log.sh" || { echo "PROBLEM: can't copy link_log.sh"; exit 1; }
+cp "$SCRIPT_DIR/link_log.sh" "$SUP/link_log.sh" && chmod +x "$SUP/link_log.sh" || { echo "PROBLEM: can't copy link_log.sh"; exit 1; }
 cat > "$LPLIST" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
