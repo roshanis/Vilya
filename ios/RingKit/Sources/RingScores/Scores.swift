@@ -218,6 +218,23 @@ public enum Scores {
     /// Gentle taper per half-width beyond 2 half-widths below the normal range for resting heart rate.
     public static let rangeLowRHRSlope = 10.0
 
+    // MARK: personal sleep timing & skin temperature variability
+
+    public static let sleepTimingWindowDays = 28
+    public static let sleepTimingMinNights = 14
+    public static let sleepTimingMinLen = 180
+    public static let sleepTimingMaxLen = 16 * 60
+    public static let sleepTimingMaxSDMin = 180.0
+    public static let sleepTimingGraceMin = 45.0
+    public static let sleepTimingSlope = 30.0
+
+    public static let tempRangeWindowDays = 28
+    public static let tempRangeMinNights = 14
+    public static let tempTolMin = 0.15
+    public static let tempTolMax = 0.50
+    public static let tempTolDefault = 0.20
+    public static let tempRampSpan = 0.80
+
     // MARK: helpers (scores._clamp, _combine, _ramp)
 
     static func clamp(_ x: Double, _ lo: Double = 0.0, _ hi: Double = 100.0) -> Double {
@@ -270,8 +287,76 @@ public enum Scores {
         (mins["light"] ?? 0) + (mins["deep"] ?? 0) + (mins["rem"] ?? 0)
     }
 
-    /// `scores.sleep_score`: needs a record with stages.
-    public static func sleepScore(_ sl: SleepRecord?) -> Score {
+    /// Whole minute of day (0...1439) of the midpoint between sleep start and end.
+    public static func sleepMidpointMinute(_ sl: SleepRecord) -> Int {
+        let midSeconds = sl.start.minutesSince1970 * 60 + 30 * sl.end.minutes(since: sl.start)
+        return Py.floorMod(Py.floorDiv(midSeconds, 60), 1440)
+    }
+
+    /// `scores.usual_sleep_midpoint`: circular median midpoint (0...1439) of usable prior nights
+    /// (up to 28 nights, 3 to 16 hours, recognized sleep). Cuts the 24-hour clock at the middle of
+    /// the longest empty gap, unwraps onto a linear arc, checks sample SD <= 180 min, and returns
+    /// the median. Returns nil while learning (< 14 nights) or when sleep times are scattered.
+    public static func usualSleepMidpoint(_ sleeps: [SleepRecord?]) -> Int? {
+        var mids: [Int] = []
+        for sl in sleeps.prefix(sleepTimingWindowDays) {
+            guard let sl, !sl.stages.isEmpty else { continue }
+            let asleep = asleepMinutes(stageMinutes(sl.stages))
+            guard asleep > 0 else { continue }
+            let lengthMin = sl.end.minutes(since: sl.start)
+            guard lengthMin >= sleepTimingMinLen, lengthMin <= sleepTimingMaxLen else { continue }
+            mids.append(sleepMidpointMinute(sl))
+        }
+        guard mids.count >= sleepTimingMinNights else { return nil }
+        let ordered = mids.sorted()
+        var bestGap = (1440 - ordered[ordered.count - 1]) + ordered[0]
+        var cut = Py.mod(Double(ordered[ordered.count - 1]) + Double(bestGap) / 2.0, 1440.0)
+        for i in 0..<(ordered.count - 1) {
+            let gap = ordered[i + 1] - ordered[i]
+            if gap > bestGap {
+                bestGap = gap
+                cut = Double(ordered[i]) + Double(gap) / 2.0
+            }
+        }
+        let unwrapped = ordered.map { Py.mod(Double($0) - cut, 1440.0) }.sorted()
+        let meanU = Py.sum(unwrapped) / Double(unwrapped.count)
+        let sd = (Py.sum(unwrapped.map { ($0 - meanU) * ($0 - meanU) }) / Double(unwrapped.count - 1)).squareRoot()
+        guard sd <= sleepTimingMaxSDMin else { return nil }
+        let n = unwrapped.count
+        let medU = n % 2 == 1 ? unwrapped[n / 2] : (unwrapped[n / 2 - 1] + unwrapped[n / 2]) / 2.0
+        return Py.floorMod(Py.roundToInt(Py.mod(cut + medU, 1440.0)) ?? 0, 1440)
+    }
+
+    /// `scores.temp_tolerance`: personal full-marks skin-temperature half-width (deg C) from up to
+    /// 28 prior nights' sample SD, leaving out outlier nights more than 2 SD from the median (e.g. fever
+    /// or travel), clamped to [tempTolMin, tempTolMax]; falls back to tempTolDefault until
+    /// tempRangeMinNights exist.
+    public static func tempTolerance(_ temps: [Double?]) -> Double {
+        let xs = temps.prefix(tempRangeWindowDays).compactMap { v -> Double? in
+            guard let v, v.isFinite else { return nil }
+            return v
+        }
+        guard xs.count >= tempRangeMinNights else { return tempTolDefault }
+        let mean0 = Py.sum(xs) / Double(xs.count)
+        let sd0 = (Py.sum(xs.map { ($0 - mean0) * ($0 - mean0) }) / Double(xs.count - 1)).squareRoot()
+        let ordered = xs.sorted()
+        let n = ordered.count
+        let med = n % 2 == 1 ? ordered[n / 2] : (ordered[n / 2 - 1] + ordered[n / 2]) / 2.0
+        let trimmed = xs.filter { abs($0 - med) <= 2.0 * sd0 }
+        let sd: Double
+        if trimmed.count >= tempRangeMinNights {
+            let mean = Py.sum(trimmed) / Double(trimmed.count)
+            sd = (Py.sum(trimmed.map { ($0 - mean) * ($0 - mean) }) / Double(trimmed.count - 1)).squareRoot()
+        } else {
+            sd = sd0
+        }
+        let hi = sd > tempTolMin ? sd : tempTolMin
+        return hi < tempTolMax ? hi : tempTolMax
+    }
+
+    /// `scores.sleep_score`: needs a record with stages. With `usualMidpoint`, timing scores
+    /// regularity around the person's own 28-night circular midpoint; otherwise uses 00:00-04:00.
+    public static func sleepScore(_ sl: SleepRecord?, usualMidpoint: Int? = nil) -> Score {
         guard let sl, !sl.stages.isEmpty else { return .empty }
         let mins = stageMinutes(sl.stages)
         let asleep = asleepMinutes(mins)
@@ -281,12 +366,18 @@ public enum Scores {
         let inBed = max(span, Double(asleep + awake), 1)
         let total: PyNum = (420...540).contains(asleep) ? .int(100)
             : .float(asleep < 420 ? ramp(asleep, 240, 420) : ramp(asleep, 720, 540))
-        // mid = start + (end - start) / 2, then its hour and minute (seconds dropped)
-        let midSeconds = sl.start.minutesSince1970 * 60 + 30 * sl.end.minutes(since: sl.start)
-        let midMinuteOfDay = Py.floorMod(Py.floorDiv(midSeconds, 60), 1440)
-        let midH = Py.mod(Double(midMinuteOfDay / 60) + Double(midMinuteOfDay % 60) / 60 + 12, 24) - 12
-        let timing: PyNum = (0 <= midH && midH <= 4) ? .int(100)
-            : .float(clamp(100 - min(abs(midH), abs(midH - 4)) * 30))
+        let midMinuteOfDay = sleepMidpointMinute(sl)
+        let timing: PyNum
+        if let usualMidpoint {
+            let rawDiff = abs(midMinuteOfDay - usualMidpoint)
+            let distMin = Double(min(rawDiff, 1440 - rawDiff))
+            timing = distMin <= sleepTimingGraceMin ? .int(100)
+                : .float(clamp(100 - ((distMin - sleepTimingGraceMin) / 60.0) * sleepTimingSlope))
+        } else {
+            let midH = Py.mod(Double(midMinuteOfDay / 60) + Double(midMinuteOfDay % 60) / 60 + 12, 24) - 12
+            timing = (0 <= midH && midH <= 4) ? .int(100)
+                : .float(clamp(100 - min(abs(midH), abs(midH - 4)) * 30))
+        }
         let denominator = Double(max(asleep, 1))
         return combine([
             ("total", total, 35),
@@ -371,7 +462,8 @@ public enum Scores {
     /// With `ranges`, an established range (below, within, above) scores its contributor, a missing
     /// night leaves it out, and a learning range keeps version 1; without, the result is version 1.
     public static func readinessScore(today: DayMetrics, baseline: Baseline, sleep: Int?,
-                                      previousSteps: Int?, ranges: ReadinessRanges? = nil) -> ReadinessScore {
+                                      previousSteps: Int?, ranges: ReadinessRanges? = nil,
+                                      tempTolerance: Double? = nil) -> ReadinessScore {
         func rel(_ v: Double?, _ b: Double?, _ goodDir: Double, _ span: Double) -> PyNum? {
             guard let v, let b else { return nil }
             let delta = (v - b) * goodDir   // positive = better than baseline
@@ -379,7 +471,8 @@ public enum Scores {
         }
         var temp: PyNum?
         if let t = today.tempNight, let b = baseline.tempNight {
-            temp = .float(ramp(abs(t - b), 1.0, 0.2))
+            let tol = tempTolerance ?? tempTolDefault
+            temp = .float(ramp(abs(t - b), tol + tempRampSpan, tol))
         }
         var balance: PyNum?
         if let prev = previousSteps, prev != 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn
@@ -452,12 +545,14 @@ public enum Scores {
         let nights = [m] + Array(older.prefix(span - 1))
         let ranges = ReadinessRanges(hrv: normalRange(.hrv, nights: nights.map(\.hrvNight)),
                                      restingHR: normalRange(.restingHR, nights: nights.map(\.restingHR)))
-        let sl = sleepScore(m.sleep)
+        let usualMid = usualSleepMidpoint(Array(older.prefix(sleepTimingWindowDays)).map(\.sleep))
+        let tTol = tempTolerance(Array(older.prefix(tempRangeWindowDays)).map(\.tempNight))
+        let sl = sleepScore(m.sleep, usualMidpoint: usualMid)
         let prev = used.first?.steps
         return DailyScores(
             date: m.date, metrics: m, sleep: sl, activity: activityScore(m),
             readiness: readinessScore(today: m, baseline: baseline(used), sleep: sl.score, previousSteps: prev,
-                                      ranges: ranges),
+                                      ranges: ranges, tempTolerance: tTol),
             hypnogram: m.sleep?.stages ?? [])
     }
 

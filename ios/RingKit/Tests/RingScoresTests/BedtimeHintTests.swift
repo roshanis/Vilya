@@ -34,14 +34,15 @@ final class BedtimeHintTests: XCTestCase {
         }
     }
 
-    /// Last night from 00:45 to 08:45, after weeks of going to bed at 00:30. The note finds bedtime and length
-    /// about the same as usual and suggests nothing; the Sleep line is held back by the late bedtime only (its
-    /// timing part is 78), with no "Aim for an earlier bedtime tonight.". The hint is still `.earlier`, so the
-    /// bedtime line never shows a time later than the 00:45 the Sleep card calls late.
+    /// Last night from 00:45 to 08:45, after 10 nights of going to bed at 00:30 (while personal timing
+    /// is still learning its 14-night window and uses the 00:00-04:00 fallback). The note finds bedtime
+    /// and length about the same as usual and suggests nothing; the Sleep line is held back by the late
+    /// bedtime only (its timing part is 78), with no "Aim for an earlier bedtime tonight.". The hint is
+    /// still `.earlier`, so the bedtime line never shows a time later than the 00:45 the Sleep card calls
+    /// late.
     func testALateBedtimeOnTheSleepCard() {
         var nights = [0: night(0, bed: 0, 45, inBed: 480)]
-        for back in 1...14 { nights[back] = night(back, bed: 0, 30, inBed: 480) }
-        for back in 15...34 { nights[back] = night(back, bed: 0, 30, inBed: 465) }
+        for back in 1...10 { nights[back] = night(back, bed: 0, 30, inBed: 480) }
         let p = page(nights)
         XCTAssertEqual(p.scores.sleep.parts.map(\.name),
                        ["total", "efficiency", "deep", "rem", "restfulness", "timing"])
@@ -56,6 +57,26 @@ final class BedtimeHintTests: XCTestCase {
         XCTAssertEqual(early.insights.sleep, "7h 20m asleep. Solid on every contributor.")
         XCTAssertEqual(early.noteSuggestion, "none")
         XCTAssertEqual(early.bedtimeHint, BedtimeHint.none)
+    }
+
+    /// With 34 prior steady nights going to bed at 00:30 (usual midpoint 04:30), personal timing takes over:
+    /// a night from 00:45 (midpoint 04:45, 15 min from usual) gets full timing marks and no bedtime hint,
+    /// whereas shifting 2 hours later (02:30 -> midpoint 06:30, 75 min past the 45-min grace) lowers timing
+    /// to 62 (half-to-even from 62.5) and triggers the note's `.usualTime` hint.
+    func testThirtyFourSteadyLateNightsUsePersonalMidpoint() {
+        var nights = [0: night(0, bed: 0, 45, inBed: 480)]
+        for back in 1...34 { nights[back] = night(back, bed: 0, 30, inBed: 480) }
+        let steady = page(nights)
+        XCTAssertEqual(steady.scores.sleep.parts.map(\.value), [100, 100, 100, 100, 93, 100])
+        XCTAssertEqual(steady.insights.sleep, "7h 20m asleep. Solid on every contributor.")
+        XCTAssertEqual(steady.noteSuggestion, "none")
+        XCTAssertEqual(steady.bedtimeHint, BedtimeHint.none)
+
+        nights[0] = night(0, bed: 2, 30, inBed: 480)
+        let shifted = page(nights)
+        XCTAssertEqual(shifted.scores.sleep.part("timing"), 62)
+        XCTAssertEqual(shifted.noteSuggestion, NoteFacts.usualBedtime)
+        XCTAssertEqual(shifted.bedtimeHint, .usualTime)
     }
 
     func testTheNoteComesFirst() {
