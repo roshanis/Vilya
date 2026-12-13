@@ -6,7 +6,8 @@ Terminal.app; it changes your Mac's Bluetooth pairings:
     .venv/bin/python tools/unpair_ring.py --unpair   # actually remove the ring's bond
 
 Only a peripheral that (a) is named R0x_/R1x_ AND (b) offers the Colmi UART
-service is touched. Keyboards, mice, headphones and watches can't match both.
+service is touched, and, when a ring is pinned on this Mac, only the pinned one
+(ring_pin.pick_unpair_target). Keyboards, mice, headphones and watches can't match both.
 Method: CoreBluetooth's pairing agent (private, undocumented API). Every call
 is checked with respondsToSelector_ first; if it's absent nothing happens and
 the fallback is printed (Homebrew's blueutil, which you install yourself).
@@ -20,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mac"))
 from bleak import BleakScanner  # noqa: E402
 from CoreBluetooth import CBUUID  # noqa: E402
+from ring_pin import RingNotPinned, load_pin, pick_unpair_target  # noqa: E402
 
 UART = "6E40FFF0-B5A3-F393-E0A9-E50E24DCCA9E"
 BLUEUTIL_FALLBACK = (
@@ -39,15 +41,19 @@ async def main(do_unpair: bool) -> None:
     mgr = scanner._backend._manager.central_manager
     await asyncio.sleep(1)
     connected = mgr.retrieveConnectedPeripheralsWithServices_([CBUUID.UUIDWithString_(UART)]) or []
-    peers = [p for p in connected if (p.name() or "").startswith(("R0", "R1"))]
+    peers = [(p, p.name(), p.identifier().UUIDString()) for p in connected
+             if (p.name() or "").startswith(("R0", "R1"))]
     print(f"HID entries for the ring before: {hid_entries()}")
-    if not peers:
-        print("No system-held ring found (already unpaired, out of range, or asleep). Nothing to do.")
+    try:
+        pin = load_pin()
+    except RingNotPinned as e:
+        print(f"{e}\nNothing is changed until the pin is fixed.")
         return
-    if len(peers) > 1:
-        print(f"{len(peers)} rings match; refusing to guess. Names: {[p.name() for p in peers]}")
+    ring, why = pick_unpair_target(peers, pin)
+    if ring is None:
+        print(why)
         return
-    ring = peers[0]
+    print(f"Chosen: {why}")
     print(f"Target: {ring.name()} (CoreBluetooth id {ring.identifier().UUIDString()})")
     if not mgr.respondsToSelector_("sharedPairingAgent"):
         print("This macOS has no pairing agent API. Fallback (you run these):\n" + BLUEUTIL_FALLBACK)

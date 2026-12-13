@@ -10,6 +10,7 @@ and never changes a setting. Its output holds no readings, no ring name or addre
 error text and no personal paths, so it can be pasted into a bug report as it is.
 """
 import argparse
+import plistlib
 import sqlite3
 import sys
 from datetime import datetime, timedelta
@@ -24,6 +25,7 @@ SYNC_STALE = timedelta(days=3)
 BACKUP_LATE = timedelta(days=2)
 LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
 AUTOSYNC_LABEL = "local.colmi-ring.autosync"
+LAUNCHER_MARK = b"/RingSync.app/Contents/MacOS/RingSync"  # in scripts/ringsync_launcher.c (APP_TAIL)
 
 
 def ago(then: datetime, now: datetime) -> str:
@@ -131,8 +133,14 @@ def check_backups(folder: Path, status_log: Path, now: datetime):
         said = {"icloud-ok": "copied", "icloud-unchanged": "already there", "icloud-timeout": "timed out",
                 "icloud-failed": "failed"}.get(result, "unknown")
         tail = f", {ago(when, now)}" if when else ""
-        lines.append((OK if result in ("icloud-ok", "icloud-unchanged") else CHECK, "iCloud copy",
-                      f"last copy {said}{tail}"))
+        if result == "icloud-off":  # turned off on purpose (./vilya settings icloud off): not a problem
+            lines.append((OK, "iCloud copy", f"turned off in the settings{tail}"))
+        elif result == "icloud-settings-error":  # settings.local.json could not be used: the copy stopped
+            lines.append((CHECK, "iCloud copy", f"skipped because the settings file could not be read{tail} "
+                                                "(./vilya settings says why)"))
+        else:
+            lines.append((OK if result in ("icloud-ok", "icloud-unchanged") else CHECK, "iCloud copy",
+                          f"last copy {said}{tail}"))
     return lines
 
 
@@ -145,19 +153,32 @@ def check_phone_summary(path: Path, now: datetime):
 
 
 def check_autosync(agents: Path, home: Path | None = None):
-    """Installed or not. With `home`, also whether the helper app starts the script where it is now:
-    an app built before the scripts moved into scripts/ starts a file that is gone, and syncs nothing."""
-    on = (agents / f"{AUTOSYNC_LABEL}.plist").is_file()
-    if on and home is not None:
+    """Installed or not, and whether it starts the morning sync in this folder. Two ways it can't:
+    the launchd job starts the RingSync.app of another folder (the project folder was moved), or the app
+    is one built before the scripts moved into scripts/, which starts a file that is gone. Prints no path."""
+    plist = agents / f"{AUTOSYNC_LABEL}.plist"
+    if not plist.is_file():
+        return [(CHECK, "Auto sync", "not installed (./scripts/autosync_install.sh)")]
+    if home is not None:
+        try:
+            with plist.open("rb") as f:
+                args = plistlib.load(f).get("ProgramArguments") or []
+        except (OSError, plistlib.InvalidFileException, ValueError, AttributeError):
+            return [(CHECK, "Auto sync", "installed, but its launchd job cannot be read")]
+        if not args or Path(str(args[-1])).resolve() != (home / "RingSync.app").resolve():  # /var vs /private/var
+            return [(PROBLEM, "Auto sync", "installed for another folder (moved?): run ./scripts/autosync_install.sh "
+                     "in this folder")]
         launcher = home / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
         try:
-            stale = str(home / "scripts" / "auto_sync.sh").encode() not in launcher.read_bytes()
+            binary = launcher.read_bytes()
         except OSError:
-            stale = False  # no helper app to read: nothing to say about it here
-        if stale:
+            binary = None  # no helper app to read: nothing to say about it here
+        # Today's launcher finds the script beside itself (no path in it); an older one holds a full path.
+        if binary is not None and LAUNCHER_MARK not in binary \
+                and str(home / "scripts" / "auto_sync.sh").encode() not in binary:
             return [(PROBLEM, "Auto sync", "the helper app points at an old place, so the morning sync does nothing "
                                            "(./scripts/autosync_install.sh --rebuild-app)")]
-    return [(OK if on else CHECK, "Auto sync", "installed" if on else "not installed (./scripts/autosync_install.sh)")]
+    return [(OK, "Auto sync", "installed")]
 
 
 def run(db_path: Path, home: Path = HERE, agents: Path = LAUNCH_AGENTS, now: datetime | None = None):
