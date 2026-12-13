@@ -205,6 +205,7 @@ For example `./vilya settings heart-rate 15`, `./vilya settings spo2 off` or `./
 | [docs/SCORES.md](docs/SCORES.md) | Exact formulas for Sleep, Readiness, Activity, usual ranges, sleep debt, weekly review, daily tags, and check-ins |
 | [docs/PROMISES.md](docs/PROMISES.md) | The rules the scores and the early-warning nudge must always keep, and the random-input tests that check them |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Colmi R09 BLE GATT services, UART/V2 framing, and command bytes |
+| [docs/EXPORT.md](docs/EXPORT.md) | The plain daily data export (JSON and CSV, version 1): fields, units and limits |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Data locations, iCloud / HealthKit / morning-note disclosures, and what to strip before sharing |
 | [docs/ACCURACY.md](docs/ACCURACY.md) | Sensor limitations, firmware sleep-staging caveats, and non-medical scope |
 | [docs/FIRMWARE_SPEC.md](docs/FIRMWARE_SPEC.md) | Open/ODM ring firmware specification and GATT blueprint |

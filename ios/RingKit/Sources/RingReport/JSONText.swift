@@ -7,6 +7,8 @@ public indirect enum JSONText: Equatable, Sendable {
     case string(String)
     case number(String)
     case bool(Bool)
+    /// JSON null (the data export's missing reading).
+    case null
     case array([JSONText])
     case object([(String, JSONText)])
 
@@ -26,6 +28,7 @@ public indirect enum JSONText: Equatable, Sendable {
         case .string(let s): out += Self.quoted(s)
         case .number(let n): out += n
         case .bool(let b): out += b ? "true" : "false"
+        case .null: out += "null"
         case .array(let items):
             if items.isEmpty { out += "[]"; return }
             out += "[\n"
