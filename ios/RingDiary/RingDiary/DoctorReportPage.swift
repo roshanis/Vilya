@@ -237,6 +237,7 @@ final class DoctorReportModel: ObservableObject {
 
     func load(store: PhoneRingStore?) {
         loadTask?.cancel()
+        ticket.invalidate()
         guard let store else {
             state = .failed
             return

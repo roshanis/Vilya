@@ -1514,6 +1514,8 @@ def test_share_files_of_a_closed_page_are_removed_and_never_shown():
     assert show.index("guard ticket.isCurrent(id)") < show.index("DoctorReportFiles.remove(dir)") < show.index("files = urls")
     assert "removeAll" not in show
     assert "ticket.invalidate()" in _body(page, "func cancel()")
+    # A new window (30, 60 or 90 days) ends a request still writing too (Antigravity's note).
+    assert "ticket.invalidate()" in _body(page, "func load(store: PhoneRingStore?)")
     ended = _body(page, "func sharingEnded()")
     assert "removeAll" not in ended and "DoctorReportFiles.remove(dir)" in ended
     assert "TempExport.write(into: dir" in _body(page, "static func write(_ report: DoctorReport, into dir: URL) throws -> [URL]")
