@@ -55,3 +55,25 @@ public enum CappedRead {
         return nil
     }
 }
+
+/// Moving the cached today.json out of the app's settings into its file, once (`SummaryCache.moveOut`). The old
+/// copy goes only when a good copy is safely in the file: a file that is there but empty or unreadable never
+/// counts, so the last good summary is not lost (Codex review of vilya PR 61).
+public enum CacheMove: Equatable, Sendable {
+    /// Nothing to move.
+    case nothing
+    /// The file already holds a good copy: remove the old one.
+    case removeOld
+    /// Write the old copy into the file; remove the old one only if that write succeeds.
+    case writeOldThenRemove
+    /// Neither copy is good: remove the old one (nothing worth keeping).
+    case dropOld
+
+    /// `old` is the copy in the settings, `current` the file's bytes (nil when none or unreadable), and
+    /// `isGood` whether bytes decode as a summary.
+    public static func decide(old: Data?, current: Data?, isGood: (Data) -> Bool) -> CacheMove {
+        guard let old else { return .nothing }
+        if let current, isGood(current) { return .removeOld }
+        return isGood(old) ? .writeOldThenRemove : .dropOld
+    }
+}

@@ -73,4 +73,28 @@ final class FileSafetyTests: XCTestCase {
         XCTAssertEqual(CappedRead.read(dir.appendingPathComponent("none")), .unreadable)
         XCTAssertNil(CappedRead.data(dir.appendingPathComponent("none")))
     }
+
+    // CacheMove (Codex review of PR 61): the old summary goes only once a good copy is in the file.
+    private let good = Data("good".utf8), bad = Data()
+    private func isGood(_ d: Data) -> Bool { d == Data("good".utf8) }
+
+    func testCacheMoveWithNothingInTheSettings() {
+        XCTAssertEqual(CacheMove.decide(old: nil, current: good, isGood: isGood), .nothing)
+        XCTAssertEqual(CacheMove.decide(old: nil, current: nil, isGood: isGood), .nothing)
+    }
+
+    func testCacheMoveRemovesTheOldCopyOnlyWhenTheFileIsGood() {
+        XCTAssertEqual(CacheMove.decide(old: good, current: good, isGood: isGood), .removeOld)
+    }
+
+    func testAnEmptyOrDamagedFileDoesNotCostTheOldSummary() {
+        XCTAssertEqual(CacheMove.decide(old: good, current: bad, isGood: isGood), .writeOldThenRemove)
+        XCTAssertEqual(CacheMove.decide(old: good, current: Data("{".utf8), isGood: isGood), .writeOldThenRemove)
+        XCTAssertEqual(CacheMove.decide(old: good, current: nil, isGood: isGood), .writeOldThenRemove)
+    }
+
+    func testAnOldCopyThatIsNotASummaryIsDropped() {
+        XCTAssertEqual(CacheMove.decide(old: bad, current: nil, isGood: isGood), .dropOld)
+        XCTAssertEqual(CacheMove.decide(old: bad, current: good, isGood: isGood), .removeOld)
+    }
 }

@@ -1552,3 +1552,13 @@ def test_small_files_are_read_with_a_size_limit():
     assert "defaults.set(data" not in summary
     assert "FileProtectionType.completeUntilFirstUserAuthentication" in summary
     assert ".completeFileProtectionUntilFirstUserAuthentication" in summary
+
+
+def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
+    # Codex review of PR 61: an empty or damaged today.json in the file never costs the old good summary.
+    summary = _code(APP / "SummaryModel.swift")
+    move = _body(summary, "static func moveOut(of defaults: UserDefaults, key: String)")
+    assert "CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood)" in move
+    assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
+    # Until the move finishes the old copy is still shown.
+    assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
