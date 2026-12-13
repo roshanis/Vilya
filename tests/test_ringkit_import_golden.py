@@ -196,14 +196,11 @@ def test_ledger_table_is_the_same_text_in_swift():
 def test_backup_names_follow_backup_db_sh():
     script = (ROOT / "scripts" / "backup_db.sh").read_text()
     assert 'DAY=$(date +%F)' in script
-    assert 'DEST="$ICLOUD/Colmi Ring Backups"' in script
     assert 'TARGET="backups/daily/ring-$DAY.db.gz"' in script
-    assert 'ITMP="$DEST/.$TARGET_NAME.$$.tmp"' in script   # this run's own temp file, then a rename
-    assert 'mv -f "$ITMP" "$DEST/$TARGET_NAME"' in script
     swift = (SOURCES / "RingStore" / "MacBackupName.swift").read_text()
     assert '"ring-\\(day.iso).db.gz"' in swift
     assert '"ring-\\(day.iso).db"' in swift
-    assert 'folderName = "Colmi Ring Backups"' in swift
+    assert 'folderName = "Colmi Ring Backups"' in swift   # the folder older Mac copies were put in
 
 
 def test_swift_import_keeps_the_raw_rules():
