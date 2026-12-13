@@ -52,6 +52,9 @@ final class PhoneBackupModel: ObservableObject {
 #endif
         folderName = defaults.data(forKey: Key.bookmark) == nil ? nil : (defaults.string(forKey: Key.folderName) ?? "")
         lastBackupAt = state.lastBackupAt
+        // Once per launch, before any backup or Mac import can start: copies of the ring data left in the
+        // app's temporary folder by one that was stopped midway.
+        TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)
     }
 
     var hasFolder: Bool { folderName != nil }
@@ -223,7 +226,11 @@ final class PhoneBackupModel: ObservableObject {
             }
             // What iCloud says about the last copy (read only); the line never stops this backup.
             await refreshUploadNotice()
-            // 2. The snapshot, on the store's actor.
+            // 2. The snapshot, on the store's actor; a snapshot left behind by a backup that was stopped
+            // midway (the app closed) goes first.
+            await SummaryModel.runBlockingIO {
+                TempCopiesOnDisk.removeLeftovers(prefixes: [PhoneBackupFiles.snapshotFolderPrefix])
+            }
             let copy: PhoneBackupCopy
             do {
                 copy = try await store.writeBackup(day: day)

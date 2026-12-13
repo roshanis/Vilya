@@ -156,15 +156,30 @@ public enum HistoryImport {
 
     /// The columns of each table the backup has (nil for a missing optional table), after the
     /// integrity check. Throws `HistoryImportError` when the file is not a sound ring database.
+    /// Each name must be a real table in the file (`type='table'` in sqlite_master): a view with a
+    /// table's name is refused, listed as missing, even for an optional table.
     static func checkSource(_ src: SQLiteConnection) throws -> [String: [String]?] {
         var found: [String: [String]?] = [:]
+        var notTables: Set<String> = []
         do {
             let first = try src.scalar("PRAGMA integrity_check")?.string ?? ""
             guard first == "ok" else { throw HistoryImportError.damaged(first) }
             for table in tables {
                 let names = try src.query("SELECT name FROM pragma_table_info(?)", [.text(table)])
                     .compactMap { $0.first?.string }
-                found[table] = names.isEmpty ? nil : names
+                guard !names.isEmpty else {
+                    found.updateValue(nil, forKey: table)
+                    continue
+                }
+                let isTable = try src.scalar(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE",
+                    [.text(table)])?.int ?? 0
+                if isTable == 1 {
+                    found[table] = names
+                } else {
+                    found.updateValue(nil, forKey: table)
+                    notTables.insert(table)
+                }
             }
         } catch let error as SQLiteError {
             throw sourceError(error)
@@ -172,7 +187,9 @@ public enum HistoryImport {
         var missing: [String] = []
         for (table, columns) in requiredTables + optionalTables {
             guard let have = found[table] ?? nil else {
-                if requiredTables.contains(where: { $0.table == table }) { missing.append(table) }
+                if requiredTables.contains(where: { $0.table == table }) || notTables.contains(table) {
+                    missing.append(table)
+                }
                 continue
             }
             missing += columns.filter { !have.contains($0) }.map { "\(table).\($0)" }

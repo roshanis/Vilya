@@ -21,7 +21,8 @@ final class SummaryModel: ObservableObject {
     nonisolated static let folderBookmarkKey = "backupsFolderBookmark"
     private let bookmarkKey = SummaryModel.folderBookmarkKey
     private let folderNameKey = "backupsFolderName"
-    private let summaryKey = "lastSummary"   // the last good today.json, shown at once on the next start
+    /// Where the last good today.json was kept before it moved to `SummaryCache` (read once, then removed).
+    private let oldSummaryKey = "lastSummary"
     private let defaults = UserDefaults.standard
     /// Each read gets a number; a read that finishes after a newer one started is dropped.
     private var generation = 0
@@ -88,8 +89,11 @@ final class SummaryModel: ObservableObject {
 #endif
         hasFolder = defaults.data(forKey: bookmarkKey) != nil
         folderName = defaults.string(forKey: folderNameKey)
-        if let cached = defaults.data(forKey: summaryKey), let s = try? TodaySummary.decode(cached) {
+        SummaryCache.moveOut(of: defaults, key: oldSummaryKey)
+        if let cached = SummaryCache.read(), let s = try? TodaySummary.decode(cached) {
             summary = s
+        } else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old) {
+            summary = s   // the move did not finish: still shown, and tried again at the next start
         }
     }
 
@@ -144,7 +148,7 @@ final class SummaryModel: ObservableObject {
         }
         if let s = result.summary, let data = result.data {
             summary = s
-            defaults.set(data, forKey: summaryKey)
+            SummaryCache.write(data)
             state = .loaded
         } else {
             state = .problem(result.problem ?? SummaryError.unreadable("").description)
@@ -195,14 +199,24 @@ final class SummaryModel: ObservableObject {
             break
         }
         var data: Data?
+        var tooBig = false
         for attempt in 0..<3 {
             if shouldCancel() { break }
             var coordError: NSError?
             NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &coordError) { url in
-                data = try? Data(contentsOf: url)
+                switch CappedRead.read(url) {
+                case .data(let bytes): data = bytes
+                case .tooBig: tooBig = true
+                case .unreadable: data = nil
+                }
             }
-            if data != nil { break }
+            if data != nil || tooBig { break }
             if attempt < 2 { Thread.sleep(forTimeInterval: 1) }
+        }
+        if tooBig {
+            // Far bigger than any summary the Mac writes: not read.
+            result.problem = SummaryError.unreadable("").description
+            return result
         }
         guard let bytes = data else {
             result.problem = notThere
@@ -247,5 +261,49 @@ final class SummaryModel: ObservableObject {
         let exists = FileManager.default.fileExists(atPath: file.path)
             || FileManager.default.fileExists(atPath: placeholder)
         return exists ? .stillDownloading : .missing
+    }
+}
+
+/// The last good today.json, shown at once on the next start: `Library/Application Support/Ring/today.json`,
+/// next to ring.db and with the same protection (readable once the phone is first unlocked after a restart).
+/// It used to be kept in the app's settings (UserDefaults); `moveOut` moves it here once.
+enum SummaryCache {
+    static func url() -> URL? {
+        let fm = FileManager.default
+        guard let base = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil,
+                                     create: true) else { return nil }
+        let dir = base.appendingPathComponent("Ring", isDirectory: true)
+        guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                                       attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]))
+                != nil else { return nil }
+        return dir.appendingPathComponent(TodaySummary.fileName)
+    }
+
+    /// The cached bytes, or nil (none yet, unreadable, or over `CappedRead.limit`).
+    static func read() -> Data? {
+        guard let url = url() else { return nil }
+        return CappedRead.data(url)
+    }
+
+    /// Replaces the cached copy; whether it was written.
+    @discardableResult
+    static func write(_ data: Data) -> Bool {
+        guard let url = url() else { return false }
+        return (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+    }
+
+    /// Moves a copy kept in the app's settings under `key` into the file (`CacheMove`): the setting goes only once
+    /// the file holds a summary that decodes, so an empty or damaged file never costs the last good summary.
+    static func moveOut(of defaults: UserDefaults, key: String) {
+        let isGood: (Data) -> Bool = { (try? TodaySummary.decode($0)) != nil }
+        switch CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood) {
+        case .nothing:
+            return
+        case .removeOld, .dropOld:
+            defaults.removeObject(forKey: key)
+        case .writeOldThenRemove:
+            // The setting stays when the file could not be written, so the next start tries again.
+            if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }
+        }
     }
 }
