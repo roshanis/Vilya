@@ -131,8 +131,11 @@ def check_backups(folder: Path, status_log: Path, now: datetime):
         said = {"icloud-ok": "copied", "icloud-unchanged": "already there", "icloud-timeout": "timed out",
                 "icloud-failed": "failed"}.get(result, "unknown")
         tail = f", {ago(when, now)}" if when else ""
-        lines.append((OK if result in ("icloud-ok", "icloud-unchanged") else CHECK, "iCloud copy",
-                      f"last copy {said}{tail}"))
+        if result == "icloud-off":  # turned off on purpose (./vilya settings icloud off): not a problem
+            lines.append((OK, "iCloud copy", f"turned off in the settings{tail}"))
+        else:
+            lines.append((OK if result in ("icloud-ok", "icloud-unchanged") else CHECK, "iCloud copy",
+                          f"last copy {said}{tail}"))
     return lines
 
 

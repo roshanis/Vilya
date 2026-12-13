@@ -76,11 +76,11 @@ These steps are for macOS. They come from the scripts in this repository (you ca
 4. **First sync, from Terminal.app.** Wear the ring near the Mac and run `./vilya sync` (or `./scripts/ring_sync.sh`). The first time, macOS asks whether Terminal may use Bluetooth. Allow it, then run the script again if it gave up. The script:
    - finds the ring (a ring that is advertising, or a link macOS already holds);
    - sets the ring's clock to local time and reads the battery level;
-   - checks the ring's logging settings. If they differ from `PROFILE` in `mac/ring_sync.py` (heart rate every 30 minutes; SpO2, stress, HRV and temperature on), it saves the old settings to `settings-backup-<date>-<time>.json` and writes the profile;
+   - checks the ring's logging settings. If they differ from the Mac's settings (see **Mac settings** below; unless you change them: heart rate every 30 minutes, SpO2, stress, HRV and temperature on), it saves the old settings to `settings-backup-<date>-<time>.json` and writes the new ones;
    - reads the history, stores it in `ring.db`, makes a backup, builds `dashboard.html` and opens it;
    - saves what it printed to `sync-<date>-<time>.txt`.
 
-   To put back the settings the ring had before: `.venv/bin/python mac/read_connected.py --restore settings-backup-<date>-<time>.json`. The next sync sets them back to `PROFILE` in `mac/ring_sync.py`, so to keep the old settings, change `PROFILE` to match them as well.
+   To put back the settings the ring had before: `.venv/bin/python mac/read_connected.py --restore settings-backup-<date>-<time>.json`. The next sync sets them back to the Mac's settings, so to keep the old settings, change those to match with `./vilya settings` as well.
 5. **Sync at least once a week.** The ring keeps about 7 days of history. The sync reads stress for the current day only, so stress history has gaps on days without a sync.
 6. **Automatic morning sync (optional).** Run `./scripts/autosync_install.sh`. It builds a small helper app, `RingSync.app`, in the project folder (this needs `clang`, from the Xcode Command Line Tools) and registers it with launchd. It runs at 08:00, retries at 09:00 and 10:30, and runs at login. A run is skipped if a sync already succeeded after 05:00 that day. The first time, macOS asks once whether "Ring Sync" may use Bluetooth. The installer also adds a small job that records every 5 minutes whether macOS holds a Bluetooth link to the ring; the dashboard shows this as hours linked per day. `./scripts/linklog_install.sh` installs only that small job. Without a pin, each run only writes "no ring pinned on this Mac, so not syncing. To pin the ring, run this by hand in Terminal: .venv/bin/python mac/read_connected.py --pin" in `logs/auto-sync.log` and syncs nothing.
 7. **Remove the automatic sync.** Run `./scripts/autosync_uninstall.sh`. It removes both launchd jobs and `RingSync.app`. Your data stays, and so does the folder `~/Library/Application Support/colmi-ring/` (the link log and a copy of `link_log.sh`); delete that folder by hand to remove them.
@@ -95,7 +95,8 @@ Where things live (all inside the project folder unless noted, and all ignored b
 |---|---|
 | Database | `ring.db` |
 | Daily backups (never deleted by the scripts) | `backups/daily/ring-<date>.db.gz` (older ones `ring-<date>.db`); a day with no change since the last copy gets no new file. To open one: `gunzip -k ring-<date>.db.gz` |
-| Copy of the daily backup, if iCloud Drive exists | `Colmi Ring Backups` folder in iCloud Drive |
+| Copy of the daily backup, if iCloud Drive exists and the iCloud copy is on | `Colmi Ring Backups` folder in iCloud Drive |
+| The Mac's settings (`./vilya settings`) | `settings.local.json` |
 | Dashboard | `dashboard.html` |
 | Logs | `logs/`, `sync-*.txt` |
 | CSV exports | `exports/<date>/` |
@@ -104,14 +105,24 @@ Where things live (all inside the project folder unless noted, and all ignored b
 | Which ring this Mac may sync | `ring-pin.local.json` |
 | Code hash of `RingSync.app`, written by `scripts/autosync_install.sh` and used by a test | `ringsync.cdhash` |
 
+### Mac settings
+
+`./vilya settings` shows the Mac's settings and changes them, one at a time. They are kept in `settings.local.json` in the project folder; with no file, the defaults below are used.
+
+| Setting | Values | Default | What it does |
+|---|---|---|---|
+| `heart-rate` | `5`, `10`, ... `60` (minutes), `on`, `off` | on, every 30 minutes | How often the ring measures heart rate by itself |
+| `spo2`, `stress`, `hrv`, `temperature` | `on`, `off` | on | Whether the ring measures these by itself |
+| `icloud` | `on`, `off` | on | Whether the backups and `today.json` are also copied into iCloud Drive. Off keeps them on this Mac only |
+
+For example `./vilya settings heart-rate 15`, `./vilya settings spo2 off` or `./vilya settings icloud off`; `./vilya settings reset` goes back to the defaults. The ring gets the logging settings at the next Mac sync. These are the Mac's settings only: the iPhone app has its own, on its Ring tab, and whichever syncs last sets the ring. If `settings.local.json` cannot be used (for example after editing it by hand), the sync says why, leaves the ring's settings as they are and still reads the history, and the backup skips the iCloud copy for that run (the local copy is still made).
+
 ### Known rough edges
 
-- There is no settings screen. The logging profile is a Python dictionary at the top of `mac/ring_sync.py`. Each state there is `True` or `False`, and the heart-rate interval is one of 5, 10, ... 60 minutes. If the profile breaks these rules, the sync says so, leaves the ring's settings as they are and still reads the history.
 - The scripts assume zsh, the `.venv` folder and the macOS `sqlite3` tool.
 - The sync connects only to the ring pinned on this Mac (`ring-pin.local.json`). Without a pin it connects to none. The hand-run tools in `tools/` still choose a ring by its name.
 - The helper app and the launchd jobs contain the full path of the project folder. If you move the folder, run `./scripts/autosync_install.sh --rebuild-app`. A rebuilt app is a new app to macOS, so it asks again whether "Ring Sync" may use Bluetooth. Without `--rebuild-app` the installer keeps an existing app for that reason.
 - If you installed the automatic morning sync before the programs moved into `mac/` and `scripts/`, its helper app still points at the old place of `auto_sync.sh` and the morning sync does nothing. Run `./scripts/autosync_install.sh --rebuild-app` once and allow Bluetooth for "Ring Sync" again. Your data (`ring.db`, `backups/`, `logs/`) stays where it is.
-- The copy into iCloud Drive happens whenever the iCloud Drive folder exists. The only way to turn it off is to edit `scripts/backup_db.sh`.
 - macOS can pair with the ring as if it were a mouse and then keep it connected. What triggers this is not established. `tools/probe.py`, which reads every Bluetooth characteristic of the ring, may be one cause. `tools/unpair_ring.py` removes that pairing (dry run by default). It uses an undocumented macOS interface.
 - The ring's clock is set to local time. Moving it backwards, for example after travelling west, was seen to discard that day's activity data.
 - `scripts/ring_check.sh` and the scripts in `tools/` are diagnostics from development. `scripts/ring_check.sh` also needs two extra Python packages and the macOS Input Monitoring permission. Install the packages in the same command as the others, so that pip picks matching versions: `.venv/bin/pip install -r requirements.txt hidapi pyobjc-framework-Quartz`.
@@ -137,7 +148,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mac + Swift layout an
 
 ## Privacy
 
-Your ring data stays on your Mac and in the Roshi Ring app on your iPhone. There is no account and no server. Four exceptions: the Mac's daily backup is also copied into your own iCloud Drive folder when iCloud Drive is set up; only if you choose a backups folder in the app, the phone saves locked copies of its database there, with a key kept in your iCloud Keychain (if the folder is in iCloud Drive, iCloud uploads the locked copies to your Apple account); only if you switch on Apple Health in the app, the ring's sleep and steps are written to the Health app on the iPhone, where other apps you allow can read them; and, only if you switch on the AI morning note, a short list of phrases about your night and yesterday's steps, without measurements, is sent to Claude (Anthropic) each morning. The dashboard shows the exact phrases and instructions that were sent. The Claude tool also adds a few details of its own, such as the date and your account's identifier (see docs/PRIVACY.md). If the project folder is inside Documents or Desktop and your Mac syncs those folders to iCloud, the database is uploaded too. The ring itself has no pairing security, so anyone in Bluetooth range with suitable software can read the history stored on it while it is not connected. Details, file locations and what to remove before sharing: [docs/PRIVACY.md](docs/PRIVACY.md).
+Your ring data stays on your Mac and in the Roshi Ring app on your iPhone. There is no account and no server. Four exceptions: the Mac's daily backup is also copied into your own iCloud Drive folder when iCloud Drive is set up (`./vilya settings icloud off` turns that off); only if you choose a backups folder in the app, the phone saves locked copies of its database there, with a key kept in your iCloud Keychain (if the folder is in iCloud Drive, iCloud uploads the locked copies to your Apple account); only if you switch on Apple Health in the app, the ring's sleep and steps are written to the Health app on the iPhone, where other apps you allow can read them; and, only if you switch on the AI morning note, a short list of phrases about your night and yesterday's steps, without measurements, is sent to Claude (Anthropic) each morning. The dashboard shows the exact phrases and instructions that were sent. The Claude tool also adds a few details of its own, such as the date and your account's identifier (see docs/PRIVACY.md). If the project folder is inside Documents or Desktop and your Mac syncs those folders to iCloud, the database is uploaded too. The ring itself has no pairing security, so anyone in Bluetooth range with suitable software can read the history stored on it while it is not connected. Details, file locations and what to remove before sharing: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Accuracy and limits
 

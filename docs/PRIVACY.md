@@ -10,10 +10,10 @@ Paths are relative to the project folder unless they start with `~`. Every file 
 |---|---|---|
 | The database: decoded readings, sleep sessions, battery history, sync history, the link log, and every raw reply from the ring | `ring.db` | `ring_sync.py`, `build_dashboard.py` |
 | Daily copies of the database, each checked before it is kept, never deleted by the scripts | `backups/daily/ring-<date>.db.gz` (earlier: `ring-<date>.db`) | `backup_db.sh` |
-| A copy of each daily backup, only if iCloud Drive exists | `~/Library/Mobile Documents/com~apple~CloudDocs/Colmi Ring Backups/` | `backup_db.sh` |
+| A copy of each daily backup, only if iCloud Drive exists and the iCloud copy is on (`./vilya settings icloud`) | `~/Library/Mobile Documents/com~apple~CloudDocs/Colmi Ring Backups/` | `backup_db.sh` |
 | The dashboard page, which contains your data | `dashboard.html` | `build_dashboard.py` |
 | A small summary for the Roshi Ring iPhone app: the last 7 days' scores and their reasons, steps, time asleep and in bed, this morning's note, the last sync time and the ring's battery | `today.json` | `build_dashboard.py` |
-| A copy of `today.json`, only if iCloud Drive exists | `~/Library/Mobile Documents/com~apple~CloudDocs/Colmi Ring Backups/today.json` | `backup_db.sh` |
+| A copy of `today.json`, only if iCloud Drive exists and the iCloud copy is on | `~/Library/Mobile Documents/com~apple~CloudDocs/Colmi Ring Backups/today.json` | `backup_db.sh` |
 | CSV exports | `exports/<date>/` | `export_csv.py` |
 | Output of manual syncs | `sync-<date>-<time>.txt` | `ring_sync.sh` |
 | Automatic sync log (rotated at about 1 MB, 3 old copies kept) | `logs/auto-sync.log` | `auto_sync.sh` |
@@ -23,6 +23,7 @@ Paths are relative to the project folder unless they start with `~`. Every file 
 | The ring's identifier (its address, or the Mac's CoreBluetooth identifier for it) | `.ring_id` | `read_connected.py` |
 | The one ring this Mac may sync: its address from its advertisement, the last 4 characters of its name, and the Mac's identifier for it | `ring-pin.local.json` (and `.tmp-<random>.local.json` beside it, only if a write of it failed) | `read_connected.py --pin`, run by hand; the sync stores the Mac's identifier for that ring when it finds it advertising |
 | The ring's previous logging settings | `settings-backup-<date>-<time>.json` | `ring_sync.py`, `read_connected.py` |
+| The Mac's settings (ring logging, iCloud copy on or off); no readings | `settings.local.json` | `settings.py` (`./vilya settings`) |
 | Whether macOS held a link to the ring, and how many input devices macOS listed, every 5 minutes | `~/Library/Application Support/colmi-ring/link_log.csv` | `link_log.sh` (installed by `autosync_install.sh` or `linklog_install.sh`) |
 | Output of the diagnostic scripts | `packets-*.txt`, `ring-check-*.txt`, `tools/probe-*.log` | `read_connected.py`, `ring_check.sh`, `tools/` |
 | Code hash of your RingSync.app, used by a test | `ringsync.cdhash` | `autosync_install.sh` |
@@ -41,7 +42,7 @@ The Mac's sync connects only to the ring pinned in `ring-pin.local.json`. Pinnin
 
 Nothing, except the iCloud Drive copy and, only if you switch it on, the morning note summary. If the project folder is inside Documents or Desktop and your Mac syncs those folders to iCloud, everything in the project folder, including `ring.db` and its backups, is uploaded to iCloud as well. Keep the project folder outside those folders to avoid this.
 
-After every sync, `backup_db.sh` copies that day's backup and `today.json` into the folder `Colmi Ring Backups` in your iCloud Drive, if the iCloud Drive folder exists on the Mac. iCloud then uploads them to your own iCloud account. iCloud Drive is not end-to-end encrypted unless Advanced Data Protection is on in your Apple account. There is no setting to turn this off. To stop it, open `backup_db.sh` and change the line that starts with `ICLOUD=` to `ICLOUD=""`. To remove copies already made, delete that folder in iCloud Drive.
+After every sync, `backup_db.sh` copies that day's backup and `today.json` into the folder `Colmi Ring Backups` in your iCloud Drive, if the iCloud Drive folder exists on the Mac. iCloud then uploads them to your own iCloud account. iCloud Drive is not end-to-end encrypted unless Advanced Data Protection is on in your Apple account. To stop it, run `./vilya settings icloud off` in the project folder: the backups then stay on the Mac only (`./vilya settings icloud on` turns the copy back on). If the settings file `settings.local.json` cannot be read, the iCloud copy is skipped for that run and the backup says why. To remove copies already made, delete that folder in iCloud Drive.
 
 ### The iPhone app (Roshi Ring)
 

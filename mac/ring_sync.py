@@ -19,44 +19,19 @@ from pathlib import Path
 import json
 
 import ingest
+import settings
 import parsers as P
 import store
 from ring_client import make_packet
 from read_connected import HR_INTERVALS_OK, PREFS, Tap, connected_ring, make_client, read_prefs, ts, write_prefs
 
-# Logging profile (2026-11-14). HR every 30 min still gives ~12 overnight readings for
-# resting HR. An earlier profile with HR every 10 min coincided with a fast battery
-# drain, but the cause of that drain is not established. SpO2 is on even though the
-# ring can't limit it to nights and it is the costliest optical measurement.
-# Edit here and rerun ./scripts/ring_sync.sh. "enabled" is True or False. "interval_min" is one of
-# 5, 10, ... 60 (docs/PROTOCOL.md). A profile that breaks these rules is not written: the
-# sync says so, leaves the ring's settings as they are and still reads the history.
-PROFILE = {
-    "heart_rate": {"enabled": True, "interval_min": 30},
-    "spo2": {"enabled": True},  # costs battery; the ring can't limit SpO2 to nights
-    "stress": {"enabled": True},
-    "hrv": {"enabled": True},
-    "temperature": {"enabled": True},
-}
+# The logging profile lives in settings.py: its defaults there, a person's own choice in
+# settings.local.json, changed with ./vilya settings (README "Mac settings"). A settings file that
+# breaks the rules is not used: the sync says so, leaves the ring's settings as they are and still
+# reads the history. PROFILE is the default, kept under its old name.
+PROFILE = settings.DEFAULT_LOGGING
+profile_problems = settings.profile_problems
 LOW_BATTERY = 20
-
-
-def profile_problems(profile) -> list[str]:
-    """Reasons why a profile must not be written to the ring; empty when it is fine."""
-    if not isinstance(profile, dict):
-        return ["it is not a dictionary"]
-    out = []
-    for name, want in profile.items():
-        if name not in PREFS:
-            out.append(f"{name!r} is not one of {', '.join(PREFS)}")
-        elif not isinstance(want, dict) or type(want.get("enabled")) is not bool:
-            out.append(f'{name}: "enabled" must be True or False')
-        elif name == "heart_rate" and "interval_min" in want and not (
-                type(want["interval_min"]) is int and want["interval_min"] in HR_INTERVALS_OK):
-            out.append(f'heart_rate: "interval_min" is {want["interval_min"]!r}, not one of 5, 10, ... 60')
-        elif name != "heart_rate" and "interval_min" in want:
-            out.append(f'{name}: "interval_min" is only for heart_rate')
-    return out
 
 
 def profile_drift(current: dict, profile: dict) -> list[str]:
@@ -138,20 +113,21 @@ async def keep_profile(client, tap, started: datetime) -> None:
     """Re-assert the logging profile every sync (a dead battery can reset it).
     A profile that must not be written is reported and the ring's settings are left
     as they are. The sync goes on, so a mistake in PROFILE costs no history."""
-    problems = profile_problems(PROFILE)
-    if problems:
-        print(f"[{ts()}] PROFILE in ring_sync.py was not used: {'; '.join(problems)}. "
-              "The ring's logging settings were left as they are.")
+    try:
+        profile = settings.logging_profile()
+    except settings.SettingsProblem as e:
+        print(f"[{ts()}] the logging settings were not used: {e}. "
+              "The ring's logging settings were left as they are. Fix with ./vilya settings reset")
         return
     before = await read_prefs(client, tap)
-    drift = profile_drift(before, PROFILE)
+    drift = profile_drift(before, profile)
     if not drift:
         print(f"[{ts()}] logging profile OK")
         return
     backup = HERE / f"settings-backup-{started:%Y%m%d-%H%M%S}.json"
     backup.write_text(json.dumps(before, indent=2))
-    await write_prefs(client, tap, PROFILE)
-    bad = profile_drift(await read_prefs(client, tap), PROFILE)  # on/off state and the heart-rate interval
+    await write_prefs(client, tap, profile)
+    bad = profile_drift(await read_prefs(client, tap), profile)  # on/off state and the heart-rate interval
     print(f"[{ts()}] logging profile re-applied ({', '.join(drift)}); backup {backup.name}"
           + (f"; NOT accepted: {bad}" if bad else "; verified"))
 

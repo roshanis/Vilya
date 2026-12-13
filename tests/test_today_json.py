@@ -178,6 +178,8 @@ def _backup_project(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
     shutil.copy(HERE / "scripts" / "backup_db.sh", proj / "backup_db.sh")
+    (proj / "mac").mkdir(exist_ok=True)  # backup_db.sh asks mac/settings.py whether the iCloud copy is on
+    shutil.copy(HERE / "mac" / "settings.py", proj / "mac" / "settings.py")
     cloud = tmp_path / "cloud"
     cloud.mkdir()
     # A stand-in osascript first on PATH: on a Mac the real one would show the person a real "ring.db
