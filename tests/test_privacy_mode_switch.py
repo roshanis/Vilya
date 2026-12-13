@@ -12,7 +12,9 @@ def _read(name: str) -> str:
 def test_no_eye_button_on_today_or_trends():
     for name in ("TodayView.swift", "TrendsScreen.swift"):
         text = _read(name)
-        assert '"eye"' not in text and '"eye.slash"' not in text, name
+        # Only the button is banned: a label that is not a control may still use the symbol.
+        assert 'privacyMode ? "eye.slash" : "eye"' not in text, name
+        assert "ToolbarItem(placement: .topBarTrailing)" not in text, name
         assert "privacyMode.toggle()" not in text, name
         assert "Hide readings" not in text and "Show readings" not in text, name
 
