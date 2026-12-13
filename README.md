@@ -28,9 +28,9 @@ No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stor
 | Signal | How it compares today ([docs/SCORES.md](docs/SCORES.md)) |
 |---|---|
 | **Resting heart rate & HRV** | Your last 7 nights against your own usual range built from the 28 nights before them (using median-of-lowest-3 overnight HR to ignore loose-fit dropouts). |
-| **Skin temperature** | Last night against your own 14-day average. |
-| **Sleep patterns** | Sleep need, sleep debt, regularity, weekly summary, daily tags, personal experiments, and early-warning body drift all compare your nights against your other nights. |
-| **Still migrating** | Sleep score duration/timing/stage targets and Activity's 10,000-step target still use fixed defaults; moving them to your own history is underway on the roadmap. |
+| **Skin temperature** | Last night against your own 14-day average, using your own 28-night variability (0.15 °C to 0.50 °C, excluding outlier nights) once 14 nights exist. |
+| **Sleep patterns** | Sleep timing in the Sleep score compares against your own 28-night circular midpoint once 14 steady nights exist; sleep need, sleep debt, regularity, weekly summary, daily tags, personal experiments, and early-warning body drift all compare your nights against your other nights. |
+| **Still migrating** | Sleep score duration (7 to 9 hours asleep) and stage-share targets (deep and REM) and Activity's 10,000-step target still use fixed defaults; moving them to your own history is underway on the roadmap. |
 
 *Naming note:* **Vilya** is this repository; **Roshi Ring** is the app and companion name (the Xcode project folders still say `RingDiary`).
 
@@ -209,7 +209,7 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 - Read-only `doctor.py` setup check and multi-year synthetic score replay tool (`tools/replay_scores.py`).
 
 ### Planned / in progress
-- Personal baselines for Sleep score (timing, duration, stage comparisons) and Activity targets (replacing fixed defaults).
+- Personal baselines for Sleep score duration and stage shares and Activity targets (replacing fixed defaults).
 - Mac dashboard parity for sleep debt, regularity, daily tags, and monthly wellness reports.
 - Writing ring logging settings from the iPhone without a full sync, plus simple motion gestures.
 
