@@ -1489,3 +1489,13 @@ def test_privacy_lists_every_backup_file():
     for doc in ("docs/PRIVACY.md", "docs/IPHONE.md", "CHANGELOG.md"):
         assert "not on any phone yet" in (HERE / doc).read_text(), doc
 
+
+
+def test_the_report_page_shares_plain_data_without_the_name():
+    # roshi-ring #131: Share plain data writes DataExport's two files for the days shown, never with the typed name.
+    page = _code(APP / "DoctorReportPage.swift")
+    make = _body(page, "func makeDataFiles()")
+    assert "DoctorReportFiles.writeData(shown)" in make and "name" not in make
+    write = _body(page, "static func writeData(_ report: DoctorReport) throws -> [URL]")
+    assert "DataExport.json(report)" in write and "DataExport.csv(report)" in write
+    assert write.count(".completeFileProtection]") == 2 and "folder.appendingPathComponent" in write
