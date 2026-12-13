@@ -65,6 +65,7 @@ final class DashboardGoldenTests: XCTestCase {
                 let got = try XCTUnwrap(byDate[iso], "\(ctx) \(iso)")
                 try checkDay(e, got, history, "\(ctx) \(iso)")
                 XCTAssertEqual(try history.dashboardDay(for: got.date), got, "\(ctx) \(iso)")
+                XCTAssertEqual(try history.bodyDrift(for: got.date), got.drift, "drift \(ctx) \(iso)")
                 fullDays += 1
             }
             try checkBattery(p, try history.batteryOverview(through: today, count: count, now: now), ctx)

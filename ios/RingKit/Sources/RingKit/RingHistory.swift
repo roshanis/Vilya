@@ -253,6 +253,20 @@ public final class RingHistory {
         return entry
     }
 
+    /// The early-warning nudge for `day` alone (`BodyDrift.compute`, the same value as `dashboardDay(for:)`'s
+    /// `drift`), for the optional notification after a sync. Preloads the days the rule can read: its 14
+    /// nights back, each with a usual of 28 days ending 7 days before.
+    public func bodyDrift(for day: RingDay) throws -> BodyDrift? {
+        let reader = MetricsReader(database: database)
+        let back = BodyDrift.lookBackNights + BodyDrift.usualGapDays + BodyDrift.usualDays
+        if let start = day.adding(days: -back) {
+            reader.preload(from: start, to: day)
+        }
+        let drift = BodyDrift.compute(day: day, metricsFor: reader.metrics)
+        if let error = reader.error { throw error }
+        return drift
+    }
+
     /// Sleep debt and regularity for the night that ended on `day` (RingScores.SleepBalance): reads only
     /// the sleep records of the 35 days up to `day` in one bulk query.
     public func sleepBalance(for day: RingDay) throws -> RingScores.SleepBalance {
