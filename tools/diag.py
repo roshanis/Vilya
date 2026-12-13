@@ -3,7 +3,8 @@
 Tries several connection strategies, timing each phase and logging the
 disconnect callback. Read-only (only a battery query, cmd 0x03).
 
-Usage: .venv/bin/python tools/diag.py [name]   (default: first ring named R0*/R1*)
+Usage: .venv/bin/python tools/diag.py [name]   (default: the ring pinned on this Mac; a name chooses
+       a ring by the start of its name, for this run only)
 """
 import asyncio
 import sys
@@ -11,7 +12,8 @@ import time
 
 import bleak
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent / "mac"))
-from read_connected import guard_writes  # noqa: E402
+from read_connected import connected_ring, guard_writes  # noqa: E402
+from ring_pin import RingNotPinned, tool_target  # noqa: E402
 from bleak import BleakClient, BleakScanner
 
 UART_SVC = "6e40fff0-b5a3-f393-e0a9-e50e24dcca9e"
@@ -74,10 +76,18 @@ async def attempt(dev, label: str, services=None) -> None:
     await asyncio.sleep(3)
 
 
-async def main(name: str) -> None:
+async def main(name: str | None) -> None:
     log(f"bleak {bleak.__version__ if hasattr(bleak, '__version__') else '?'}")
-    log(f"scanning for {name}")
-    dev = await BleakScanner.find_device_by_filter(lambda d, _a: (d.name or "").startswith(name), timeout=15)
+    try:
+        how, _ = tool_target(name, None)
+    except RingNotPinned as e:
+        raise SystemExit(str(e))
+    if how == "pinned":
+        log("looking for the ring pinned on this Mac")
+        dev = await connected_ring()
+    else:
+        log(f"scanning for {name}")
+        dev = await BleakScanner.find_device_by_filter(lambda d, _a: (d.name or "").startswith(name), timeout=15)
     if not dev:
         log("not found (asleep, or held by phone)")
         return
@@ -88,4 +98,4 @@ async def main(name: str) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else "R0"))
+    asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))

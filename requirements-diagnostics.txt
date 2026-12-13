@@ -1,0 +1,7 @@
+# Extra packages for the development diagnostics only (scripts/ring_check.sh listens to Mac input
+# events with them). The sync, the dashboard and the tests do not need them.
+# Installed together with the others, so pip picks versions that match:
+#   .venv/bin/pip install -r requirements-diagnostics.txt
+-r requirements.txt
+hidapi
+pyobjc-framework-Quartz

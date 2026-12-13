@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MAC = ROOT / "mac"
 SCRIPTS = ROOT / "scripts"
 PROGRAM_ENDINGS = {".py", ".sh", ".c", ".html", ".txt"}
-TOP_LEVEL_TEXT = {"requirements.txt", "requirements-dev.txt"}
+TOP_LEVEL_TEXT = {"requirements.txt", "requirements-dev.txt", "requirements-diagnostics.txt"}
 
 
 def _tracked() -> list[str]:
@@ -89,7 +89,7 @@ def test_each_script_works_from_the_project_folder(name, tmp_path):
     (proj / "scripts").mkdir(parents=True)
     head = []
     for ln in text.splitlines():
-        if ln.startswith("#") or ln.strip() in ("", "set -e"):
+        if ln.startswith("#") or ln.strip() in ("", "set -e") or "ZSH_VERSION" in ln:  # the restart-with-zsh line
             continue
         head.append(ln)
         if "cd " in ln:
@@ -111,7 +111,8 @@ def test_the_launcher_starts_the_program_in_mac():
 
 def test_the_installer_builds_the_helper_for_the_script_in_scripts():
     text = (SCRIPTS / "autosync_install.sh").read_text(encoding="utf-8")
-    assert '-DSCRIPT="\\"$DIR/scripts/auto_sync.sh\\"" "$DIR/scripts/ringsync_launcher.c"' in text
+    assert 'clang -O2 -o "$BIN" "$DIR/scripts/ringsync_launcher.c"' in text  # no path built in
+    assert '"/scripts/auto_sync.sh"' in (SCRIPTS / "ringsync_launcher.c").read_text(encoding="utf-8")
     assert 'APP="$DIR/RingSync.app"' in text  # the helper app stays in the project folder
     assert 'cp "$DIR/scripts/link_log.sh"' in text
 
@@ -213,7 +214,7 @@ def test_a_fresh_install_and_a_rebuild_point_the_helper_app_at_scripts(tmp_path,
     assert code == 0, said
     built = [ln for ln in calls.splitlines() if ln.startswith("clang ")]
     assert len(built) == 1
-    assert f'-DSCRIPT="{proj}/scripts/auto_sync.sh"' in built[0] and f"{proj}/scripts/ringsync_launcher.c" in built[0]
+    assert "-DSCRIPT" not in built[0] and f"{proj}/scripts/ringsync_launcher.c" in built[0]  # no path built in
     assert f"{proj}/RingSync.app/Contents/MacOS/RingSync" in built[0]   # the app stays in the project folder
 
 
@@ -221,7 +222,9 @@ def test_the_setup_check_names_a_helper_app_from_before_the_move(tmp_path):
     import doctor
     agents = tmp_path / "agents"
     agents.mkdir()
-    (agents / f"{doctor.AUTOSYNC_LABEL}.plist").write_text("made-up")
+    import plistlib
+    with (agents / f"{doctor.AUTOSYNC_LABEL}.plist").open("wb") as f:   # the job starts this folder's app
+        plistlib.dump({"ProgramArguments": ["/usr/bin/open", "-g", "-W", str(tmp_path / "RingSync.app")]}, f)
     assert doctor.check_autosync(agents, tmp_path)[0][0] == doctor.OK          # no helper app to read
     launcher = tmp_path / "RingSync.app" / "Contents" / "MacOS" / "RingSync"
     launcher.parent.mkdir(parents=True)
@@ -229,6 +232,8 @@ def test_the_setup_check_names_a_helper_app_from_before_the_move(tmp_path):
     status, name, detail = doctor.check_autosync(agents, tmp_path)[0]
     assert (status, name) == (doctor.PROBLEM, "Auto sync") and "--rebuild-app" in detail
     launcher.write_bytes(f"\x00{tmp_path}/scripts/auto_sync.sh\x00".encode())
+    assert doctor.check_autosync(agents, tmp_path)[0] == (doctor.OK, "Auto sync", "installed")
+    launcher.write_bytes(b"\x00/RingSync.app/Contents/MacOS/RingSync\x00/scripts/auto_sync.sh\x00")  # today's launcher
     assert doctor.check_autosync(agents, tmp_path)[0] == (doctor.OK, "Auto sync", "installed")
     assert doctor.check_autosync(tmp_path / "none", tmp_path)[0][0] == doctor.CHECK   # not installed: as before
     assert doctor.check_autosync(agents)[0] == (doctor.OK, "Auto sync", "installed")  # without the folder: as before

@@ -33,6 +33,10 @@ Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rin
       today.json in iCloud Drive)            roshi-ring-backups.json)
 ```
 
+## Which side is the product
+
+The iPhone app is the product and works without a Mac. The Python side is kept as the executable reference that the Swift is checked against (see "Cross-language golden parity" below) and as a frozen spare manual sync (`./vilya sync`). Mac-only extras (automatic morning sync, `RingSync.app`, the iCloud Drive copy of Mac backups, `dashboard.html`, the Mac morning note, `doctor.py`, CSV export, the phone-backup importer) are frozen and will be removed; `AGENTS.md` lists which file is which.
+
 ## Core design principles
 
 1. **Raw replies first.** Both `ring_sync.py` (Python) and `RingIngestor` (Swift) write every raw Bluetooth reply into `raw_packets` before decoding it into `samples` and `sleep_sessions`. Running `--reparse` (or `RingHistory.reparse()`) rebuilds all derived rows offline whenever a decoder improves.
