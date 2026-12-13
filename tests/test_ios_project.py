@@ -1586,3 +1586,11 @@ def test_last_night_says_when_its_stages_could_not_be_read():
     assert cards.count("SleepStagesState.of(totals: night.totals).line") == 2
     assert "ForEach(Self.drawnSpans(night.spans))" in cards and "ForEach(night.spans)" not in cards
     assert "SleepStagesState.connectors(spans.map(\\.stage))" in cards
+def test_the_report_page_shares_plain_data_without_the_name():
+    # roshi-ring #131: Share plain data writes DataExport's two files for the days shown, never with the typed name.
+    page = _code(APP / "DoctorReportPage.swift")
+    make = _body(page, "func makeDataFiles()")
+    assert "DoctorReportFiles.writeData(shown)" in make and "name" not in make
+    write = _body(page, "static func writeData(_ report: DoctorReport) throws -> [URL]")
+    assert "DataExport.json(report)" in write and "DataExport.csv(report)" in write
+    assert write.count(".completeFileProtection]") == 2 and "folder.appendingPathComponent" in write

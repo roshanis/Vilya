@@ -113,6 +113,27 @@ struct DoctorReportPage: View {
                         .padding(.top, Space.s)
                 }
                 .id("share")
+
+                // The plain data export (docs/EXPORT.md): the same days, no name, for a spreadsheet or an AI tool.
+                Section {
+                    Button {
+                        nameFocused = false
+                        report.makeDataFiles()
+                    } label: {
+                        HStack(spacing: Space.s) {
+                            if report.makingData { ProgressView() }
+                            Label(report.makingData ? DoctorReportWording.dataMaking : DoctorReportWording.dataButton,
+                                  systemImage: "tablecells")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .tint(Ink.primary)
+                    .disabled(!report.canShare || report.makingData)
+                } footer: {
+                    Text(DoctorReportWording.dataFooter).foregroundStyle(Ink.secondary)
+                }
+                .listRowBackground(Surface.card)
             }
             .task {
                 // Sample mode only: after a few seconds, scroll down so the later screenshot shows Share
@@ -208,7 +229,7 @@ final class DoctorReportModel: ObservableObject {
     private var loadTask: Task<Void, Never>?
 
     var canShare: Bool {
-        if case .ready(let r) = state { return !r.isEmpty && !making }
+        if case .ready(let r) = state { return !r.isEmpty && !making && !makingData }
         return false
     }
 
@@ -239,13 +260,28 @@ final class DoctorReportModel: ObservableObject {
 
     /// Makes the two files for the report shown, with the name as typed now, then opens the share sheet.
     func makeFiles() {
-        guard case .ready(let shown) = state, !shown.isEmpty, !making else { return }
+        guard case .ready(let shown) = state, !shown.isEmpty, !making, !makingData else { return }
         making = true
         writeFailed = false
         let report = DoctorReport(window: shown.window, made: shown.made, name: name, days: shown.days)
         Task {
             let urls = await Task.detached(priority: .userInitiated) { try? DoctorReportFiles.write(report) }.value
             making = false
+            if let urls { files = urls } else { writeFailed = true }
+        }
+    }
+
+    @Published private(set) var makingData = false
+
+    /// Makes the plain data files (JSON and CSV, `DataExport`) for the days shown, with no name, then opens the
+    /// share sheet.
+    func makeDataFiles() {
+        guard case .ready(let shown) = state, !shown.isEmpty, !making, !makingData else { return }
+        makingData = true
+        writeFailed = false
+        Task {
+            let urls = await Task.detached(priority: .userInitiated) { try? DoctorReportFiles.writeData(shown) }.value
+            makingData = false
             if let urls { files = urls } else { writeFailed = true }
         }
     }
@@ -282,6 +318,20 @@ enum DoctorReportFiles {
         }
         try Data(json.utf8).write(to: fhir, options: [.atomic, .completeFileProtection])
         return [pdf, fhir]
+    }
+
+    /// Writes "Ring data <first> to <last>.json" and ".csv" (`DataExport`) in a new folder and returns their URLs.
+    /// The report's name is never in them.
+    static func writeData(_ report: DoctorReport) throws -> [URL] {
+        let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        let stem = DataExport.fileStem(report)
+        let json = dir.appendingPathComponent(stem + ".json")
+        let csv = dir.appendingPathComponent(stem + ".csv")
+        try Data(try DataExport.json(report).utf8).write(to: json, options: [.atomic, .completeFileProtection])
+        try Data(try DataExport.csv(report).utf8).write(to: csv, options: [.atomic, .completeFileProtection])
+        return [json, csv]
     }
 
     static func removeAll() {
