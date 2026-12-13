@@ -102,22 +102,23 @@ reasons only:
   `mac/ring_guard.py`, `mac/note_facts.py`, `mac/note_ai.py`,
   `mac/demo_data.py`, and the numbers in `mac/build_dashboard.py`
   (`build_data`, `day_baseline`).
-- **Spare manual sync.** `./vilya pin` and `./vilya sync`
-  (`mac/ring_client.py`, `mac/ring_pin.py`, `mac/read_connected.py`,
-  `mac/ring_sync.py`) stay as a frozen spare that can read the ring's
-  last week from a Mac if the phone app ever cannot. Ring research tools
-  (`tools/probe.py`, `tools/diag.py`, `tools/scan.py`) stay too.
+- **Spare manual sync.** `./vilya pin`, `./vilya sync`, `./vilya backup` and
+  `./vilya settings` (`mac/vilya.py`, `mac/ring_client.py`, `mac/ring_pin.py`,
+  `mac/read_connected.py`, `mac/ring_sync.py`, `mac/settings.py`,
+  `scripts/ring_sync.sh`, `scripts/backup_db.sh`) stay as a frozen spare that
+  can read the ring's last week from a Mac if the phone app ever cannot. It
+  keeps its backups on the Mac only. Ring research tools stay too:
+  `tools/probe.py`, `tools/diag.py`, `tools/scan.py`, `tools/unpair_ring.py`
+  and `mac/input_listener.py`.
 
-Everything else on the Mac side is frozen and will be removed in a later
-pull request: the automatic morning sync (`scripts/auto_sync.sh`, the
-launchd installers, `RingSync.app` and its launcher, the link logger),
-the iCloud Drive copy in `scripts/backup_db.sh`, the `dashboard.html`
-page (`mac/dashboard_template.html`, `vendor/`), the Mac morning note
-(`mac/morning_note.py`), `mac/doctor.py`, `mac/export_csv.py`,
-`mac/import_phone_backup.py`, `mac/input_listener.py`,
-`scripts/ring_check.sh` and `tools/unpair_ring.py`.
+The Mac-only extras were removed: the automatic morning sync and its
+helper app, the link logger, the iCloud Drive copy of Mac backups, the
+`dashboard.html` page, the Mac morning note, the Mac setup check, CSV
+export, the phone-backup importer and `ring_check.sh`.
+`scripts/autosync_uninstall.sh` stays for a while so a Mac that installed
+the morning sync can take it off. Do not bring any of them back.
 
-For frozen code, only fix bugs and safety problems. A pull request that
+For the spare sync, only fix bugs and safety problems. A pull request that
 adds a Mac-only feature is sent back.
 
 ## Content rules

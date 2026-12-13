@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-import doctor
 import read_connected
 import ring_sync as S
 import settings
@@ -45,7 +44,6 @@ def test_settings_file_is_ignored_by_git():
 # ---------- no file: the defaults ----------
 def test_without_a_file_the_defaults_are_used(cfg):
     assert settings.logging_profile() == settings.DEFAULT_LOGGING
-    assert settings.icloud_backup() is True
     assert "defaults" in settings.show()
 
 
@@ -72,7 +70,7 @@ def test_other_settings_take_on_and_off_and_keep_the_rest(cfg):
     (["heart-rate", "90"], "5, 10, ... 60"),
     (["heart-rate", "fast"], "5, 10, ... 60"),
     (["spo2", "15"], "on or off"),
-    (["icloud", "maybe"], "on or off"),
+    (["icloud", "off"], "is not a setting"),  # the iCloud copy was removed
     (["steps", "on"], "is not a setting"),
 ])
 def test_wrong_values_are_refused_and_nothing_is_written(cfg, capsys, args, said):
@@ -83,39 +81,27 @@ def test_wrong_values_are_refused_and_nothing_is_written(cfg, capsys, args, said
     assert not cfg.exists()
 
 
-def test_icloud_off_and_on(cfg, capsys):
-    assert settings.main(["icloud", "off"]) == 0
-    assert settings.icloud_backup() is False and settings.main(["icloud-check"]) == settings.ICLOUD_OFF
-    assert settings.main(["icloud", "on"]) == 0
-    assert settings.main(["icloud-check"]) == settings.ICLOUD_ON
-
-
 def test_reset_goes_back_to_the_defaults(cfg):
     settings.main(["spo2", "off"])
     settings.main(["heart-rate", "15"])
     assert settings.main(["reset"]) == 0
-    assert settings.logging_profile() == settings.DEFAULT_LOGGING and settings.icloud_backup() is True
-
-
-def test_reset_keeps_an_icloud_opt_out(cfg, capsys):
-    """Codex review on PR 54: a typo, then reset, must never start copying to iCloud again."""
-    settings.main(["icloud", "off"])
-    assert settings.main(["heart-rate", "7"]) == settings.BROKEN  # the typo: nothing changed
-    assert settings.icloud_backup() is False
-    assert settings.main(["reset"]) == 0
-    assert settings.icloud_backup() is False and settings.main(["icloud-check"]) == settings.ICLOUD_OFF
     assert settings.logging_profile() == settings.DEFAULT_LOGGING
-    assert "kept off" in capsys.readouterr().out
-    settings.main(["icloud", "on"])  # turning it on is its own step
-    assert settings.icloud_backup() is True
 
 
-def test_reset_of_a_damaged_file_leaves_icloud_off(cfg, capsys):
+def test_reset_of_a_damaged_file_goes_back_to_the_defaults(cfg, capsys):
     cfg.write_text("{not json")
     assert settings.main(["spo2", "off"]) == settings.BROKEN
     assert "./vilya settings reset" in capsys.readouterr().err  # a damaged file is where reset is offered
     assert settings.main(["reset"]) == 0
-    assert settings.icloud_backup() is False and "could not be read" in capsys.readouterr().out
+    assert settings.logging_profile() == settings.DEFAULT_LOGGING
+
+
+def test_an_old_file_with_the_icloud_switch_still_works(cfg):
+    """A settings file written before the iCloud copy was removed keeps its logging choices."""
+    cfg.write_text('{"schema": 1, "icloud_backup": false, "logging": {"spo2": {"enabled": false}}}')
+    cfg.chmod(0o600)
+    assert settings.logging_profile()["spo2"] == {"enabled": False}
+    assert settings.main(["stress", "off"]) == 0
 
 
 def test_show_lists_every_setting(cfg, capsys):
@@ -123,7 +109,7 @@ def test_show_lists_every_setting(cfg, capsys):
     capsys.readouterr()
     assert vilya.main(["settings"]) == 0
     out = capsys.readouterr().out
-    assert "every 20 minutes" in out and "icloud" in out and "settings.local.json" in out
+    assert "every 20 minutes" in out and "icloud" not in out and "settings.local.json" in out
     for typed in ("heart-rate", "spo2", "stress", "hrv", "temperature"):
         assert typed in out
 
@@ -139,7 +125,6 @@ def test_settings_is_listed_in_vilya_help(capsys):
     ("[1, 2]", "does not hold settings"),
     ('{"schema": 2}', "not 1"),
     ('{"colour": "red"}', "is not a setting"),
-    ('{"icloud_backup": "no"}', "must be true or false"),
     ('{"logging": {"heart_rate": {"enabled": true, "interval_min": 7}}}', "5, 10, ... 60"),
     ('{"logging": {"spo2": {"enabled": true, "interval_min": 30}}}', "only for heart_rate"),
 ])
@@ -147,7 +132,7 @@ def test_a_broken_file_is_reported(cfg, capsys, text, said):
     cfg.write_text(text)
     with pytest.raises(settings.SettingsProblem, match=r".*"):
         settings.read_file()
-    assert settings.main(["icloud-check"]) == settings.BROKEN
+    assert settings.main(["show"]) == settings.BROKEN
     assert said in capsys.readouterr().err
     assert settings.main(["spo2", "off"]) == settings.BROKEN  # a change never overwrites a broken file
     assert cfg.read_text() == text
@@ -173,88 +158,104 @@ def test_a_broken_file_leaves_the_ring_alone(cfg, tmp_path, monkeypatch, capsys)
     assert "not valid JSON" in out and "left as they are" in out
 
 
-# ---------- backup_db.sh follows the iCloud switch ----------
-def _project(tmp_path, settings_text=None):
+# ---------- backup_db.sh and ring_sync.sh stay on this Mac ----------
+def _project(tmp_path, sync_exit=0):
+    """A copy of the scripts in a made-up project folder, with a stand-in for the ring sync (a
+    .venv/bin/python that only records how it was called) and a HOME with an iCloud Drive folder,
+    so a test can see that nothing goes there."""
     proj = tmp_path / "proj"
-    (proj / "mac").mkdir(parents=True)
-    shutil.copy(HERE / "scripts" / "backup_db.sh", proj / "backup_db.sh")
-    shutil.copy(HERE / "mac" / "settings.py", proj / "mac" / "settings.py")
-    if settings_text is not None:
-        (proj / "settings.local.json").write_text(settings_text)
-        (proj / "settings.local.json").chmod(0o600)
+    (proj / "scripts").mkdir(parents=True)
+    (proj / "mac").mkdir()
+    for name in ("backup_db.sh", "ring_sync.sh"):
+        shutil.copy(HERE / "scripts" / name, proj / "scripts" / name)
     db = sqlite3.connect(proj / "ring.db")
-    db.execute("CREATE TABLE t (x)")
-    db.execute("INSERT INTO t VALUES (1)")
+    db.execute("CREATE TABLE samples (kind TEXT, ts TEXT, value REAL)")  # one made-up reading
+    db.execute("INSERT INTO samples VALUES ('hr', '2026-11-18T08:00:00', 61)")
     db.commit()
     db.close()
-    (proj / "today.json").write_text("{}")
-    cloud = tmp_path / "cloud"
-    cloud.mkdir()
+    (proj / ".venv" / "bin").mkdir(parents=True)
+    py = proj / ".venv" / "bin" / "python"
+    py.write_text(f"#!/bin/sh\necho \"$@\" >> {proj}/python-calls.txt\nexit {sync_exit}\n")
+    py.chmod(0o755)
+    home = tmp_path / "home"
+    cloud = home / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
+    cloud.mkdir(parents=True)
     stubs = tmp_path / "stub-bin"
     stubs.mkdir()
-    (stubs / "osascript").write_text("#!/bin/sh\nexit 0\n")
-    (stubs / "osascript").chmod(0o755)
-    env = {**os.environ, "RING_ICLOUD_DIR": str(cloud), "HOME": str(tmp_path),
-           "PATH": str(stubs) + os.pathsep + os.environ.get("PATH", "")}
-    r = subprocess.run([shutil.which("zsh"), str(proj / "backup_db.sh")], cwd=proj, env=env,
-                       capture_output=True, text=True, timeout=60)
-    return proj, cloud / "Colmi Ring Backups", r
+    for tool in ("osascript", "open"):
+        (stubs / tool).write_text(f"#!/bin/sh\necho {tool} >> {proj}/opened.txt\nexit 0\n")
+        (stubs / tool).chmod(0o755)
+    env = {**os.environ, "HOME": str(home), "PATH": str(stubs) + os.pathsep + os.environ.get("PATH", "")}
+    return proj, cloud, env
+
+
+def _run(proj, env, script):
+    return subprocess.run([shutil.which("zsh"), str(proj / "scripts" / script)], cwd=proj, env=env,
+                          capture_output=True, text=True, timeout=60)
 
 
 @needs_zsh
-def test_backup_copies_to_icloud_by_default(tmp_path):
-    proj, dest, r = _project(tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert list(dest.glob("ring-*.db.gz")) and (dest / "today.json").exists()
-
-
-@needs_zsh
-def test_backup_with_icloud_off_stays_on_the_mac(tmp_path):
-    proj, dest, r = _project(tmp_path, '{"icloud_backup": false}')
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert list((proj / "backups" / "daily").glob("ring-*.db.gz"))  # the local copy is still made
-    assert not dest.exists()  # nothing at all in iCloud Drive, not even today.json
-    assert "turned off" in r.stdout
-    assert "icloud-off" in (proj / "logs" / "backup-status.txt").read_text()
-
-
-@needs_zsh
-def test_backup_with_a_broken_settings_file_skips_icloud_and_says_why(tmp_path):
-    proj, dest, r = _project(tmp_path, "{not json")
+def test_backup_stays_on_the_mac(tmp_path):
+    proj, cloud, env = _project(tmp_path)
+    r = _run(proj, env, "backup_db.sh")
     assert r.returncode == 0, r.stdout + r.stderr
     assert list((proj / "backups" / "daily").glob("ring-*.db.gz"))
-    assert not dest.exists()
-    assert "could not be read" in r.stdout and "not valid JSON" in r.stdout
+    assert list(cloud.iterdir()) == []  # nothing in iCloud Drive
+    assert "local-ok" in (proj / "logs" / "backup-status.txt").read_text()
+    assert not (proj / "opened.txt").exists()
 
 
-def test_doctor_calls_icloud_off_ok(tmp_path):
-    log = tmp_path / "backup-status.txt"
-    log.write_text("2026-03-14 08:01:00 local-ok icloud-off\n")
-    folder = tmp_path / "daily"
-    folder.mkdir()
-    (folder / "ring-2026-03-14.db.gz").write_bytes(b"x")
-    lines = doctor.check_backups(folder, log, datetime(2026, 3, 14, 9, 0))
-    assert any(level == doctor.OK and what == "iCloud copy" and "turned off" in text for level, what, text in lines)
+@needs_zsh
+def test_manual_sync_pulls_history_then_backs_up_and_nothing_else(tmp_path):
+    """Codex review on PR 59: the kept ./vilya sync works without the removed dashboard and cloud steps."""
+    proj, cloud, env = _project(tmp_path)
+    r = _run(proj, env, "ring_sync.sh")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (proj / "python-calls.txt").read_text().splitlines() == ["mac/ring_sync.py"]
+    assert list((proj / "backups" / "daily").glob("ring-*.db.gz"))
+    assert not (proj / "dashboard.html").exists() and not (proj / "today.json").exists()
+    assert list(cloud.iterdir()) == []
+    assert not (proj / "opened.txt").exists()  # no page opened, no notification
+
+
+@needs_zsh
+def test_a_failed_save_after_a_good_sync_fails_the_sync(tmp_path):
+    """Codex review on PR 64: ./vilya sync must not report success when the backup could not be saved."""
+    proj, cloud, env = _project(tmp_path)
+    (tmp_path / "stub-bin" / "mv").write_text("#!/bin/sh\nexit 9\n")
+    (tmp_path / "stub-bin" / "mv").chmod(0o755)
+    r = _run(proj, env, "ring_sync.sh")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "could not save" in r.stdout and "local-ok" not in r.stdout
+    assert list((proj / "backups" / "daily").iterdir()) == []
+
+
+@needs_zsh
+def test_a_failed_sync_makes_no_backup(tmp_path):
+    proj, cloud, env = _project(tmp_path, sync_exit=1)
+    r = _run(proj, env, "ring_sync.sh")
+    assert r.returncode == 1
+    assert "SYNC FAILED" in r.stdout
+    assert not (proj / "backups").exists()
 
 
 # ---------- review fixes: links, loose permissions, unknown keys, a broken file is not "off" ----------
 def test_a_linked_settings_file_is_not_used(cfg, tmp_path):
     real = tmp_path / "elsewhere.json"
-    real.write_text('{"icloud_backup": false}')
+    real.write_text('{"logging": {"spo2": {"enabled": false}}}')
     real.chmod(0o600)
     cfg.symlink_to(real)
     with pytest.raises(settings.SettingsProblem, match="link"):
         settings.read_file()
-    assert settings.main(["icloud-check"]) == settings.BROKEN
 
 
 def test_a_settings_file_others_can_change_is_not_used(cfg):
-    cfg.write_text('{"icloud_backup": false}')
+    cfg.write_text('{"logging": {"spo2": {"enabled": false}}}')
     cfg.chmod(0o666)
     with pytest.raises(settings.SettingsProblem, match="chmod 600"):
         settings.read_file()
     cfg.chmod(0o600)
-    assert settings.icloud_backup() is False
+    assert settings.logging_profile()["spo2"] == {"enabled": False}
 
 
 def test_written_settings_are_private_and_leave_no_temp_file(cfg, tmp_path):
@@ -280,34 +281,3 @@ def test_a_mistyped_key_inside_a_setting_is_reported(cfg, text, said):
     cfg.write_text(text)
     with pytest.raises(settings.SettingsProblem, match=said):
         settings.logging_profile()
-
-
-@needs_zsh
-def test_a_broken_settings_file_is_logged_apart_from_off_and_doctor_flags_it(tmp_path):
-    proj, dest, r = _project(tmp_path, "{not json")
-    status = (proj / "logs" / "backup-status.txt").read_text()
-    assert "icloud-settings-error" in status and "icloud-off" not in status
-    folder = proj / "backups" / "daily"
-    lines = doctor.check_backups(folder, proj / "logs" / "backup-status.txt", datetime.now())
-    assert any(level == doctor.CHECK and what == "iCloud copy" and "could not be read" in text
-               for level, what, text in lines)
-
-
-@needs_zsh
-def test_backup_after_icloud_off_a_typo_and_reset_stays_local(tmp_path):
-    """The whole path Codex reproduced: off, a wrong value, the suggested recovery, then a backup."""
-    path = tmp_path / "proj-settings.local.json"
-    settings.main(["icloud", "off"], path=path)
-    settings.main(["heart-rate", "7"], path=path)
-    settings.main(["reset"], path=path)
-    proj, dest, r = _project(tmp_path, path.read_text())
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert not dest.exists()  # neither the database archive nor today.json went to iCloud
-
-
-@needs_zsh
-def test_ring_disable_icloud_still_keeps_one_run_local(tmp_path, monkeypatch):
-    monkeypatch.setenv("RING_DISABLE_ICLOUD", "1")
-    proj, dest, r = _project(tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert not dest.exists() and "RING_DISABLE_ICLOUD=1" in r.stdout

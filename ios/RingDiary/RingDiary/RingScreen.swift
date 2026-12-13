@@ -122,7 +122,8 @@ struct RingScreen: View {
                     } footer: {
                         Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged. "
                              + "\(CheckInFirst.switchTitle): \(CheckInFirst.switchNote) "
-                             + "\(AmbientLook.pickerTitle): \(AmbientLook.pickerNote)")
+                             + "\(AmbientLook.pickerTitle): \(AmbientLook.pickerNote) "
+                             + "Privacy mode: covers the scores and readings on Today and Trends until you turn it off here.")
                             .foregroundStyle(Ink.secondary)
                     }
                     .listRowBackground(Surface.card)

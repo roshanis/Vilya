@@ -1,8 +1,10 @@
-"""Build dashboard.html (daily scores + trends) from ring.db."""
-import argparse
-import json
+"""The dashboard's numbers (daily scores, trends, baselines, battery) from ring.db, as one dict.
+
+This is part of the reference copy (AGENTS.md): the iPhone app's Today and Trends numbers are checked
+value for value against build_data and day_baseline (tools/make_dashboard_golden.py,
+tools/make_scores_golden.py). The old dashboard.html page was removed with the other Mac-only extras.
+"""
 import math
-import re
 from datetime import date, datetime, time, timedelta
 from functools import cache
 from pathlib import Path
@@ -13,33 +15,9 @@ import store
 
 HERE = Path(__file__).resolve().parent.parent
 
-TEMPLATE = (Path(__file__).resolve().parent / "dashboard_template.html").read_text()
-CHART_JS = HERE / "vendor" / "chart.umd.js"  # Chart.js, inlined so the page needs no network
-_UNSAFE_IN_SCRIPT = re.compile(r"</script|<!--", re.IGNORECASE)
-# The vendored file ends with a source-map comment; the page has no .map file next to it
-_SOURCE_MAP = re.compile(r"\n//# sourceMappingURL=\S+\s*$")
 BASELINE_DAYS = 14  # the window scores.baseline uses for temperature and activity balance, and for
                     # HRV and resting HR while their normal range is learning
 BASELINE_KEYS = ("resting_hr", "hrv_night", "temp_night", "spo2_night", "stress_day")
-
-
-def check_inline_js(js: str) -> str:
-    """Refuse script text that would end or confuse an inline <script> element."""
-    m = _UNSAFE_IN_SCRIPT.search(js)
-    if m:
-        raise SystemExit(f"{CHART_JS} contains {m.group(0)!r}; it cannot be inlined safely")
-    return js
-
-
-@cache
-def chart_js() -> str:
-    if not CHART_JS.exists():
-        raise SystemExit(f"missing {CHART_JS}: the dashboard inlines this file (see vendor/README.md)")
-    try:
-        text = CHART_JS.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as e:
-        raise SystemExit(f"cannot read {CHART_JS}: {e} (see vendor/README.md)")
-    return check_inline_js(_SOURCE_MAP.sub("\n", text))
 
 
 def day_baseline(metrics_for, d: date) -> dict:
@@ -61,13 +39,6 @@ def day_baseline(metrics_for, d: date) -> dict:
         # and the phone's golden files must not depend on the machine that made them.
         out[k] = {"m": m, "sd": math.sqrt(sum((x - m) * (x - m) for x in xs) / len(xs)), "n": len(xs)}
     return out
-
-
-def fill(template: str, chart: str, data: str) -> str:
-    """Fill both placeholders in one pass over the template only, so text inside
-    one inserted value is never treated as the other placeholder."""
-    parts = {"__CHARTJS__": chart, "__DATA__": data}
-    return re.sub("__CHARTJS__|__DATA__", lambda m: parts[m.group(0)], template)
 
 
 def _intraday(db, d: date) -> dict:
@@ -104,17 +75,8 @@ def _stored_values(note: dict):
     return record.get("values") if isinstance(record, dict) else None
 
 
-def build(db, today: date, days: int = 30, link_csv: bool = True, now: datetime | None = None) -> str:
-    return render(build_data(db, today, days, link_csv, now))
-
-
-def render(data: dict) -> str:
-    # \u003c keeps any "<" (</script>, <!--) inert inside the <script> block
-    return fill(TEMPLATE, chart_js(), json.dumps(data, default=str).replace("<", "\\u003c"))
-
-
 def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: datetime | None = None) -> dict:
-    """Everything the dashboard shows, as one dict (render() turns it into the page)."""
+    """Everything the dashboard shows, as one dict (the phone's Today and Trends are checked against it)."""
     # the battery section and the "Last sync" time show what was known at this moment
     fixed_day = now is not None  # a page for a set day (--today or --demo), not this morning's page
     now = now or datetime.now()
@@ -221,8 +183,8 @@ def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: date
 
 
 # ------------------------------------------------------------------ today.json for the iPhone app
-# A small summary of the dashboard for the Roshi Ring app (docs/IPHONE.md). backup_db.sh copies it
-# into the same iCloud Drive folder as the ring.db backups, so it adds nothing new to that folder.
+# The shape of the small summary the iPhone app can read (docs/IPHONE.md). The Mac no longer writes it;
+# tools/make_today_fixture.py keeps the app's fixture in step with this function.
 TODAY_SCHEMA = 1
 TODAY_DAYS = 7
 
@@ -258,50 +220,3 @@ def today_payload(data: dict) -> dict:
             "battery": {"percent": None if pct is None else int(pct),
                         "label": battery_stats.level_label(None if pct is None else int(pct))},
             "note": out_note, "days": days}
-
-
-def write_today_json(data: dict, path: Path) -> None:
-    """Write today.json next to the dashboard: temp file, then rename, so a reader never sees half."""
-    path = Path(path)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(today_payload(data), indent=1, default=str) + "\n")
-    tmp.replace(path)
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=str(HERE / "ring.db"))
-    ap.add_argument("--out", default=None)
-    ap.add_argument("--demo", action="store_true", help="synthetic data only -> demo.db / demo-dashboard.html")
-    ap.add_argument("--today", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD",
-                    help="the last day shown (default: today); the battery section and the last sync "
-                         "time then show what was known at noon of that day; also the last day of the "
-                         "--demo data")
-    ap.add_argument("--today-json", default=None, metavar="PATH",
-                    help="also write the iPhone app summary here (default: today.json next to the "
-                         "dashboard, for this morning's page only; never for --demo or --today)")
-    a = ap.parse_args()
-    today = a.today or date.today()
-    if a.demo:
-        import demo_data
-        demo_data.build(HERE / "demo.db", today=today)
-        a.db, a.out = str(HERE / "demo.db"), a.out or str(HERE / "demo-dashboard.html")
-    a.out = a.out or str(HERE / "dashboard.html")
-    # --demo must show synthetic data only, so it skips the local link-logger CSV.
-    # With --today or --demo the battery section and the last sync time use noon of the last day
-    # as their clock, not the real one, so the same page comes out at any hour and on every build.
-    data = build_data(store.connect(a.db), today, link_csv=not a.demo,
-                      now=datetime.combine(today, time(12)) if (a.today or a.demo) else None)
-    Path(a.out).write_text(render(data))
-    print(f"wrote {a.out}")
-    tj = a.today_json or (None if (a.demo or a.today) else str(Path(a.out).with_name("today.json")))
-    if tj:
-        try:
-            write_today_json(data, Path(tj))
-            print(f"wrote {tj}")
-        except Exception as e:  # the app summary must never stop the dashboard build
-            print(f"today.json not written: {e}")
-
-
-if __name__ == "__main__":
-    main()
