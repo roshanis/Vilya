@@ -18,6 +18,7 @@ final class PhoneBackupRestoreWordingTests: XCTestCase {
             PhoneBackupRestoreWording.noKey,
             PhoneBackupRestoreWording.newerVersion,
             PhoneBackupRestoreWording.damaged,
+            PhoneBackupRestoreWording.tooLarge,
             PhoneBackupRestoreWording.notABackup,
         ]
         var refused: [String] = []
@@ -45,8 +46,8 @@ final class PhoneBackupRestoreWordingTests: XCTestCase {
         XCTAssertTrue(PhoneBackupRestoreWording.confirmMessage.contains("overwritten or deleted"))
         // Every refusal says that nothing changed.
         for text in [PhoneBackupRestoreWording.noKey, PhoneBackupRestoreWording.newerVersion,
-                     PhoneBackupRestoreWording.damaged, PhoneBackupRestoreWording.notABackup,
-                     PhoneBackupRestoreWording.restoreFailed] {
+                     PhoneBackupRestoreWording.damaged, PhoneBackupRestoreWording.tooLarge,
+                     PhoneBackupRestoreWording.notABackup, PhoneBackupRestoreWording.restoreFailed] {
             XCTAssertTrue(text.lowercased().contains("nothing was changed"), text)
         }
     }

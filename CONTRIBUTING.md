@@ -80,6 +80,10 @@ test on a real ring by a maintainer.
 
 Every pull request adds or updates tests for what it changes, so each new function is run by a test, and updates `README.md` (plus `CHANGELOG.md` and the matching page in `docs/`) when it changes something a person can see or use. A pull request without these is sent back.
 
+## Cross-review before merge
+
+Pull requests written by a coding agent (Google Antigravity, Codex, or Claude) are reviewed by the other two coding agents before Claude merges them into `main`, using `[Antigravity review]`, `[Codex review]`, and `[Claude review]` comments on the pull request. See [AGENTS.md](AGENTS.md).
+
 ## Running the tests
 
 Python 3.11 or 3.12:

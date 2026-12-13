@@ -1274,6 +1274,7 @@ final class RingSyncModel: ObservableObject {
         switch error {
         case .notSQLite, .notRingDatabase: return PhoneBackupRestoreWording.notABackup
         case .damaged: return PhoneBackupRestoreWording.damaged
+        case .tooLarge: return PhoneBackupRestoreWording.tooLarge
         case .cannotRead: return PhoneBackupRestoreWording.copyFailed
         case .sameDatabase: return text(for: error)
         }
@@ -1326,6 +1327,8 @@ final class RingSyncModel: ObservableObject {
             return "That file isn't a ring backup from your Mac. Nothing was changed."
         case .damaged:
             return "The newest backup didn't pass its check. Nothing was changed. Tomorrow's backup will be tried."
+        case .tooLarge:
+            return PhoneBackupRestoreWording.tooLarge
         case .cannotRead:
             return MacBackupCopy.notCopied
         case .sameDatabase:
