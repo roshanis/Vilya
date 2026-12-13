@@ -2,8 +2,8 @@
 
 # Vilya
 
-**Local-first iPhone app and macOS toolkit for Colmi smart rings.**
-No account. No cloud server. No subscription. Raw Bluetooth replies stored before decoding in SQLite.
+**Local-first iPhone app and macOS toolkit for smart rings.**
+No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stored before decoding in SQLite.
 
 [![Tests](https://github.com/roshanis/Vilya/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/Vilya/actions/workflows/ci.yml)
 ![iOS · Swift 6](https://img.shields.io/badge/iOS-Swift%206%20%2F%20SwiftUI-0A84FF?logo=swift&logoColor=white)
@@ -118,7 +118,7 @@ Both the Swift packages (`ios/RingKit`, `ios/RingDiaryCore`) and the Python modu
 5. **Sync at least once a week.** The ring stores roughly 7 days of history (today only for stress).
 6. **Automatic morning sync (optional).** Run `./autosync_install.sh` to build `RingSync.app` (requires `clang` from Xcode Command Line Tools) and install `launchd` jobs for 08:00 (retries at 09:00 and 10:30, plus login; skipped once a sync succeeds after 05:00) plus a 5-minute macOS HID link logger (`./linklog_install.sh` installs only the link logger). Uninstall both jobs and `RingSync.app` with `./autosync_uninstall.sh` (`~/Library/Application Support/colmi-ring/` is kept as data).
 7. **Setup check & exports.** Run `./vilya doctor` (read-only health check safe to paste in bug reports: no readings, ring names, or paths) and `./vilya export` (writes CSVs to `exports/<date>/`).
-8. **Import phone backups onto your Mac (optional).** Run `./vilya import-phone <file-or-folder>` (`--dry-run` to preview). Imports are strictly add-only: existing Mac rows are never overwritten or deleted, and files are deduplicated by SHA-256. Encrypted `.locked` backups can only be opened on the iPhone.
+8. **Import phone backups onto your Mac (optional).** Run `./vilya import-phone <file-or-folder>` (`--dry-run` to preview). Imports are strictly add-only: existing Mac rows are never overwritten or deleted, and files are deduplicated by SHA-256. Locked phone backups can only be opened on the iPhone.
 9. **AI morning note (optional, off by default).** Plain-rule notes run locally with zero external calls. To let the local Claude CLI word the same fixed non-numeric phrases on macOS after automatic sync is working, run `.venv/bin/python morning_note.py --enable` outside 07:55–10:35 (or `--enable-plain` for local notifications only; `--disable` to turn off). See [docs/PRIVACY.md](docs/PRIVACY.md#the-morning-note-off-unless-you-switch-it-on).
 
 </details>
@@ -146,7 +146,7 @@ Both the Swift packages (`ios/RingKit`, `ios/RingDiaryCore`) and the Python modu
 - **Platform assumptions:** Mac shell scripts assume `zsh`, `.venv`, and macOS `sqlite3`.
 - **Ring pinning:** Automatic and manual sync connect only to the pinned ring (`ring-pin.local.json`); developer tools under `tools/` still match by name.
 - **Moving the project folder:** `RingSync.app` and `launchd` plists embed the folder path; after moving, run `./autosync_install.sh --rebuild-app` (macOS will ask for Bluetooth permission again).
-- **iCloud Drive copy:** `backup_db.sh` copies backups into iCloud Drive whenever the iCloud Drive folder exists.
+- **iCloud Drive copy:** `backup_db.sh` copies backups into iCloud Drive whenever the iCloud Drive folder exists. Set `RING_DISABLE_ICLOUD=1` in the environment to keep backups local-only without editing `backup_db.sh`.
 - **macOS HID pairing:** macOS occasionally bonds the ring as a HID device; `tools/unpair_ring.py` (dry run by default) removes that bond using an undocumented macOS interface.
 - **Developer diagnostics:** `ring_check.sh` requires extra packages (`.venv/bin/pip install -r requirements.txt hidapi pyobjc-framework-Quartz`) and Input Monitoring permission.
 
@@ -178,7 +178,7 @@ Both the Swift packages (`ios/RingKit`, `ios/RingDiaryCore`) and the Python modu
 | [docs/APP-DESIGN.md](docs/APP-DESIGN.md) | iOS visual system, accessibility, and card conventions |
 | [docs/DECODER-NOTES.md](docs/DECODER-NOTES.md) & [docs/PARSER-INTERFACE.md](docs/PARSER-INTERFACE.md) | Edge-case decoder notes and parser contract |
 | [docs/PROVENANCE.md](docs/PROVENANCE.md) | Protocol provenance and how the project was built |
-| [SECURITY.md](SECURITY.md) & [CONTRIBUTING.md](CONTRIBUTING.md) | Vulnerability reporting, guard boundaries, DCO sign-off, and contribution rules |
+| [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md) & [AGENTS.md](AGENTS.md) | Vulnerability reporting, guard boundaries, DCO sign-off, and three-agent cross-review rules |
 
 ---
 
@@ -186,7 +186,7 @@ Both the Swift packages (`ios/RingKit`, `ios/RingDiaryCore`) and the Python modu
 
 Your ring data stays on your Mac and in the iPhone app. There is no account and no server. A report for your doctor leaves the phone only when you share it yourself, and Apple Intelligence morning-note wording runs on-device with nothing leaving the phone. Four explicit cloud/external exceptions:
 
-1. **Mac iCloud copy:** `backup_db.sh` copies daily backups to your iCloud Drive folder when iCloud Drive is set up (and iCloud Desktop/Documents sync uploads `ring.db` if the repo lives in those folders).
+1. **Mac iCloud copy:** `backup_db.sh` copies daily backups to your iCloud Drive folder when iCloud Drive is set up (set `RING_DISABLE_ICLOUD=1` to keep backups local-only; iCloud Desktop/Documents sync also uploads `ring.db` if the repo lives in those folders).
 2. **Locked phone backups (opt-in):** Only if you choose a backups folder in the iPhone app, it writes encrypted copies sealed with a key in your iCloud Keychain.
 3. **Apple Health (opt-in):** Only if you switch on Sleep and/or Steps export in the Ring tab, those readings are written to Apple Health on your iPhone.
 4. **Mac AI morning note (opt-in, off by default):** Only if switched on, fixed non-numeric phrases (never raw measurements) are sent to Claude; the dashboard displays the exact prompt sent.

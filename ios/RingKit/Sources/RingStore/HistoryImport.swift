@@ -80,6 +80,8 @@ public enum HistoryImportError: Error, Hashable, Sendable, CustomStringConvertib
     case notSQLite
     /// The file is an SQLite database that fails its integrity check (the first message).
     case damaged(String)
+    /// The compressed backup unpacks past the import safety limit (`limitBytes`).
+    case tooLarge(limitBytes: Int64)
     /// The file is an SQLite database without the ring history's tables or columns (those listed,
     /// "table" or "table.column").
     case notRingDatabase(missing: [String])
@@ -91,6 +93,10 @@ public enum HistoryImportError: Error, Hashable, Sendable, CustomStringConvertib
         case .cannotRead(let why): return "The backup file could not be read (\(why))."
         case .notSQLite: return "The file is not a ring history backup."
         case .damaged(let why): return "The backup file is damaged (\(why))."
+        case .tooLarge(let limit):
+            let gib: Int64 = 1024 * 1024 * 1024
+            let label = limit >= gib && limit % gib == 0 ? "\(limit / gib) GiB" : "\(max(1, limit / (1024 * 1024))) MiB"
+            return "The backup file is larger than the \(label) import limit."
         case .notRingDatabase(let missing):
             return "The file is not a ring history backup (missing: \(missing.joined(separator: ", ")))."
         case .sameDatabase: return "The file is the app's own history."
@@ -227,6 +233,8 @@ extension RingDatabase {
                 let dbPath = work.appendingPathComponent("backup.db").path
                 try BackupGzip.decompress(from: path, to: dbPath)
                 openPath = dbPath
+            } catch BackupGzipError.tooLarge(let limit) {
+                throw HistoryImportError.tooLarge(limitBytes: limit)
             } catch BackupGzipError.corrupt(let why) {
                 throw HistoryImportError.damaged(why)
             } catch {

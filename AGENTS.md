@@ -45,6 +45,29 @@ and to every pull request, however small:
 
 A pull request without these is sent back or reworked before it merges.
 
+## Cross-review before merge
+
+No coding agent reviews its own pull request alone. Before Claude merges
+any pull request into `main`, it must be reviewed by the other two
+agents who did not author it:
+
+| Authored by | Reviewed by |
+|---|---|
+| Google Antigravity | Codex and Claude |
+| Codex | Google Antigravity and Claude |
+| Claude | Google Antigravity and Codex |
+
+- Each reviewer posts its findings as a comment on the pull request
+  prefixed with `[Antigravity review]`, `[Codex review]`, or
+  `[Claude review]`, covering correctness, privacy, tests, and any
+  Bluetooth or design-rule impact.
+- Only Claude merges into `main`, after both peer reviews are on the
+  pull request (and any blocking findings are resolved or explicitly
+  waived by the repository owner).
+- When a reviewer agent does not answer, the pull request waits; only
+  the repository owner may waive a missing review, in a comment of
+  their own.
+
 ## Content rules
 
 - Never commit health data, databases, backups, exports or logs.
