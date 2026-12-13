@@ -153,8 +153,14 @@ def test_the_greys_pass_on_the_track_in_dark_mode():
     assert luminance(track) > luminance(card)
     for name in ("Ink.primary", "Ink.secondary"):
         assert contrast(T[name][DARK], track) >= 5.2, (name, round(contrast(T[name][DARK], track), 2))
-    # Light mode is left out: there Ink.secondary on the track is 4.34:1 (the "Yours" heading), as it was
-    # before the dark green.
+
+
+def test_the_greys_pass_on_the_track_in_light_mode():
+    # The "Yours" heading, the calibrating pill and the setup step numbers on the light track: Ink.secondary was
+    # 4.34:1 there until roshi-ring #118; now both greys pass AA for small text.
+    track = T["Surface.track"][LIGHT]
+    for name in ("Ink.primary", "Ink.secondary"):
+        assert contrast(T[name][LIGHT], track) >= 4.5, (name, round(contrast(T[name][LIGHT], track), 2))
 
 
 def test_the_prominent_buttons_label_is_as_readable_as_the_comment_says():

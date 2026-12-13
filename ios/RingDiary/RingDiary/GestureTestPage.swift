@@ -140,15 +140,12 @@ struct GestureTestPage: View {
 /// (`GestureTestResult.logLines`). Nothing else is written to it. Test builds only; the page deletes it.
 enum GestureTestLog {
     static func url() -> URL? {
-        guard let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                     appropriateFor: nil, create: true) else { return nil }
-        return base.appendingPathComponent("Ring", isDirectory: true).appendingPathComponent("gesture-test.log")
+        try? RingFolder.file("gesture-test.log")
     }
 
-    /// Adds the lines at the end of the log.
+    /// Adds the lines at the end of the log (in `RingFolder`, with its protection).
     static func append(_ lines: [String]) {
         guard !lines.isEmpty, let url = url() else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         let text = old + lines.joined(separator: "\n") + "\n"
         try? text.write(to: url, atomically: true, encoding: .utf8)

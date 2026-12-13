@@ -19,7 +19,7 @@ These come from `store.day_metrics`.
 
 ## Sleep score
 
-Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep; a record with no recognised sleep minutes produces no score. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
+Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep; a record with no recognised sleep minutes produces no score. On the iPhone the Last night card then says "The ring recorded a session, but the sleep stages could not be read" in place of the stage chart, and when only part of a night had unknown codes it adds how long that part was and that it is not counted as sleep, and the stage chart leaves that part as a gap (`SleepStagesState` in RingDiaryCore). The record is kept unchanged, so a later decoder can read it. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
 
 | Contributor | Weight | How it is scored |
 |---|---|---|
@@ -175,7 +175,7 @@ Three phone-only summaries (`ios/RingDiaryCore/Sources/RingDiaryCore/WellnessIns
 
 ## Morning check-in
 
-Today's page on the phone asks "How did you feel this morning?" with four faces: Poor, Okay, Good, Great (`ios/RingDiaryCore/Sources/RingDiaryCore/MorningCheckIn.swift`). Once answered, the card folds to one line ("This morning: Good") with Change; tapping the chosen face again clears it. From 14 mornings that have both an answer and a Readiness score in the last 30 days, it says on how many they lined up: Poor with Readiness under 75, Okay with 65 to 84, Good with 75 and up, Great with 80 and up. It is never part of a score and is not sent with the morning note. Kept in `morning-checkins.json` next to `ring.db`.
+Today's page on the phone asks "How did you feel this morning?" with four faces: Poor, Okay, Good, Great (`ios/RingDiaryCore/Sources/RingDiaryCore/MorningCheckIn.swift`). Once answered, the card folds to one line ("This morning: Good") with Change; tapping the chosen face again clears it. From 14 mornings that have both an answer and a Readiness score in the last 30 days, it says on how many they lined up: Poor with Readiness under 75, Okay with 65 to 84, Good with 75 and up, Great with 80 and up. It is never part of a score and is not sent with the morning note. Kept in `morning-checkins.json` next to `ring.db`. With Ring tab > Display > "Check in before the score" on (off by default), today's page shows this card first and covers its numbers until an answer or "Skip for today" (`CheckInFirst.swift`); the answer and the scores are stored exactly as before.
 
 ## Early-warning nudge
 

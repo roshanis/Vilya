@@ -26,6 +26,9 @@ enum MacBackupCopy {
     static let notCopied = "Roshi Ring couldn't copy the newest backup. Try again in a minute."
     static let noFolder = "Choose the backups folder first: Ring tab > Your Mac > Choose the folder again."
 
+    /// The copy's own folder in the app's temporary folder starts with this.
+    static let folderPrefix = "mac-import-"
+
     static func newest(bookmark: Data) -> Result<Copied, Problem> {
         var stale = false
         guard let folder = try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil,
@@ -49,8 +52,10 @@ enum MacBackupCopy {
             break
         }
 
+        // A copy left behind by an import that was stopped midway (the app closed) goes first.
+        TempCopiesOnDisk.removeLeftovers(prefixes: [folderPrefix])
         let work = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mac-import-" + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(folderPrefix + UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         } catch {

@@ -1489,3 +1489,100 @@ def test_privacy_lists_every_backup_file():
     for doc in ("docs/PRIVACY.md", "docs/IPHONE.md", "CHANGELOG.md"):
         assert "not on any phone yet" in (HERE / doc).read_text(), doc
 
+
+
+# ---------------------------------------------------------------- privacy manifests, temporary copies, capped reads
+
+APP_PRIVACY = APP / "PrivacyInfo.xcprivacy"
+WIDGET_PRIVACY = WIDGET_DIR / "PrivacyInfo.xcprivacy"
+NO_TRACKING = {"NSPrivacyTracking": False, "NSPrivacyTrackingDomains": [], "NSPrivacyCollectedDataTypes": []}
+
+
+def test_app_and_widget_each_have_a_privacy_manifest():
+    # Each target's folder is a synchronized folder of that target only, so the file in it is in that target's
+    # bundle; the app's folder has no exception that leaves it out.
+    text = PBXPROJ.read_text()
+    groups = {re.search(r"\bpath = (\w+);", body).group(1): gid
+              for gid, body in _objects(text, "PBXFileSystemSynchronizedRootGroup").items()}
+    for target, folder in (("RingDiary", "RingDiary"), ("RingWidget", "RingWidget")):
+        synced = re.search(r"fileSystemSynchronizedGroups = \((.*?)\);", _target(text, target), re.S).group(1)
+        assert groups[folder] in synced, target
+    assert "PrivacyInfo" not in text
+    # The app keeps its own settings in UserDefaults (reason CA92.1: read and written by this app only), and reads
+    # file dates and sizes (C617.1: files in its own container, such as its build's date and its database;
+    # 3B52.1: the backups folder the person picked). It tracks nothing, collects nothing and has no tracking
+    # domains (Antigravity's App Store note on PR 61, ITMS-91053).
+    assert plistlib.loads(APP_PRIVACY.read_bytes()) == {**NO_TRACKING, "NSPrivacyAccessedAPITypes": [
+        {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+         "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]},
+        {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+         "NSPrivacyAccessedAPITypeReasons": ["C617.1", "3B52.1"]}]}
+    # The widget reads only the keychain entry: no API that needs a reason (its code never names UserDefaults).
+    assert plistlib.loads(WIDGET_PRIVACY.read_bytes()) == {**NO_TRACKING, "NSPrivacyAccessedAPITypes": []}
+    for path in _widget_swift():
+        assert "UserDefaults" not in _code(path), path.name
+    assert sorted((HERE / "ios").rglob("PrivacyInfo.xcprivacy")) == sorted([APP_PRIVACY, WIDGET_PRIVACY])
+
+
+def test_leftover_temporary_copies_are_removed_only_by_name():
+    # The only removal is of names TempCopies.leftovers picks (a prefix and a whole random id), directly in the
+    # app's temporary folder: at launch (both kinds) and before a new copy of the same kind is made.
+    code = _code(APP / "TempCopiesOnDisk.swift")
+    assert code.count("removeItem(") == 1
+    assert "TempCopies.leftovers(in: names, prefixes: prefixes)" in code
+    assert "allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.folderPrefix]" in code
+    model = _code(APP / "PhoneBackupModel.swift")
+    assert _body(model, "init()").count("TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)") == 1
+    backup = _function(model, "backUpNow")
+    assert (backup.index("removeLeftovers(prefixes: [PhoneBackupFiles.snapshotFolderPrefix])")
+            < backup.index("store.writeBackup(day: day)"))
+    mac = _code(APP / "MacBackupCopy.swift")
+    assert 'static let folderPrefix = "mac-import-"' in mac
+    assert mac.index("removeLeftovers(prefixes: [folderPrefix])") < mac.index("folderPrefix + UUID().uuidString")
+    calls = [p.name for p in sorted(APP.glob("*.swift")) if "removeLeftovers(" in _code(p)]
+    assert calls == ["MacBackupCopy.swift", "PhoneBackupModel.swift", "TempCopiesOnDisk.swift"]
+    assert 'PhoneBackupFiles.snapshotFolderPrefix + UUID().uuidString' in _code(APP / "PhoneRingStore.swift")
+
+
+def test_small_files_are_read_with_a_size_limit():
+    # today.json, the backups folder's marker and the cached summary go through CappedRead (1 MB); the cached
+    # summary is a protected file next to ring.db, no longer in UserDefaults.
+    summary = _code(APP / "SummaryModel.swift")
+    # The one whole read left is the app's own provisioning profile, inside its bundle.
+    assert summary.count("Data(contentsOf:") == 1 and 'withExtension: "mobileprovision"' in summary
+    assert "Data(contentsOf:" not in _code(APP / "PhoneBackupFiles.swift")
+    assert summary.count("CappedRead.read(url)") == 1 and "CappedRead.data(url)" in summary
+    assert "CappedRead.read(url)" in _function(_code(APP / "PhoneBackupFiles.swift"), "readMarker")
+    assert "defaults.set(data" not in summary
+    assert "RingFolder.file(TodaySummary.fileName)" in summary
+    assert ".completeFileProtectionUntilFirstUserAuthentication" in summary
+
+
+def test_ring_folder_is_made_in_one_place_for_these_files():
+    # Application Support/Ring and its protection: RingFolder, as PhoneRingStore.open makes it. The Health ledger,
+    # the gesture test's log and the cached summary use it and make no folder of their own.
+    folder = _code(APP / "RingFolder.swift")
+    assert ".applicationSupportDirectory" in folder and 'appendingPathComponent("Ring", isDirectory: true)' in folder
+    assert "attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]" in folder
+    for name in ("HealthExportRunner.swift", "GestureTestPage.swift", "SummaryModel.swift"):
+        code = _code(APP / name)
+        assert "RingFolder." in code, name
+        assert "applicationSupportDirectory" not in code and "createDirectory(" not in code, name
+
+
+def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
+    # Codex review of PR 61: an empty or damaged today.json in the file never costs the old good summary.
+    summary = _code(APP / "SummaryModel.swift")
+    move = _body(summary, "static func moveOut(of defaults: UserDefaults, key: String)")
+    assert "CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood)" in move
+    assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
+    # Until the move finishes the old copy is still shown.
+    assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
+def test_last_night_says_when_its_stages_could_not_be_read():
+    # vilya #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
+    # with some unknown minutes adds the line under the stage totals, and the chart draws only readable spans.
+    cards = _code(APP / "DashboardCards.swift")
+    assert "case .unreadable = SleepStagesState.of(totals: night.totals)" in cards
+    assert cards.count("SleepStagesState.of(totals: night.totals).line") == 2
+    assert "ForEach(Self.drawnSpans(night.spans))" in cards and "ForEach(night.spans)" not in cards
+    assert "SleepStagesState.connectors(spans.map(\\.stage))" in cards
