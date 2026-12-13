@@ -16,6 +16,13 @@ final class DoctorReportWordingTests: XCTestCase {
         XCTAssertTrue(DoctorReportWording.filesFooter.contains("not a medical device"))
     }
 
+    func testDataExportTextsSayWhatIsLeftOut() {
+        XCTAssertTrue(DoctorReportWording.all.contains(DoctorReportWording.dataFooter))
+        XCTAssertTrue(DoctorReportWording.dataFooter.contains("No name, ring name or device details"))
+        XCTAssertTrue(DoctorReportWording.dataFooter.contains("check what it keeps"))
+        XCTAssertNotEqual(DoctorReportWording.dataButton, DoctorReportWording.shareButton)
+    }
+
     func testCountedTexts() {
         XCTAssertEqual(DoctorReportWording.coverage(21, of: 30), "Days with data: 21 of 30")
         XCTAssertEqual(DoctorReportWording.metricLine(days: 1, average: "58 bpm"), "1 day, average 58 bpm")
