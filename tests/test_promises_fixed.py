@@ -18,6 +18,7 @@ import pytest
 
 import body_drift
 import scores
+import store
 
 ROOT = Path(__file__).resolve().parent.parent
 DAY = date(2026, 11, 30)
@@ -129,6 +130,29 @@ def test_S5_hand_worked_examples():
     base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": None, "nights": 3}
     r = scores.readiness_score({"resting_hr": 55.0, "hrv_night": 35.0}, base, None, None)
     assert r["parts"] == {"resting_hr": 85, "hrv": 70} and r["score"] == 78
+
+
+@pytest.mark.parametrize("bad", [0.0, -5.0, float("inf")])
+def test_S6_an_impossible_sample_inside_a_night_never_moves_its_average(bad, tmp_path):
+    """Codex review of PR 90: one 0 HRV sample next to a 40 used to make the night's HRV 20. The night's
+    HRV, skin temperature and SpO2 are the same with or without impossible samples among the good ones."""
+    good = {"hrv": [40.0, 42.0, 38.0], "temp": [35.1, 35.3], "spo2": [96.0, 97.0]}
+    at = [datetime(2026, 11, 30, h, 0) for h in (1, 3, 5)]
+
+    def night(path, poison):
+        db = store.connect(path)
+        for kind, values in good.items():
+            rows = list(zip(at, values))
+            if poison:
+                rows += [(datetime(2026, 11, 30, 2, m), bad) for m in (10, 20)]
+            store.upsert_series(db, kind, rows)
+        m = store.day_metrics(db, date(2026, 11, 30))
+        db.close()
+        return m["hrv_night"], m["temp_night"], m["spo2_night"]
+
+    clean = night(tmp_path / "clean.db", False)
+    assert clean[0] == 40.0 and abs(clean[1] - 35.2) < 1e-9 and clean[2] == 96.5
+    assert night(tmp_path / "poisoned.db", True) == clean
 
 
 @pytest.mark.parametrize("bad", [0.0, -5.0, float("inf"), float("nan")])
@@ -250,6 +274,38 @@ def test_N8_exactly_on_the_limit_counts(hr, hrv, temp, off):
         if i < 3:
             return {"resting_hr": hr, "hrv_night": hrv, "temp_night": temp}
         return {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": 35.0}
+    assert (body_drift.compute(DAY, get) is not None) == off
+
+
+@pytest.mark.parametrize("signal,usual,value,off", [
+    # 15 % lower HRV where usual * 0.85 is not exact in binary (26 * 0.85 = 22.099999...).
+    ("hrv_night", 26.0, 22.11, False), ("hrv_night", 26.0, 22.1, True), ("hrv_night", 26.0, 22.09, True),
+    ("hrv_night", 33.0, 28.06, False), ("hrv_night", 33.0, 28.05, True),
+    ("hrv_night", 47.0, 39.96, False), ("hrv_night", 47.0, 39.95, True),
+    # 0.3 C warmer from usuals where the sum is not exact (36.1 + 0.3 = 36.400000000000006).
+    ("temp_night", 36.1, 36.39, False), ("temp_night", 36.1, 36.4, True),
+    ("temp_night", 34.7, 34.99, False), ("temp_night", 34.7, 35.0, True),
+    ("temp_night", 33.3, 33.59, False), ("temp_night", 33.3, 33.6, True),
+    # 3 bpm higher from a usual with a fraction.
+    ("resting_hr", 55.5, 58.49, False), ("resting_hr", 55.5, 58.5, True),
+    ("resting_hr", 61.1, 64.09, False), ("resting_hr", 61.1, 64.1, True),
+])
+def test_N8_exactly_on_the_limit_counts_for_any_usual(signal, usual, value, off):
+    """The usual of `signal` is `usual`; on three nights it reads `value` and one other signal is clearly
+    off, so the nudge shows only when `value` counts as off. Values are written to 0.01, as the app keeps them."""
+    others = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": 35.0}
+    second = "temp_night" if signal != "temp_night" else "resting_hr"
+    far = {"resting_hr": 62.0, "temp_night": 36.0}
+
+    def get(d):
+        i = (DAY - d).days
+        if not 0 <= i < 60:
+            return {}
+        row = {**others, signal: usual}
+        if i < 3:
+            row[signal] = value
+            row[second] = far[second]
+        return row
     assert (body_drift.compute(DAY, get) is not None) == off
 
 

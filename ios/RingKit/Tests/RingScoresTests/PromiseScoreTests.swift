@@ -170,8 +170,10 @@ final class PromiseScoreTests: XCTestCase {
 
     func test_N7_N8_twoSignalsOnEachNightAtInclusiveCutoffs() {
         for (hr, hrv, temp, expected) in [
-            (58.0.nextDown, 34.0, 35.0, false), (60.0, 34.0.nextUp, 35.0, false),
-            (60.0, 40.0, 35.30.nextDown, false),
+            // A millionth past a limit is outside it. (One floating-point step past counts as on it: 26 * 0.85
+            // and 36.1 + 0.3 are themselves a step off, so the limits allow BodyDrift.edge, 1e-9.)
+            (58.0 - 1e-6, 34.0, 35.0, false), (60.0, 34.0 + 1e-6, 35.0, false),
+            (60.0, 40.0, 35.30 - 1e-6, false),
             (57.99, 34.0, 35.0, false), (58.0, 34.0, 35.0, true), (58.01, 34.0, 35.0, true),
             (60.0, 34.01, 35.0, false), (60.0, 34.0, 35.0, true), (60.0, 33.99, 35.0, true),
             (60.0, 40.0, 35.29, false), (60.0, 40.0, 35.30, true), (60.0, 40.0, 35.31, true)
@@ -181,5 +183,65 @@ final class PromiseScoreTests: XCTestCase {
         }
         let single = history(6, hr: 100, hrv: 40)
         XCTAssertNil(BodyDrift.compute(day: day, metricsFor: single))
+    }
+
+    func test_S6_anImpossibleSampleInsideANightNeverMovesItsAverage() {
+        // Codex review of PR 90: one 0 HRV sample next to a 40 made the night's HRV 20.
+        let good: [String: [Double]] = ["hrv": [40, 42, 38], "temp": [35.1, 35.3], "spo2": [96, 97]]
+        let hours = [1, 3, 5]
+        func reader(poison: Double?) -> SeriesReader {
+            { kind, start, end in
+                var out = (good[kind] ?? []).enumerated().map {
+                    Sample(time: self.day.midnight.adding(minutes: hours[$0.offset] * 60)!, value: $0.element)
+                }
+                if let poison, good[kind] != nil {
+                    out += [130, 140].map { Sample(time: self.day.midnight.adding(minutes: $0)!, value: poison) }
+                    out.sort { $0.time < $1.time }
+                }
+                return out.filter { $0.time >= start && $0.time < end }
+            }
+        }
+        let clean = DayMetrics.compute(day: day, sleep: nil, series: reader(poison: nil))
+        XCTAssertEqual(clean.hrvNight, 40)
+        XCTAssertEqual(clean.spo2Night, 96.5)
+        for bad in [0, -5, Double.infinity, Double.nan] {
+            let m = DayMetrics.compute(day: day, sleep: nil, series: reader(poison: bad))
+            XCTAssertEqual(m.hrvNight, clean.hrvNight, "\(bad)")
+            XCTAssertEqual(m.tempNight, clean.tempNight, "\(bad)")
+            XCTAssertEqual(m.spo2Night, clean.spo2Night, "\(bad)")
+        }
+    }
+
+    func test_N8_exactlyOnTheLimitCountsForAnyUsual() {
+        // (signal, usual, value, off). Written to 0.01, as the app keeps readings. 26 * 0.85 and 36.1 + 0.3
+        // are not exact in binary floating point.
+        let cases: [(String, Double, Double, Bool)] = [
+            ("hrv", 26, 22.11, false), ("hrv", 26, 22.1, true), ("hrv", 26, 22.09, true),
+            ("hrv", 33, 28.06, false), ("hrv", 33, 28.05, true), ("hrv", 47, 39.96, false), ("hrv", 47, 39.95, true),
+            ("temp", 36.1, 36.39, false), ("temp", 36.1, 36.4, true), ("temp", 34.7, 34.99, false),
+            ("temp", 34.7, 35.0, true), ("temp", 33.3, 33.59, false), ("temp", 33.3, 33.6, true),
+            ("hr", 55.5, 58.49, false), ("hr", 55.5, 58.5, true), ("hr", 61.1, 64.09, false), ("hr", 61.1, 64.1, true),
+        ]
+        for (signal, usual, value, off) in cases {
+            let read: (RingDay) -> DayMetrics = { d in
+                let i = self.day.days(since: d)
+                guard (0..<60).contains(i) else { return DayMetrics(date: d) }
+                var hr = 55.0, hrv = 40.0, temp = 35.0
+                switch signal {
+                case "hr": hr = usual
+                case "hrv": hrv = usual
+                default: temp = usual
+                }
+                if i < 3 {
+                    switch signal {
+                    case "hr": hr = value; temp = 36.0
+                    case "hrv": hrv = value; temp = 36.0
+                    default: temp = value; hr = 62
+                    }
+                }
+                return DayMetrics(date: d, restingHR: hr, hrvNight: hrv, tempNight: temp)
+            }
+            XCTAssertEqual(BodyDrift.compute(day: day, metricsFor: read) != nil, off, "\(signal) \(usual) \(value)")
+        }
     }
 }

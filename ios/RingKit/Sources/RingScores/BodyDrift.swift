@@ -56,6 +56,8 @@ public struct BodyDrift: Equatable, Sendable {
     public static let rhrUpBpm = 3.0
     public static let hrvDownFraction = 0.15
     public static let tempUpC = 0.3
+    /// How much each limit comparison allows, so a value exactly on a limit counts (body_drift.EDGE).
+    public static let edge = 1e-9
     public static let usualDays = 28
     public static let usualGapDays = 7
     public static let minUsualNights = 14
@@ -81,12 +83,12 @@ public struct BodyDrift: Equatable, Sendable {
             guard let v = signal.value(m), let u = usual(signal, day: day, metricsFor: metricsFor) else { continue }
             judged += 1
             let hit: Bool
-            // Compare against each cutoff directly. Subtracting 35.0 from 35.3 can lose
-            // the inclusive boundary.
+            // A value exactly on a limit counts (promise N8). Sums like 26 * 0.85 or 36.1 + 0.3 are not
+            // exact in binary floating point, so each comparison allows `edge` (body_drift.EDGE).
             switch signal {
-            case .restingHR: hit = v >= (u + rhrUpBpm)
-            case .hrvNight: hit = v <= (u * (1 - hrvDownFraction))
-            case .tempNight: hit = v >= (u + tempUpC)
+            case .restingHR: hit = v >= (u + rhrUpBpm) - edge
+            case .hrvNight: hit = v <= (u * (1 - hrvDownFraction)) + edge
+            case .tempNight: hit = v >= (u + tempUpC) - edge
             }
             if hit { off.append(signal) }
         }

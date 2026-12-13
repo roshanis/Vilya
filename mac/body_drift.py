@@ -27,6 +27,9 @@ USUAL_DAYS = 28
 USUAL_GAP_DAYS = 7
 MIN_USUAL_NIGHTS = 14
 MIN_SIGNALS_OFF = 2
+# A value exactly on a limit counts (promise N8). Sums like 26 * 0.85 or 36.1 + 0.3 are not exact in binary
+# floating point, so each comparison allows this much: far below any reading's precision (0.01).
+EDGE = 1e-9
 MIN_NIGHTS = 3
 DOCTOR_LINE_NIGHTS = 5
 LOOK_BACK_NIGHTS = 14          # the longest run counted
@@ -57,11 +60,11 @@ def signals_off(day: date, metrics_for) -> list[str] | None:
             continue
         judged += 1
         if key == "resting_hr":
-            hit = v >= u + RHR_UP_BPM
+            hit = v >= u + RHR_UP_BPM - EDGE
         elif key == "hrv_night":
-            hit = v <= u * (1 - HRV_DOWN_FRACTION)
+            hit = v <= u * (1 - HRV_DOWN_FRACTION) + EDGE
         else:
-            hit = v >= u + TEMP_UP_C
+            hit = v >= u + TEMP_UP_C - EDGE
         if hit:
             off.append(key)
     return off if judged >= MIN_SIGNALS_OFF else None
