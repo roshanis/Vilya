@@ -6,7 +6,7 @@ raw_packets so parsers can be fixed and re-run later (`--reparse`).
 
 The ring clock is set to local wall time, so all ring timestamps are local.
 
-Run from Terminal.app (Bluetooth): .venv/bin/python ring_sync.py
+Run from Terminal.app (Bluetooth): .venv/bin/python mac/ring_sync.py
 """
 import argparse
 import asyncio
@@ -28,7 +28,7 @@ from read_connected import HR_INTERVALS_OK, PREFS, Tap, connected_ring, make_cli
 # resting HR. An earlier profile with HR every 10 min coincided with a fast battery
 # drain, but the cause of that drain is not established. SpO2 is on even though the
 # ring can't limit it to nights and it is the costliest optical measurement.
-# Edit here and rerun ./ring_sync.sh. "enabled" is True or False. "interval_min" is one of
+# Edit here and rerun ./scripts/ring_sync.sh. "enabled" is True or False. "interval_min" is one of
 # 5, 10, ... 60 (docs/PROTOCOL.md). A profile that breaks these rules is not written: the
 # sync says so, leaves the ring's settings as they are and still reads the history.
 PROFILE = {

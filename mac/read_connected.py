@@ -8,9 +8,9 @@ CoreBluetooth) or the ring is advertising (falls back to a scan).
 Protocol constants: see docs/PROTOCOL.md; docs/PROVENANCE.md says where they come from.
 
 Usage (run from Terminal.app or another app that holds the macOS Bluetooth permission):
-  .venv/bin/python read_connected.py --set-time --enable-logging --listen-input --seconds 60
-  .venv/bin/python read_connected.py --restore settings-backup-XXXX.json
-  .venv/bin/python read_connected.py --pin   (once, by hand: choose the one ring this Mac may sync)
+  .venv/bin/python mac/read_connected.py --set-time --enable-logging --listen-input --seconds 60
+  .venv/bin/python mac/read_connected.py --restore settings-backup-XXXX.json
+  .venv/bin/python mac/read_connected.py --pin   (once, by hand: choose the one ring this Mac may sync)
 """
 import argparse
 import asyncio

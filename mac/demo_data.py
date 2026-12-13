@@ -1,8 +1,8 @@
 """Synthetic ring data for screenshots, demos and tests. Nothing here comes
 from a real ring or person.
 
-    .venv/bin/python demo_data.py              # -> demo.db
-    .venv/bin/python build_dashboard.py --demo # -> demo-dashboard.html
+    .venv/bin/python mac/demo_data.py              # -> demo.db
+    .venv/bin/python mac/build_dashboard.py --demo # -> demo-dashboard.html
 """
 import argparse
 import random

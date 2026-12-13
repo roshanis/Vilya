@@ -4,7 +4,7 @@ There is no account, no server and no analytics. Your ring data stays on your Ma
 
 ## What is stored, and where
 
-Paths are relative to the project folder unless they start with `~`. Every file in the project folder listed here is in `.gitignore`, so git does not pick it up.
+Paths are relative to the project folder unless they start with `~`. Every file in the project folder listed here is in `.gitignore`, so git does not pick it up. The programs in the last column are in `mac/` (the Python files) and `scripts/` (the `.sh` files); what they write stays in the project folder itself, one level above them.
 
 | What | Where | Written by |
 |---|---|---|
@@ -33,9 +33,9 @@ Paths are relative to the project folder unless they start with `~`. Every file 
 | The time of the last clean automatic sync | `logs/last-clean-autosync.txt` | `auto_sync.sh` |
 | A working folder for the Claude tool, holding only the fixed instructions during a call and emptied after it | `/tmp/colmi-ring-note/` (or `/tmp/colmi-ring-note-` followed by random characters, if that one cannot be used) | `note_ai.py` |
 
-The automatic sync also installs `RingSync.app` in the project folder and two files in `~/Library/LaunchAgents/` (`local.colmi-ring.autosync.plist` and `local.colmi-ring.linklog.plist`). `./autosync_uninstall.sh` removes those, but keeps the folder `~/Library/Application Support/colmi-ring/` (the link log CSV and a copy of `link_log.sh`). Delete that folder by hand to remove them.
+The automatic sync also installs `RingSync.app` in the project folder and two files in `~/Library/LaunchAgents/` (`local.colmi-ring.autosync.plist` and `local.colmi-ring.linklog.plist`). `./scripts/autosync_uninstall.sh` removes those, but keeps the folder `~/Library/Application Support/colmi-ring/` (the link log CSV and a copy of `link_log.sh`). Delete that folder by hand to remove them.
 
-The Mac's sync connects only to the ring pinned in `ring-pin.local.json`. Pinning is done by hand, on the Mac, when someone runs `.venv/bin/python read_connected.py --pin` in Terminal; nothing pins a ring by itself. It asks for the last 4 characters of the ring's name, as the wearer's phone shows it, and keeps the address that ring sends out. It only listens to rings nearby and sends nothing to any ring. Without that file the Mac's sync connects to no ring, and the automatic sync skips the sync. The hand-run tools in `tools/` still choose a ring by its name. Delete the file to unpin the ring.
+The Mac's sync connects only to the ring pinned in `ring-pin.local.json`. Pinning is done by hand, on the Mac, when someone runs `.venv/bin/python mac/read_connected.py --pin` in Terminal; nothing pins a ring by itself. It asks for the last 4 characters of the ring's name, as the wearer's phone shows it, and keeps the address that ring sends out. It only listens to rings nearby and sends nothing to any ring. Without that file the Mac's sync connects to no ring, and the automatic sync skips the sync. The hand-run tools in `tools/` still choose a ring by its name. Delete the file to unpin the ring.
 
 ## What leaves the computer by itself
 
@@ -98,7 +98,7 @@ The Claude tool adds some details of its own to every request, as it does when y
 
 The dashboard shows the latest note, who wrote it (Claude or the plain rules), and the exact phrases and instructions this project sent for it, so you can check them yourself. Earlier notes stay in `ring.db`. The dashboard card also describes the details the Claude tool adds by itself, as listed above. It cannot show their actual values, because the tool adds them after this project hands over the phrases. Claude's reply is used only if it passes this project's checks. A reply that fails is not kept.
 
-Switching on sends two made-up test summaries first, one from Terminal and one from inside Ring Sync, to check that Claude answers. Each try of `--enable` sends them again. Real summaries are sent only when the switch file `morning-note.local.json` says so; `--enable` writes it only after a clean automatic sync and a passed test, but the daily step reads only that file. To switch the AI version off: `.venv/bin/python morning_note.py --disable`. Nothing is sent after that. Notes already in `ring.db` stay there, and so also in the daily backups and the iCloud copy.
+Switching on sends two made-up test summaries first, one from Terminal and one from inside Ring Sync, to check that Claude answers. Each try of `--enable` sends them again. Real summaries are sent only when the switch file `morning-note.local.json` says so; `--enable` writes it only after a clean automatic sync and a passed test, but the daily step reads only that file. To switch the AI version off: `.venv/bin/python mac/morning_note.py --disable`. Nothing is sent after that. Notes already in `ring.db` stay there, and so also in the daily backups and the iCloud copy.
 
 The dashboard page contains its own copy of the charting library (taken from the `vendor/` folder when the page is built) and makes no network requests. The automatic sync shows macOS notifications on the Mac only. If you turned on the morning note with `--enable` or `--enable-plain`, its notification shows the opening sentences of the note, which can include sleep times and step counts. To keep it off the lock screen, set notification previews to "When Unlocked" in macOS System Settings.
 
@@ -113,4 +113,4 @@ The ring has no pairing security. While it is not connected to your Mac or phone
   - health readings (heart rate, HRV, SpO2, temperature, sleep times, steps, battery history);
   - the ring's name (it has the form `R09_` followed by four characters) and any Bluetooth address or CoreBluetooth identifier. The sync prints the ring's name when it connects, and may print its identifier;
   - home-folder paths, which contain your macOS user name. They appear in error messages and in the launchd files.
-- To show what the dashboard looks like, use demo mode (`python build_dashboard.py --demo`) instead of your own data.
+- To show what the dashboard looks like, use demo mode (`python mac/build_dashboard.py --demo`) instead of your own data.

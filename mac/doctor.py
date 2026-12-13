@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Setup check (#129): is the Mac side readable, and when did it last hear from the ring?
 
-    .venv/bin/python doctor.py            # checks ring.db next to this file
-    .venv/bin/python doctor.py --db PATH
+    .venv/bin/python mac/doctor.py            # checks ring.db in the project folder
+    .venv/bin/python mac/doctor.py --db PATH
 
 It prints one line per check, OK / CHECK / PROBLEM, and exits 1 when any line is a PROBLEM.
 It only reads: ring.db is opened read-only, it never talks to the ring, never writes a file
