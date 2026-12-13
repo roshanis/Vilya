@@ -1,61 +1,99 @@
-# Promises
+# iPhone promises
 
-These are the rules the scores and the early-warning nudge must **always** keep, whatever the ring
-sends: missing nights, zeros, negative or silly numbers, odd sleep records. Each one is checked by a
-test that tries it on thousands of random made-up months, not just a few hand-picked examples, and
-the thresholds (3 nights, 7 days of steps, 5 nights for the doctor line) are also checked on fixed
-examples either side of them, with the numbers written into the tests rather than read from the code.
+These 24 rules apply to Vilya on iPhone, including days with missing or unusable ring data.
+[How the scores work](SCORES.md) gives the formulas. Expected answers in the iPhone tests
+come from worked examples, independently of the code under test.
 
-If a change breaks a promise, a test fails and the change cannot merge as it is. Changing a promise
-on purpose needs the repository owner's OK, and this page must change in the same pull request
-(see AGENTS.md, "Promises").
+A broken promise blocks a merge. To change one deliberately, describe the change at the top
+of the pull request, update this page and its tests together, and get the repository owner's
+approval in their own comment. See [the project rules](../AGENTS.md#promises).
 
-How the scores themselves are worked out is in [SCORES.md](SCORES.md).
+## Scores
 
-## The scores (Sleep, Activity, Readiness)
+- **S1** Every Sleep, Activity and Readiness score and every contributor is a whole number
+  from 0 to 100 or blank.
+- **S2** The same inputs, day and calculation version always give the same scores and nudge.
+- **S3** Leave missing readings out and redistribute their weights. With no contributors,
+  leave the score blank. Activity distinguishes a zero-step day from a missing count.
+- **S4** Readiness keeps learning until one body signal has at least 3 valid nights in the
+  previous 14 days. Activity balance needs 7 days of steps. With no overnight evidence,
+  Readiness stays blank. A personal normal range needs 21 valid nights in its 28-night
+  baseline and 3 in the most recent 7, including the night being scored.
+- **S5** The iPhone must match independently calculated examples for each score. Changes to
+  scoring code must never automatically rewrite the expected answers below.
+- **S6** Ignore zero, negative and non-finite resting heart rate, HRV and skin temperature
+  readings in scores, calibration, personal baselines, normal ranges and nudges.
+- **S7** A reading from a later day can never influence a score for an earlier day.
+- **S8** An unknown sleep stage counts as neither sleep nor awake. Show a gap in the
+  chart and keep the minutes out of known-stage totals. A night of only unknown stages
+  has no Sleep score.
+- **S9** A person can reconstruct a score from the displayed contributions, weights and
+  calculation version. The available points total 100 and earned points total the score,
+  including when readings are missing. Add the earned points to avoid rounding twice.
 
-- **S1** Every score, and every part that makes up a score, is a whole number from 0 to 100, or
-  left blank. Never negative, never over 100, never "not a number".
-- **S2** The same data always gives the same scores and the same nudge.
-- **S3** A missing reading is left out of its score. It never counts as a zero, so it never pulls
-  the score down. (A night with no sleep record has no Sleep score; a day with no step count has
-  no steps part.)
-- **S4** Readiness waits for enough nights, as the app says:
-  - it says it is still learning until one body reading (resting heart rate, HRV or skin
-    temperature) has been seen on at least 3 of the 14 days before;
-  - activity balance only counts once there are 7 days of steps;
-  - with no overnight reading at all, there is no Readiness number;
-  - the personal normal range is used only once it has 21 nights in its 28-night window and 3 in
-    the last 7.
-- **S5** The phone and the Mac give exactly the same numbers. Forty random months (some
-  deliberately odd) and six short ones (where Readiness is still learning) are scored on the Mac and saved in
-  `ios/RingKit/Tests/RingScoresTests/Golden/promises.json`; the phone's tests score the same months
-  and must get the same Sleep, Activity and Readiness numbers and parts, the same "still learning"
-  flag and the same nudge, and check S1 and N1 to N2 on what they get.
+### Worked examples for version 2
 
-## The early-warning nudge
-
-- **N1** It never shows before 3 off nights in a row, and never counts more than 14.
-- **N2** The line suggesting a chat with your doctor appears from 5 nights in a row, never before.
-- **N3** A night and the 7 nights just before it never count in that night's "usual". (A run that
-  goes on for more than 8 nights starts to have its oldest nights in the usual of its newest ones;
-  the nudge's own tests describe this.)
-- **N4** One night that is not off ends the run: the count is exactly the off nights in a row up to
-  today.
-- **N5** It judges nothing until there are 2 weeks of nights to make a "usual" from.
-- **N6** Its words never name an illness, never say "abnormal" and never talk about treatment
-  (wellness wording; see SCORES.md, "Early-warning nudge").
-- **N7** One kind of reading alone, however far off, never shows the nudge: at least 2 must be off
-  on the same night.
-
-## Where the checks are
-
-| Promise | Mac (Python) | Phone (Swift) |
+| Score | Made-up inputs | Expected answer |
 |---|---|---|
-| S1 to S4 | `tests/test_promises.py`, `tests/test_promises_fixed.py` (each threshold) | `PromiseGoldenTests` (S1) |
-| S5 | `tests/test_promises_fixed.py` (the saved months are current) | `PromiseGoldenTests` (same numbers) |
-| N1 to N7 | `tests/test_promises.py`, `tests/test_promises_fixed.py` (N1, N2 thresholds) | `PromiseGoldenTests` (N1, N2), `BodyDriftGoldenTests` (N6) |
+| Sleep | 480 minutes of light sleep starting at midnight | 35 for duration + 15 for efficiency + 10 for restfulness + 10 for timing = **70** |
+| Activity | 5,000 steps and 8 active hours | 50 × 60% + 80 × 40% = **62** |
+| Readiness | Previous 3 nights at 55 bpm and 40 ms HRV, then 55 bpm and 35 ms, no other contributors | Equal weights for 85 and 70 give 77.5, rounded to **78** |
 
-The random months come from `tools/make_promise_golden.py`. After a deliberate change to
-`mac/scores.py` or `mac/body_drift.py`, run it again so the saved months match, and check the phone's copy
-gives the same numbers.
+## Early-warning nudge and reminders
+
+- **N1** Wait for at least 3 consecutive off nights. Count at most 14.
+- **N2** Show the optional line about talking to a doctor only from the fifth consecutive night.
+- **N3** Exclude each night and the 7 nights immediately before it from that night's usual.
+  Recompute the window for each night, even during a long run.
+- **N4** One ordinary, missing or unjudgeable night ends the run. Count only consecutive off
+  nights ending on the day shown.
+- **N5** A signal needs at least 14 valid nights in its 28-night comparison window before
+  it can be judged.
+- **N6** Use general wellness wording. Never name an illness, label a reading “abnormal”
+  or recommend treatment.
+- **N7** At least two signals must cross their thresholds on the same night. One signal
+  alone can never trigger a nudge.
+- **N8** Include the thresholds themselves. Resting heart rate up 3 bpm, HRV down 15%
+  and skin temperature up 0.3 °C each qualify. Test just below, exactly at and just above
+  each documented cutoff, including the night counts.
+- **N9** Showing or suppressing a nudge never changes a score.
+- **N10** An unsuccessful notification attempt never consumes eligibility. A failed, denied
+  or suppressed request must leave the next eligible notification possible.
+
+## Personal data
+
+- **D1** A failed backup must preserve the last verified copy, even on a same-day replacement.
+- **D2** A migration must keep the last readable copy until it has verified the replacement
+  through the normal read path.
+- **D3** Remove temporary exports after sharing, cancellation or failure. Clean up interrupted
+  exports at the next launch. A late writer must never reopen sharing or erase another export.
+- **D4** Personal data leaves the iPhone only through a sharing action or setting the person
+  explicitly authorizes. Turning a setting off stops future automatic transfers.
+- **D5** Privacy mode must not reveal hidden readings through text, charts, colors, animations,
+  notifications or accessibility labels.
+
+## How to check the promises
+
+Run both iPhone packages with synthetic data.
+
+```sh
+swift test --package-path ios/RingKit --filter 'IPhonePromiseTests|PhoneBackupSaveTests.test_D1'
+swift test --package-path ios/RingDiaryCore --filter IPhoneDataPromiseTests
+```
+
+| Test class | What it checks |
+|---|---|
+| `IPhonePromiseTests` | S1–S9 and N1–N9, including fixed inputs and boundaries |
+| `PhoneBackupSaveTests` | D1, including an interrupted replacement |
+| `IPhoneDataPromiseTests` | S8 chart rows, S9 points, N10 retry eligibility and D2–D5 |
+
+### Checks on an iPhone
+
+Use sample mode or made-up data. These checks cover system and screen behavior beyond the unit tests.
+
+- Inspect a sleep chart with a missing stage between two known ones. Verify the gap and totals.
+- Hide readings on Today and Trends with VoiceOver enabled. Change tabs and return. Check for
+  spoken values, a flash of the previous chart, score colors and revealing notification previews.
+- Deny notifications, then allow them again. Verify the next eligible reminder can appear once.
+- Cancel sharing, interrupt an export, then relaunch. Check that no temporary files remain.
+  Turn off sharing settings and confirm subsequent syncs do not transfer new data.

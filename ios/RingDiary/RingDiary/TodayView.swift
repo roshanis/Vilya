@@ -163,6 +163,7 @@ struct TodayView: View {
                             noneContent
                         }
                     }
+                    .modifier(DashboardPrivacy(enabled: privacyMode))
                     .padding(.top, Space.xs)
                     .padding(.bottom, Space.xxl)
                 }
@@ -1270,5 +1271,22 @@ private struct MorningCheckInCard: View {
         } catch {
             saveFailed = true
         }
+    }
+}
+
+/// Keep the reveal button outside the cover. No animation may retain the previous reading.
+struct DashboardPrivacy: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        Group {
+            if let message = DisplayPreferences.privacyCover(enabled: enabled) {
+                Label(message, systemImage: "eye.slash")
+                    .foregroundStyle(Ink.secondary)
+            } else {
+                content
+            }
+        }
+        .transaction { if enabled { $0.disablesAnimations = true; $0.animation = nil } }
     }
 }

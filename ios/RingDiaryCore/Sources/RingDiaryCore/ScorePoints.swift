@@ -31,6 +31,9 @@ public struct ScorePoints: Equatable, Sendable {
         public var spoken: String { "\(label), \(line.prefix(1).lowercased() + line.dropFirst())" }
     }
 
+    /// Calculation described in docs/SCORES.md.
+    public static let methodLabel = "Scoring method · Version 2"
+
     /// The score the rows add up to.
     public let score: Int
     /// The rows, the part that held back the most points first; ties keep the score's own order.

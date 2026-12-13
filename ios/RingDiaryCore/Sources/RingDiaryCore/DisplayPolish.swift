@@ -22,6 +22,11 @@ public enum UnitSystem: String, CaseIterable, Codable, Sendable {
 
 /// Shared AppStorage keys for display-only preferences on this iPhone.
 public enum DisplayPreferences {
+    /// Replace the whole dashboard so charts, colours and spoken values are hidden together.
+    public static func privacyCover(enabled: Bool) -> String? {
+        enabled ? "Readings hidden" : nil
+    }
+
     public static let privacyModeKey = "display.privacy-mode"
     public static let compactDashboardKey = "display.compact-dashboard"
     public static let hideStressKey = "display.hide-stress"

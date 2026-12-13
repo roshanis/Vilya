@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""The promises in docs/PROMISES.md: the checks that need no extra package.
+"""Check iPhone promise coverage and the separate reference fixtures.
 
-- the saved random months for the phone (Golden/promises.json) match today's Python (S5);
+- the saved random months for the phone (Golden/promises.json) match today's Python;
 - fixed examples on both sides of each threshold, with the numbers written out here rather than read
   from the code, so changing a threshold fails a test (S4, N1, N2);
 - docs/PROMISES.md lists every promise the tests check.
@@ -112,10 +112,10 @@ def test_N2_doctor_line_from_5_nights_not_at_4():
     assert body_drift.compute(DAY, run_of(5))["doctor_line"] == "If this continues, a chat with your doctor may help."
 
 
-# ------------------------------------------------------------------ S5 and the list itself
+# ------------------------------------------------------------------ Regression fixtures and iPhone coverage
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="sum() of floats changed in Python 3.12")
-def test_S5_promise_golden_is_current():
+def test_reference_golden_is_current():
     """The phone's PromiseGoldenTests replay these months; the file must match today's Python."""
     r = subprocess.run([sys.executable, "tools/make_promise_golden.py", "--check"], cwd=ROOT)
     assert r.returncode == 0, "run tools/make_promise_golden.py"
@@ -123,11 +123,21 @@ def test_S5_promise_golden_is_current():
 
 def test_promises_doc_lists_every_promise_tested():
     doc = (ROOT / "docs" / "PROMISES.md").read_text(encoding="utf-8")
-    listed = set(re.findall(r"\*\*([SN]\d+)\*\*", doc))
+    assert not re.search(r"\b(?:mac|macos|python)\b", doc, re.I)
+    ids = re.findall(r"\*\*([SND]\d+)\*\*", doc)
+    expected = {f"{prefix}{i}" for prefix, last in [("S", 9), ("N", 10), ("D", 5)] for i in range(1, last + 1)}
+    assert len(ids) == len(set(ids)), "duplicate promise ID"
+    assert set(ids) == expected
+    tested = set()
+    for path in (ROOT / "ios").glob("*/Tests/*/*.swift"):
+        for name in re.findall(r"^\s*func test_(\w+)\(", path.read_text(encoding="utf-8"), re.M):
+            tested.update(p for p in name.split("_") if re.fullmatch(r"[SND]\d+", p))
+    assert tested == expected, f"Swift test IDs differ from docs/PROMISES.md: {tested ^ expected}"
+
+
+def test_reference_checks_still_cover_the_original_thresholds():
     tested = set()
     for path in (ROOT / "tests" / "test_promises.py", Path(__file__)):
         for name in re.findall(r"^def test_(\w+)", path.read_text(encoding="utf-8"), re.M):
-            tested |= {p for p in name.split("_") if re.fullmatch(r"[SN]\d+", p)}
-    assert tested, "no promise tests found"
-    assert tested <= listed, f"tested but not in docs/PROMISES.md: {sorted(tested - listed)}"
-    assert listed <= tested, f"in docs/PROMISES.md but never tested: {sorted(listed - tested)}"
+            tested.update(p for p in name.split("_") if re.fullmatch(r"[SN]\d+", p))
+    assert tested == {f"S{i}" for i in range(1, 5)} | {f"N{i}" for i in range(1, 8)}

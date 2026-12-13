@@ -1,3 +1,4 @@
+import RingDiaryCore
 import SwiftUI
 
 /// Roshi Ring (docs/IPHONE.md). Step 1: shows the scores and morning note that the Mac worked out,
@@ -16,6 +17,7 @@ struct RingDiaryApp: App {
         // At every launch, also a background one for Bluetooth or a refresh: the ring link must exist
         // early so iOS can hand back a pending connect (state restoration).
         RingSyncModel.shared.start()
+        TemporaryExport.cleanInterrupted(in: DoctorReportFiles.folder)
     }
 
     var body: some Scene {

@@ -1,7 +1,5 @@
-// RingScoresTests: the promises (docs/PROMISES.md) on the phone. Golden/promises.json holds forty random
-// made-up months and six short ones (tools/make_promise_golden.py) and what the Mac's mac/scores.py and mac/body_drift.py make of
-// their last days. Scores.daily and BodyDrift.compute must give exactly the same numbers (S5), and what
-// they give must keep S1, N1 and N2. Synthetic data only.
+// Separate regression check for 40 synthetic months and six short histories.
+// IPhonePromiseTests checks the scoring contract independently of these fixtures.
 import Foundation
 import RingTime
 import XCTest
@@ -50,7 +48,7 @@ final class PromiseGoldenTests: XCTestCase {
         for p in parts { XCTAssertTrue((0...100).contains(p.value), "S1 \(ctx) \(p.name) \(p.value)") }
     }
 
-    func testEveryMonthMatchesTheMacAndKeepsThePromises() throws {
+    func testEveryMonthMatchesTheRegressionFixture() throws {
         let golden = try loadGolden()
         var checked = 0
         var nudges = 0
@@ -65,15 +63,15 @@ final class PromiseGoldenTests: XCTestCase {
                 let ctx = "\(name) \(iso)"
                 let got = Scores.daily(day: day, metricsFor: metricsFor)
 
-                // S5: the same numbers as the Mac.
-                XCTAssertEqual(got.sleep.score, want["sleep"]["score"].int, "S5 sleep \(ctx)")
-                XCTAssertEqual(got.sleep.parts, parts(want["sleep"]["parts"]), "S5 sleep parts \(ctx)")
-                XCTAssertEqual(got.activity.score, want["activity"]["score"].int, "S5 activity \(ctx)")
-                XCTAssertEqual(got.activity.parts, parts(want["activity"]["parts"]), "S5 activity parts \(ctx)")
-                XCTAssertEqual(got.readiness.score, want["readiness"]["score"].int, "S5 readiness \(ctx)")
-                XCTAssertEqual(got.readiness.parts, parts(want["readiness"]["parts"]), "S5 readiness parts \(ctx)")
-                XCTAssertEqual(got.readiness.calibrating, want["readiness"]["calibrating"].bool, "S5 learning \(ctx)")
-                XCTAssertEqual(got.readiness.nights, want["readiness"]["nights"].int, "S5 nights \(ctx)")
+                // Compare every field with the saved reference.
+                XCTAssertEqual(got.sleep.score, want["sleep"]["score"].int, "reference sleep \(ctx)")
+                XCTAssertEqual(got.sleep.parts, parts(want["sleep"]["parts"]), "reference sleep parts \(ctx)")
+                XCTAssertEqual(got.activity.score, want["activity"]["score"].int, "reference activity \(ctx)")
+                XCTAssertEqual(got.activity.parts, parts(want["activity"]["parts"]), "reference activity parts \(ctx)")
+                XCTAssertEqual(got.readiness.score, want["readiness"]["score"].int, "reference readiness \(ctx)")
+                XCTAssertEqual(got.readiness.parts, parts(want["readiness"]["parts"]), "reference readiness parts \(ctx)")
+                XCTAssertEqual(got.readiness.calibrating, want["readiness"]["calibrating"].bool, "reference learning \(ctx)")
+                XCTAssertEqual(got.readiness.nights, want["readiness"]["nights"].int, "reference nights \(ctx)")
 
                 // S1 on the phone's own numbers.
                 assertInRange(got.sleep.score, got.sleep.parts, "sleep \(ctx)")
@@ -85,10 +83,10 @@ final class PromiseGoldenTests: XCTestCase {
                 let drift = BodyDrift.compute(day: day, metricsFor: metricsFor)
                 let wantDrift = want["drift"]
                 if wantDrift.isNull {
-                    XCTAssertNil(drift, "S5 nudge \(ctx)")
+                    XCTAssertNil(drift, "reference nudge \(ctx)")
                 } else {
-                    let d = try XCTUnwrap(drift, "S5 nudge \(ctx)")
-                    XCTAssertEqual(d.nights, wantDrift["nights"].int, "S5 nudge nights \(ctx)")
+                    let d = try XCTUnwrap(drift, "reference nudge \(ctx)")
+                    XCTAssertEqual(d.nights, wantDrift["nights"].int, "reference nudge nights \(ctx)")
                     XCTAssertEqual(d.signals.map(\.rawValue), wantDrift["signals"].array.compactMap(\.string), ctx)
                     XCTAssertEqual(d.headline, wantDrift["headline"].string, ctx)
                     XCTAssertEqual(d.doctorLine, wantDrift["doctor_line"].string, ctx)

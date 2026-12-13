@@ -29,7 +29,7 @@ struct TrendsScreen: View {
 
     /// The week end while the card shows its rows (the week is ready and has enough days), else nil.
     private var shownWeek: String? {
-        guard let week = dash.week, week.enoughDays, ring.weekSettled(week.weekEnd) else { return nil }
+        guard !privacyMode, let week = dash.week, week.enoughDays, ring.weekSettled(week.weekEnd) else { return nil }
         return week.weekEnd
     }
 
@@ -78,6 +78,7 @@ struct TrendsScreen: View {
                             }
                         }
                     }
+                    .modifier(DashboardPrivacy(enabled: privacyMode))
                     .padding(.top, Space.xs)
                     .padding(.bottom, Space.xxl + Space.xl)
                 }

@@ -224,6 +224,14 @@ public enum WeekReviewWording {
 /// morning reminder's (`MorningReminder.idPrefix`) and the expiry warnings' (`AppExpiry.warningIDPrefix`), so
 /// each planner removes only its own.
 public enum WeekReminder {
+    /// A rejected request must neither consume a week nor stop the following requests.
+    @MainActor
+    public static func submit(_ dates: [Date], add: (Date) async throws -> Void) async {
+        for date in dates {
+            do { try await add(date) } catch { continue }
+        }
+    }
+
     public static let idPrefix = "week-"
     /// The notification's category identifier.
     public static let category = "week-review"

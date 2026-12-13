@@ -253,6 +253,8 @@ def check_baseline_portable(metrics_for, d: date) -> None:
     hist = [metrics_for(d - timedelta(days=i)) for i in range(1, build_dashboard.BASELINE_DAYS + 1)]
     for k in build_dashboard.BASELINE_KEYS:
         xs = [h[k] for h in hist if h.get(k) is not None]
+        if k in ("resting_hr", "hrv_night", "temp_night"):
+            xs = [x for x in xs if math.isfinite(x) and x > 0]
         if got[k] is None:
             continue
         m = sum(xs) / len(xs)

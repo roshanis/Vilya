@@ -49,6 +49,17 @@ public enum CappedRead {
         return data.count > limit ? .tooBig : .data(data)
     }
 
+    /// Keep the migration source until the replacement is readable through the normal path.
+    public static func writeVerified(_ bytes: Data, to url: URL, options: Data.WritingOptions = []) -> Bool {
+        guard bytes.count <= limit else { return false }
+        do {
+            try bytes.write(to: url, options: options.union(.atomic))
+            return data(url) == bytes
+        } catch {
+            return false
+        }
+    }
+
     /// The bytes, or nil when the file is too big or unreadable.
     public static func data(_ url: URL, limit: Int = CappedRead.limit) -> Data? {
         if case .data(let data) = read(url, limit: limit) { return data }
@@ -75,5 +86,36 @@ public enum CacheMove: Equatable, Sendable {
         guard let old else { return .nothing }
         if let current, isGood(current) { return .removeOld }
         return isGood(old) ? .writeOldThenRemove : .dropOld
+    }
+}
+
+/// A separate directory per share. A cancelled writer can only clean up its own files.
+public struct TemporaryExport: Sendable {
+    public let directory: URL
+
+    public init(root: URL) {
+        directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
+
+    public func write<T>(_ writeFiles: (URL) throws -> T) rethrows -> T {
+        do {
+            return try writeFiles(directory)
+        } catch {
+            remove()
+            throw error
+        }
+    }
+
+    public func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Only before new shares start, inside the dedicated export root.
+    public static func cleanInterrupted(in root: URL) {
+        let manager = FileManager.default
+        guard let files = try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for file in files where UUID(uuidString: file.lastPathComponent) != nil {
+            try? manager.removeItem(at: file)
+        }
     }
 }

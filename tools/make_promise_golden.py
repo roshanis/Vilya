@@ -1,12 +1,10 @@
-"""Write the promise golden: random made-up months run through mac/scores.py's daily and mac/body_drift.py's compute.
+"""Write synthetic regression fixtures for scores and nudges.
 
   .venv/bin/python tools/make_promise_golden.py          # writes ios/RingKit/Tests/RingScoresTests/Golden/promises.json
   .venv/bin/python tools/make_promise_golden.py --check  # exits 1 if the file is out of date
 
-docs/PROMISES.md lists the rules the scores and the early-warning nudge must always keep. The
-Python side checks them with random-input tests (tests/test_promises.py). This file carries the same
-kind of random months to the phone: RingScores' PromiseGoldenTests rebuild each month, run Scores.daily
-and BodyDrift.compute, and must get exactly the numbers below, and check the promises on what they get.
+RingScores' PromiseGoldenTests replay the reference histories as a compatibility check.
+The independent iPhone tests use their own examples and never generate expected answers here.
 
 Every value is made up by a seeded random generator (`random_month`). Some months are ordinary, some
 are deliberately odd: missing days, zero or negative readings, huge step counts, nights with no

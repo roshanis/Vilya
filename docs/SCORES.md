@@ -1,6 +1,6 @@
 # Scores, version 2
 
-This page describes what `mac/scores.py` computes today (and the phone's port of it, `ios/RingKit/Sources/RingScores`, which must give the same numbers). The rules every score and the early-warning nudge must always keep, and the random-input tests that check them, are in [PROMISES.md](PROMISES.md). The method is version 2. Version 2 changed only the HRV and resting heart rate contributors of Readiness; everything else is as in version 1. The method may change again. The scores are simple heuristics chosen for this project. Nobody has checked whether they mean anything beyond the arithmetic below.
+Vilya computes scores on the iPhone in `ios/RingKit/Sources/RingScores`. [The iPhone promises](PROMISES.md) include worked examples and the Swift tests that check them. The method is version 2. Version 2 changed only the HRV and resting heart rate contributors of Readiness; everything else is as in version 1. The method may change again. The scores are simple heuristics chosen for this project. Nobody has checked whether they mean anything beyond the arithmetic below.
 
 All three scores run from 0 to 100. Each is a weighted mean of a few contributors, each also 0 to 100. If a contributor's inputs are missing, it is left out and the remaining weights are scaled up to fill the gap. If every contributor is missing, the score is empty (shown as no score, not as 0). Scores and contributors are rounded to whole numbers.
 
@@ -8,7 +8,9 @@ All three scores run from 0 to 100. Each is a weighted mean of a few contributor
 
 ## Inputs for one day
 
-These come from `store.day_metrics`.
+For scores, baselines and nudges, only finite, positive resting heart rate, HRV and skin temperature readings count. A recorded zero-step day still counts. Unknown sleep stages contribute no minutes to known stages. The chart leaves a gap.
+
+The points view identifies the method version. Available points show the effective weights after missing contributors have been dropped. Earned points add up to the displayed score after rounding.
 
 - **Night:** the longest sleep session that ended on that day. If there is none, 00:00 to 07:00 of that day is used for the night values.
 - **Resting heart rate:** the median of the lowest 3 valid heart-rate readings in the night (protects against a single loose-fit low reading; with 2 readings their mean, with 1 that reading).

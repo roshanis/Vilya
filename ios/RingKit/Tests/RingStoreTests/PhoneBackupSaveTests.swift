@@ -296,6 +296,17 @@ final class PhoneBackupSaveTests: XCTestCase {
 
     // MARK: - Today's file
 
+    func test_D1_failedReplacementPreservesLastVerifiedCopy() throws {
+        try adoptAsMine()
+        let previous = try save().get().written
+        let name = "ring-phone-2026-11-19.db.gz"
+        let original = try bytes(name)
+        XCTAssertFalse(original.isEmpty)
+        folder.cutOffCopyAfter = 10
+        XCTAssertEqual(save(written: [previous], skipIfUnchanged: false), .failure(.notSaved))
+        XCTAssertEqual(try bytes(name), original)
+    }
+
     func testOwnCopyOfTodayIsReplaced() throws {
         try adoptAsMine()
         try put("ring-phone-2026-11-19.db.gz", "an earlier copy of today")

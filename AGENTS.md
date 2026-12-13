@@ -47,20 +47,16 @@ A pull request without these is sent back or reworked before it merges.
 
 ## Promises
 
-`docs/PROMISES.md` lists the rules the scores and the early-warning
-nudge must always keep (for example "every score is 0 to 100 or blank"
-and "the nudge never shows before 3 nights in a row").
-`tests/test_promises.py`, `tests/test_promises_fixed.py` and the phone's
-`PromiseGoldenTests` check them.
+`docs/PROMISES.md` defines the iPhone's score, nudge, notification and
+personal data promises. Each ID needs an independent Swift test in
+`IPhonePromiseTests`, `IPhoneDataPromiseTests` or `PhoneBackupSaveTests`.
+Keep the expected answers independent of generated fixtures.
 
 - Never weaken, skip or delete a promise test to make a change pass.
 - If a change really needs a promise to change, say so at the top of
   the pull request. It needs the repository owner's OK in a comment of
   their own, and `docs/PROMISES.md` and its tests change in the same
   pull request.
-- After a deliberate change to `mac/scores.py` or `mac/body_drift.py`, run
-  `tools/make_promise_golden.py` and check the phone's copy gives the
-  same numbers.
 
 ## Cross-review before merge
 
@@ -93,7 +89,7 @@ reasons only:
 
 - **Reference copy.** These modules are what the phone's Swift is checked
   against, through the golden files (`tools/make_*_golden.py`) and the
-  promise tests. Change them only together with the matching Swift and
+  separate regression tests. Change them only together with the matching Swift and
   the golden files: `mac/parsers.py`, `mac/ingest.py`, `mac/store.py`,
   `mac/scores.py`, `mac/battery_stats.py`, `mac/body_drift.py`,
   `mac/ring_guard.py`, `mac/note_facts.py`, `mac/note_ai.py`,
@@ -113,6 +109,9 @@ page (`mac/dashboard_template.html`, `vendor/`), the Mac morning note
 (`mac/morning_note.py`), `mac/doctor.py`, `mac/export_csv.py`,
 `mac/import_phone_backup.py`, `mac/input_listener.py`,
 `scripts/ring_check.sh` and `tools/unpair_ring.py`.
+
+After a deliberate change to `mac/scores.py` or `mac/body_drift.py`, run
+`tools/make_promise_golden.py` and verify the separate regression fixtures.
 
 For frozen code, only fix bugs and safety problems. A pull request that
 adds a Mac-only feature is sent back.

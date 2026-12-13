@@ -1001,7 +1001,7 @@ final class RingSyncModel: ObservableObject {
             let ours = await center.pendingNotificationRequests().map(\.identifier)
                 .filter { $0.hasPrefix(WeekReminder.idPrefix) }
             center.removePendingNotificationRequests(withIdentifiers: ours)
-            for date in dates {
+            await WeekReminder.submit(dates) { date in
                 let content = UNMutableNotificationContent()
                 content.title = WeekReminder.title
                 content.body = WeekReminder.body
@@ -1010,7 +1010,7 @@ final class RingSyncModel: ObservableObject {
                 let when = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
                 let request = UNNotificationRequest(identifier: WeekReminder.id(date, calendar: calendar), content: content,
                                                     trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
-                try? await center.add(request)
+                try await center.add(request)
             }
         }
     }

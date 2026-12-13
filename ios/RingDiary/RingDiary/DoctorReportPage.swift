@@ -128,12 +128,13 @@ struct DoctorReportPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: Binding(get: { report.files != nil }, set: { if !$0 { report.sharingEnded() } })) {
             if let files = report.files {
-                ShareSheet(items: files) { report.sharingEnded() }
+                ShareSheet(items: files) {
+                    if report.files == files { report.sharingEnded() }
+                }
                     .ignoresSafeArea()
             }
         }
         .onAppear {
-            DoctorReportFiles.removeAll()
             report.load(store: ring.dashboardStore)
         }
         .onChange(of: report.length) { _, _ in report.load(store: ring.dashboardStore) }
@@ -143,7 +144,6 @@ struct DoctorReportPage: View {
         }
         .onDisappear {
             report.cancel()
-            DoctorReportFiles.removeAll()
         }
     }
 
@@ -206,9 +206,10 @@ final class DoctorReportModel: ObservableObject {
     @Published private(set) var files: [URL]?
 
     private var loadTask: Task<Void, Never>?
+    private var export: TemporaryExport?
 
     var canShare: Bool {
-        if case .ready(let r) = state { return !r.isEmpty && !making }
+        if case .ready(let r) = state { return !r.isEmpty && !making && export == nil }
         return false
     }
 
@@ -235,25 +236,41 @@ final class DoctorReportModel: ObservableObject {
         }
     }
 
-    func cancel() { loadTask?.cancel() }
+    func cancel() {
+        loadTask?.cancel()
+        sharingEnded()
+    }
 
     /// Makes the two files for the report shown, with the name as typed now, then opens the share sheet.
     func makeFiles() {
-        guard case .ready(let shown) = state, !shown.isEmpty, !making else { return }
+        guard case .ready(let shown) = state, !shown.isEmpty, !making, export == nil else { return }
         making = true
         writeFailed = false
         let report = DoctorReport(window: shown.window, made: shown.made, name: name, days: shown.days)
+        let job = TemporaryExport(root: DoctorReportFiles.folder)
+        export = job
         Task {
-            let urls = await Task.detached(priority: .userInitiated) { try? DoctorReportFiles.write(report) }.value
+            let urls = await Task.detached(priority: .userInitiated) {
+                try? job.write { try DoctorReportFiles.write(report, in: $0) }
+            }.value
+            // Leaving the page can race with directory creation or the last file write.
+            guard export?.directory == job.directory else { job.remove(); return }
             making = false
-            if let urls { files = urls } else { writeFailed = true }
+            if let urls {
+                files = urls
+            } else {
+                export = nil
+                writeFailed = true
+            }
         }
     }
 
     /// The share sheet closed (shared or not): the files go.
     func sharingEnded() {
         files = nil
-        DoctorReportFiles.removeAll()
+        making = false
+        export?.remove()
+        export = nil
     }
 
     static func today() -> RingDay {
@@ -262,15 +279,14 @@ final class DoctorReportModel: ObservableObject {
 }
 
 /// The report's two temporary files, in their own folder in the app's temporary directory, protected while
-/// the phone is locked, and removed after sharing and whenever the report page opens or closes.
+/// the phone is locked, and removed when sharing ends, the page closes or the next launch finds leftovers.
 enum DoctorReportFiles {
     static var folder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("Ring report", isDirectory: true)
     }
 
     /// Writes "<stem>.pdf" and "<stem> FHIR.json" in a new folder and returns their URLs (PDF first).
-    static func write(_ report: DoctorReport) throws -> [URL] {
-        let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    static func write(_ report: DoctorReport, in dir: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                                                 attributes: [.protectionKey: FileProtectionType.complete])
         let pdf = dir.appendingPathComponent(report.fileStem + ".pdf")
@@ -282,10 +298,6 @@ enum DoctorReportFiles {
         }
         try Data(json.utf8).write(to: fhir, options: [.atomic, .completeFileProtection])
         return [pdf, fhir]
-    }
-
-    static func removeAll() {
-        try? FileManager.default.removeItem(at: folder)
     }
 }
 

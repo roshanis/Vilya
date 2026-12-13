@@ -639,6 +639,8 @@ struct ScoreDetailCard: View {
     let inProgress: Bool
     @SceneStorage var expanded: Bool
     @State private var methodExpanded = false
+    @State private var pointsRequest: ScorePointsRequest?
+    @Environment(\.redactionReasons) private var redactionReasons
 
     init(title: String, block: ScoreBlock, color: Color, ink: Color, label: String, inProgress: Bool = false) {
         self.title = title
@@ -702,6 +704,16 @@ struct ScoreDetailCard: View {
                 }
                 .tint(Ink.secondary)
             }
+            if !redactionReasons.contains(.placeholder),
+               let points = ScorePoints.compute(score: block.score, parts: block.parts.map({ ($0.name, $0.value) })) {
+                Button("Why this score?") {
+                    pointsRequest = ScorePointsRequest(title: title, points: points, color: color,
+                                                       usual: nil, insight: block.insight)
+                }
+                .font(DashFont.body)
+                .foregroundStyle(Ink.secondary)
+                .buttonStyle(.plain)
+            }
             if let methodTitle = block.methodTitle, !block.method.isEmpty {
                 DisclosureGroup(isExpanded: $methodExpanded) {
                     VStack(alignment: .leading, spacing: Space.s) {
@@ -720,6 +732,12 @@ struct ScoreDetailCard: View {
             }
         }
         .dashCard()
+        .sheet(item: $pointsRequest) { request in
+            ScorePointsSheet(request: request)
+        }
+        .onChange(of: redactionReasons.contains(.placeholder)) { _, hidden in
+            if hidden { pointsRequest = nil }
+        }
     }
 }
 
@@ -850,11 +868,6 @@ struct LastNightCard: View {
         case 3: return "Awake"
         default: return "Light"
         }
-    }
-
-    /// Awake spans are drawn at least 3 minutes wide, or a short waking would vanish.
-    static func drawnEnd(_ s: NightBlock.Span) -> Date {
-        max(s.end, s.start.addingTimeInterval(180))
     }
 
     /// Step lines between neighbouring readable spans of different stages (`SleepStagesState.connectors`): none
@@ -1008,7 +1021,7 @@ struct LastNightCard: View {
                             .lineStyle(StrokeStyle(lineWidth: 1))
                     }
                     ForEach(Self.drawnSpans(night.spans)) { s in
-                        RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", Self.drawnEnd(s)),
+                        RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", s.end),
                                       yStart: .value("Stage", Self.row(s.stage) - 0.36),
                                       yEnd: .value("Stage", Self.row(s.stage) + 0.36))
                             .foregroundStyle(Stage.color(s.stage))

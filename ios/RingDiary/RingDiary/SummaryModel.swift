@@ -282,7 +282,7 @@ enum SummaryCache {
     @discardableResult
     static func write(_ data: Data) -> Bool {
         guard let url = url() else { return false }
-        return (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+        return CappedRead.writeVerified(data, to: url, options: [.completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// Moves a copy kept in the app's settings under `key` into the file (`CacheMove`): the setting goes only once

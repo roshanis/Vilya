@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""The promises in docs/PROMISES.md, checked on random made-up data.
+"""Additional reference regressions on random made-up data.
 
-Each test name starts with the promise's number (S1 ... S5 for the scores, N1 ... N7 for the
+Each test name starts with the promise's number (S1 ... S4 for the scores, N1 ... N7 for the
 early-warning nudge). The random months come from tools/make_promise_golden.py's seeded generator,
 which Hypothesis drives with a seed, so a failure prints the seed that breaks the promise. The
 per-function tests feed Hypothesis's own values straight into scores.py.
@@ -149,7 +149,9 @@ def test_S4_readiness_waits_for_enough_nights(seed, keep_days):
             hist = [get(d - timedelta(days=i)) for i in range(1, 15)]
 
             def seen(key):
-                return sum(1 for h in hist if h.get(key) is not None)
+                if key == "steps":
+                    return sum(1 for h in hist if h.get(key) is not None)
+                return sum(1 for h in hist if _valid(h.get(key)))
             # Still learning while no body reading has 3 nights in the 14 days before.
             learning = all(seen(k) < 3 for k in ("resting_hr", "hrv_night", "temp_night"))
             assert r["calibrating"] == learning
@@ -158,7 +160,7 @@ def test_S4_readiness_waits_for_enough_nights(seed, keep_days):
                 assert "activity_balance" not in r["parts"]
             # No overnight reading at all: no Readiness number.
             m = get(d)
-            if all(m[k] is None for k in ("resting_hr", "hrv_night", "temp_night")) and day["sleep"]["score"] is None:
+            if all(not _valid(m[k]) for k in ("resting_hr", "hrv_night", "temp_night")) and day["sleep"]["score"] is None:
                 assert r["score"] is None
             # The normal range is used only with 21 valid nights in its 28 and 3 in the last 7 (last
             # night one of them), counted here from the month itself.

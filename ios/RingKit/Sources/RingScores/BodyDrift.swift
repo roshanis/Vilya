@@ -24,9 +24,9 @@ public enum DriftSignal: String, CaseIterable, Equatable, Sendable {
 
     func value(_ m: DayMetrics) -> Double? {
         switch self {
-        case .restingHR: return m.restingHR
-        case .hrvNight: return m.hrvNight
-        case .tempNight: return m.tempNight
+        case .restingHR: return Scores.bodyValue(m.restingHR)
+        case .hrvNight: return Scores.bodyValue(m.hrvNight)
+        case .tempNight: return Scores.bodyValue(m.tempNight)
         }
     }
 }
@@ -81,10 +81,12 @@ public struct BodyDrift: Equatable, Sendable {
             guard let v = signal.value(m), let u = usual(signal, day: day, metricsFor: metricsFor) else { continue }
             judged += 1
             let hit: Bool
+            // Compare against each cutoff directly. Subtracting 35.0 from 35.3 can lose
+            // the inclusive boundary.
             switch signal {
-            case .restingHR: hit = v - u >= rhrUpBpm
-            case .hrvNight: hit = u > 0 && (u - v) >= hrvDownFraction * u
-            case .tempNight: hit = v - u >= tempUpC
+            case .restingHR: hit = v >= (u + rhrUpBpm)
+            case .hrvNight: hit = v <= (u * (1 - hrvDownFraction))
+            case .tempNight: hit = v >= (u + tempUpC)
             }
             if hit { off.append(signal) }
         }
