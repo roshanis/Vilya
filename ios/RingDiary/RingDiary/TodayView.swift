@@ -193,16 +193,6 @@ struct TodayView: View {
                                 menu: source == .ring && !dash.days.isEmpty,
                                 dash: dash, store: ring.dashboardStore)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        privacyMode.toggle()
-                    } label: {
-                        Image(systemName: privacyMode ? "eye.slash" : "eye")
-                            .foregroundStyle(Ink.primary)
-                    }
-                    .accessibilityLabel(privacyMode ? "Show readings" : "Hide readings")
-                    .accessibilityHint("Temporarily hides or reveals scores and readings on screen.")
-                }
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result {
