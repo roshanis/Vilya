@@ -14,11 +14,13 @@ public enum FHIRReport {
     public static let loinc = "http://loinc.org"
     public static let ucum = "http://unitsofmeasure.org"
     public static let categorySystem = "http://terminology.hl7.org/CodeSystem/observation-category"
-    /// The code system for the one measure that has no standard code (the ring's own HRV value).
+    /// The code system for the measures that get no standard code (the ring's own HRV and SpO2 values).
     public static let localSystem = "https://github.com/roshanis/vilya/fhir/measure"
 
     /// The codes of each measure. HRV has no LOINC code on purpose: the ring does not publish how it
-    /// works out the value, so no standard HRV code (such as SDNN or RMSSD) can be claimed for it.
+    /// works out the value, so no standard HRV code (such as SDNN or RMSSD) can be claimed for it. SpO2
+    /// has none for the same reason: the standard codes say "arterial blood" and "pulse oximetry", which a
+    /// consumer ring's estimate is not (App Store 1.4.1; FDA General Wellness guidance, 6 Jan 2026).
     public static func codings(_ metric: ReportMetric) -> [FHIRCoding] {
         switch metric {
         case .sleep: return [FHIRCoding(system: loinc, code: "93832-4", display: "Sleep duration")]
@@ -27,22 +29,19 @@ public enum FHIRReport {
             return [FHIRCoding(system: localSystem, code: "hrv-night",
                                display: "Night heart rate variability, the ring's own value")]
         case .spo2:
-            return [FHIRCoding(system: loinc, code: "59408-5",
-                               display: "Oxygen saturation in Arterial blood by Pulse oximetry"),
-                    FHIRCoding(system: loinc, code: "2708-6", display: "Oxygen saturation in Arterial blood")]
+            return [FHIRCoding(system: localSystem, code: "spo2-night",
+                               display: "Night SpO2, the ring's own estimate")]
         case .skinTemp: return [FHIRCoding(system: loinc, code: "39106-0", display: "Temperature of Skin")]
         case .steps:
             return [FHIRCoding(system: loinc, code: "41950-7", display: "Number of steps in 24 hour Measured")]
         }
     }
 
-    /// The observation category: vital signs for heart rate, HRV, SpO2 and temperature; activity for
-    /// sleep and steps.
+    /// The observation category: "activity" for every measure. HL7 defines it for data a person records
+    /// outside a practitioner's supervision, such as steps and sleep from a wearable. "vital-signs" would
+    /// file a consumer ring's estimates next to clinical measurements, so it is never used.
     public static func category(_ metric: ReportMetric) -> (code: String, display: String) {
-        switch metric {
-        case .sleep, .steps: return ("activity", "Activity")
-        default: return ("vital-signs", "Vital Signs")
-        }
+        ("activity", "Activity")
     }
 
     /// The UCUM unit code, the unit as people read it, and the decimals written.
@@ -134,7 +133,10 @@ public enum FHIRReport {
                 ("system", .string(ucum)),
                 ("code", .string(u.code)),
             ])),
-            ("note", .array([.object([("text", .string(metric.howMade))])])),
+            // The wellness note travels with every value, not only on the Device: an importing system
+            // may show an observation's own notes and drop the rest of the file.
+            ("note", .array([.object([("text", .string(metric.howMade))]),
+                             .object([("text", .string(ReportWording.wellnessNote))])])),
             ("device", .object([("reference", .string(device))])),
         ]
     }

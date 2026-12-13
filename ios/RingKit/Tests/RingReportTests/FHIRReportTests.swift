@@ -76,10 +76,10 @@ final class FHIRReportTests: XCTestCase {
             XCTAssertEqual(cat?["code"] as? String, category, file: file, line: line)
         }
         check("sleep-2026-11-20", codes: ["93832-4"], system: FHIRReport.loinc, value: "462", ucum: "min", category: "activity")
-        check("restingHR-2026-11-20", codes: ["40443-4"], system: FHIRReport.loinc, value: "54", ucum: "/min", category: "vital-signs")
-        check("hrv-2026-11-20", codes: ["hrv-night"], system: FHIRReport.localSystem, value: "41.3", ucum: "ms", category: "vital-signs")
-        check("spo2-2026-11-20", codes: ["59408-5", "2708-6"], system: FHIRReport.loinc, value: "96.4", ucum: "%", category: "vital-signs")
-        check("skinTemp-2026-11-20", codes: ["39106-0"], system: FHIRReport.loinc, value: "33.46", ucum: "Cel", category: "vital-signs")
+        check("restingHR-2026-11-20", codes: ["40443-4"], system: FHIRReport.loinc, value: "54", ucum: "/min", category: "activity")
+        check("hrv-2026-11-20", codes: ["hrv-night"], system: FHIRReport.localSystem, value: "41.3", ucum: "ms", category: "activity")
+        check("spo2-2026-11-20", codes: ["spo2-night"], system: FHIRReport.localSystem, value: "96.4", ucum: "%", category: "activity")
+        check("skinTemp-2026-11-20", codes: ["39106-0"], system: FHIRReport.loinc, value: "33.46", ucum: "Cel", category: "activity")
         check("steps-2026-11-20", codes: ["41950-7"], system: FHIRReport.loinc, value: "8412", ucum: "/d", category: "activity")
         // Times: the night for night measures, midnight to midnight for steps, with the offset.
         let sleep = byID["sleep-2026-11-20"]?["effectivePeriod"] as? [String: String]
@@ -88,6 +88,16 @@ final class FHIRReportTests: XCTestCase {
         XCTAssertEqual(byID["steps-2026-11-20"]?["effectivePeriod"] as? [String: String],
                        ["start": "2026-11-20T00:00:00-06:00", "end": "2026-11-21T00:00:00-06:00"])
         XCTAssertEqual(all.count, 2 + 6)   // only the day with data
+        // General wellness: no value is filed as a vital sign, none claims arterial blood or pulse oximetry,
+        // and every observation carries the wellness note itself.
+        for (id, o) in byID where o["resourceType"] as? String == "Observation" {
+            let notes = ((o["note"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }
+            XCTAssertTrue(notes.contains(ReportWording.wellnessNote), id)
+            let text = String(describing: o).lowercased()
+            for word in ["vital-signs", "arterial", "oximetry", "59408-5", "2708-6"] {
+                XCTAssertFalse(text.contains(word), "\(id): \(word)")
+            }
+        }
     }
 
     func testEveryWrittenValueHasAtMostTwoDecimals() throws {

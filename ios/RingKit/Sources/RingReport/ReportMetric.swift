@@ -18,7 +18,7 @@ public enum ReportMetric: String, CaseIterable, Sendable {
         case .sleep: return "Sleep record"
         case .restingHR: return "Resting heart rate (night)"
         case .hrv: return "Night HRV"
-        case .spo2: return "Night SpO2"
+        case .spo2: return "Night SpO2 estimate"
         case .skinTemp: return "Night skin temperature"
         case .steps: return "Steps"
         }
@@ -50,7 +50,8 @@ public enum ReportMetric: String, CaseIterable, Sendable {
             return "The average of the ring's heart rate variability values during that night, in milliseconds. "
                 + "How the ring works out this value is not published."
         case .spo2:
-            return "The average of the ring's hourly blood oxygen values during that night."
+            return "The average of the ring's hourly blood oxygen estimates during that night. The ring works "
+                + "them out from light shone through the finger; they are not pulse oximeter readings."
         case .skinTemp:
             return "The average of the ring's skin temperature readings during that night, measured on the "
                 + "finger. It is not body temperature."

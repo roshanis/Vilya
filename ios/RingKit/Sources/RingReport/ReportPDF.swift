@@ -405,14 +405,18 @@ public enum ReportPDF {
 
         // MARK: footers
 
+        /// The footer: a rule, then two lines whose baselines stay 26 pt or more above the page's edge, clear of
+        /// the unprintable band (about 0.25 in) of many home printers. The content ends at `bottom`, above the rule.
         func footers() {
             let total = pages.count
             let left = ReportWording.title + (report.name.map { " for " + $0 } ?? "") + "  \u{00B7}  " + period
             for i in pages.indices {
-                pages[i].line([(margin, 752.0), (612.0 - margin, 752.0)], width: 0.5, color: rule)
-                pages[i].text(left, x: margin, y: 792 - 28, font: .regular, size: 7.5, color: secondary)
-                pages[i].textRight("Page \(i + 1) of \(total)", right: 612 - margin, y: 792 - 28, font: .regular,
+                pages[i].line([(margin, 744.0), (612.0 - margin, 744.0)], width: 0.5, color: rule)
+                pages[i].text(left, x: margin, y: 792 - 36, font: .regular, size: 7.5, color: secondary)
+                pages[i].textRight("Page \(i + 1) of \(total)", right: 612 - margin, y: 792 - 36, font: .regular,
                                    size: 7.5, color: secondary)
+                pages[i].text(ReportWording.footerNote, x: margin, y: 792 - 26, font: .regular, size: 7.5,
+                              color: secondary)
             }
         }
     }

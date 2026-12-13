@@ -14,7 +14,12 @@ public enum ReportWording {
     /// Under the wellness note: what the report is for.
     public static let purpose =
         "This report was made on the person's own iPhone, from their own ring, to bring to a conversation "
-        + "with their doctor. It shows what the ring recorded; it does not interpret it."
+        + "with their doctor. It shows what the ring recorded; it does not interpret it. Do not use it to "
+        + "make decisions about your health on its own."
+
+    /// The short wellness line in the footer of every page, so a page printed or shared on its own
+    /// still says what the numbers are.
+    public static let footerNote = "Wellness data from a consumer smart ring. Not a medical device."
 
     /// The line about the halves comparison under the summary table.
     public static let halvesNote =
@@ -49,7 +54,7 @@ public enum ReportWording {
 
     /// Every fixed text, for the word scan.
     public static var all: [String] {
-        [title, wellnessNote, purpose, halvesNote, fhirNote, madeLine("1 Jan 2026"),
+        [title, wellnessNote, purpose, footerNote, halvesNote, fhirNote, madeLine("1 Jan 2026"),
          periodLine(from: "a", to: "b", days: 30), coverageLine(1, of: 30),
          sleepTimesLine(bedtime: "23:00", wake: "07:00", nights: 2)]
             + ReportMetric.allCases.flatMap { [$0.title, $0.howMade] }
