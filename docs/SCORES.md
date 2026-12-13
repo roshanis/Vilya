@@ -28,7 +28,7 @@ Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "
 | Deep sleep | 15 | Deep minutes as a share of asleep: ramp from 5% to 16%. |
 | REM sleep | 15 | REM minutes as a share of asleep: ramp from 8% to 20%. |
 | Restfulness | 10 | Awake minutes: ramp from 90 minutes (0) to 15 minutes (100). |
-| Timing | 10 | The midpoint between start and end. 100 if it falls between 00:00 and 04:00. Outside that window, 30 points are taken off per hour of distance from the nearer edge, down to 0. |
+| Timing | 10 | The midpoint between start and end. Once there are at least 14 usable nights (3 to 16 hours) in the 28 days before with a steady schedule (sample SD under 3 hours after unwrapping across the longest empty gap on the 24-hour clock), 100 within 45 minutes of your own 28-night circular median midpoint, then 30 points off per hour past 45 minutes, down to 0. While learning (or when sleep times are scattered), falls back to 100 between 00:00 and 04:00, minus 30 points per hour outside. |
 
 The sleep stages come from the ring's firmware. This project does not compute them. See [ACCURACY.md](ACCURACY.md).
 
@@ -56,7 +56,7 @@ The dashboard's vitals tiles and the shaded bands on the trend charts use the 14
 |---|---|---|
 | Resting heart rate | 25 | With a normal range: 100 when the 7-night average is within the range or up to 2 half-widths below it. Above it: 100 minus 20 for each half-width above the top edge, down to 0. More than 2 half-widths below the bottom edge (unusually low for you): 100 minus 10 for each additional half-width below, down to 0, with a ring-fit note. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 5 points per bpm, clamped to 0 to 100. |
 | HRV | 25 | With a normal range: 100 when the 7-night average is within or above it. Below it: 100 minus 20 for each half-width below the bottom edge, down to 0. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 3 points per ms, clamped to 0 to 100. |
-| Temperature | 15 | The size of the difference from the baseline, in either direction: ramp from 1.0 °C (0) to 0.2 °C (100). (unchanged) |
+| Temperature | 15 | The size of the difference from your 14-day mean, in either direction: full marks within your personal half-width (the sample standard deviation of up to 28 prior nights once at least 14 exist, excluding outlier nights more than 2 SD from the median, kept between 0.15 °C and 0.50 °C; 0.20 °C while learning), ramping linearly down to 0 at 0.80 °C past that edge. |
 | Sleep | 25 | That day's sleep score. (unchanged) |
 | Activity balance | 10 | The previous day's steps divided by the steps baseline. 100 for a ratio from 0.6 to 1.5. Outside that band, 100 minus 60 times the distance past the nearer edge (0.6 below, 1.5 above), down to 0, so the score changes smoothly at both edges. Left out when there is no steps baseline (fewer than 7 of the 14 days have steps), or when the previous day had no step data or 0 steps (0 is taken to mean the ring was not worn). |
 
