@@ -15,6 +15,41 @@ final class PromiseDisplayTests: XCTestCase {
         }
     }
 
+    func test_S8_aWidenedSpanNeverCoversTheGapOfAnUnreadableOne() {
+        // Codex review of PR 90: 1 minute awake, 2 minutes unreadable, then light sleep. The awake span used to
+        // be stretched to 3 minutes, over the whole gap. The gap must stay 120 seconds.
+        let stages = ["awake", "254", "light"], starts = [0.0, 60, 180], ends = [60.0, 180, 1980]
+        XCTAssertEqual(SleepStagesState.drawnEnd(0, stages: stages, starts: starts, ends: ends), 60)
+        XCTAssertEqual(starts[2] - SleepStagesState.drawnEnd(0, stages: stages, starts: starts, ends: ends), 120)
+        // Without the gap, a short waking is still drawn 3 minutes wide.
+        XCTAssertEqual(SleepStagesState.drawnEnd(0, stages: ["awake", "light"], starts: [0, 60], ends: [60, 1860]), 180)
+
+        // Random nights: every drawn span ends at or after its own end, never past the start of a later gap,
+        // and is at least 3 minutes wide unless a gap starts sooner.
+        var state: UInt64 = 9
+        func next(_ n: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Int((state >> 33) % UInt64(n))
+        }
+        for _ in 0..<2000 {
+            var stages: [String] = [], starts: [Double] = [], ends: [Double] = []
+            var t = 0.0
+            for _ in 0..<(1 + next(10)) {
+                stages.append(["light", "deep", "rem", "awake", "254", ""][next(6)])
+                starts.append(t)
+                t += Double(30 * (1 + next(20)))
+                ends.append(t)
+            }
+            for k in SleepStagesState.drawnSpans(stages) {
+                let end = SleepStagesState.drawnEnd(k, stages: stages, starts: starts, ends: ends)
+                XCTAssertGreaterThanOrEqual(end, ends[k])
+                let gap = stages.indices.filter { $0 > k && !SleepStagesState.isKnown(stages[$0]) }.map { starts[$0] }.min()
+                if let gap { XCTAssertLessThanOrEqual(end, max(gap, ends[k])) }
+                XCTAssertGreaterThanOrEqual(end, min(starts[k] + 180, gap ?? .infinity))
+            }
+        }
+    }
+
     func test_S11_pointsAddUpToTheScore() throws {
         // The same hand-worked examples as S5: Activity 62, Readiness 78, Sleep 70.
         let activity = try XCTUnwrap(ScorePoints.compute(score: 62, parts: [("steps", 50), ("movement", 80)]))
