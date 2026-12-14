@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Fixed
+
+- Phone backups now verify the temporary file before replacement and read back the last file before skipping an unchanged backup. Older records without a file digest get a fresh verified copy.
+
 ### Added
 
 - Promises, part 4, small fixes. **P1:** a kind switched off ("Export steps", "Export sleep") while a transfer to Health is already running is no longer sent: each write checks the switch (`HealthKindGate`), and the run stops like a failed one. **D4:** the cached summary's old copy is removed only after the new file reads back good (`CacheMove.mayRemoveAfterWrite`; a file over the 1 MB read limit keeps the old copy). **D5:** the report page no longer clears every share's files when it opens or closes (each share removes its own), and at launch the app removes leftover share files and a restore's unlocked or unzipped copies (`TempCopies.restorePrefixes`) along with the backup and Mac-import copies. **D6:** the data export leaves a body reading or time in bed of 0 or below empty. **S3:** a negative step count for yesterday or a negative sleep-stage length is left out (Mac and phone). **P4** is reworded: the look (Ambient or Plain) is a display choice, not an extra, and Ambient stays the default (the owner's choice). Still listed as broken: D3, R3 and S10.
