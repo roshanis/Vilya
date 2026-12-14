@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- Preserve notice retries across the 14-night count limit after an observed break. Recheck today’s nudge, the switch and waking hours immediately before asking iOS to deliver the notice.
+
 - The Sleep card explains how unreadable minutes affect efficiency and distinguishes an unreadable session from a missing one. Sleep scores are unchanged.
 
 - During learning, a 20% drop in HRV earns 61 points at any usual level. Recalculating earlier days can change Readiness. The established range calculation stays the same.
