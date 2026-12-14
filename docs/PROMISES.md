@@ -17,11 +17,11 @@ update to this page and its tests in the same pull request (see AGENTS.md).
 
 - **S1** Every score, and every part that makes up a score, is a whole number from 0 to 100, or
   left blank. Never negative, never over 100, never "not a number".
-- **S2** The same data always gives the same scores and the same nudge.
+- **S2** The same readings, day and calculation version give the same scores and nudge.
 - **S3** A missing reading is left out of its score. It never counts as a zero, so it never pulls
   the score down. (A night with no sleep record has no Sleep score; a day with no step count has
-  no steps part.) A day with 0 steps is a real count, not a missing one, except yesterday's 0
-  steps for activity balance, which means the ring was not worn.
+  no steps part.) A recorded zero counts in Activity history. Activity balance leaves out
+  yesterday’s zero because it cannot show whether the ring was worn.
 - **S4** Readiness waits for enough nights, as the app says:
   - it says it is still learning until one body reading (resting heart rate, HRV or skin
     temperature) has been seen on at least 3 of the 14 days before;
@@ -29,17 +29,18 @@ update to this page and its tests in the same pull request (see AGENTS.md).
   - with no overnight reading at all, there is no Readiness number;
   - the personal normal range is used only once it has 21 nights in its 28-night window and 3 in
     the last 7, last night one of them.
-- **S5** The scores match examples worked out by hand (Sleep 70, Activity 62, Readiness 78; see the
-  tests). (That the phone and the Mac give the same numbers is now an internal check, below, not a
-  promise: the owner's choice, 2026-12-14.)
+- **S5** On the iPhone the hand-worked examples give Sleep 70, Activity 62 and Readiness 78.
+  The tests specify the inputs independently of the implementation.
 - **S6** A resting heart rate, HRV or skin temperature of 0, below 0, or not a real number counts
   as missing everywhere: in the scores, in your usual, in the normal range and in the nudge.
 - **S7** A reading from a later day never changes the score or the nudge of an earlier day.
 - **S8** Sleep-stage codes the app does not know count as neither sleep nor awake, and the chart
   leaves a gap for them. A night with only unknown codes has no Sleep score.
-- **S10** Compared only with you: two people with different usual levels (45 and 72 bpm, 25 and
-  80 ms, 35.0 and 36.2 °C, an early sleeper and a night owl) get the same points for the same
-  change from their own usual.
+- **S10** Compare people with their own usual. With equivalent histories and the same method,
+  shifting the resting heart rate baseline and today's reading by the same bpm leaves points
+  unchanged. Scaling HRV and its history by the same factor leaves points unchanged, including
+  while learning. Equivalent temperature deviations in °C and sleep timing offsets in minutes
+  score alike at the same tolerance. A different personal spread can change the established range.
 - **S11** "Why this score?" shows points that add up exactly to the score, out of 100.
 - **S12** The app never tells you to push when it is also telling you to rest: while the
   early-warning nudge shows, or your body signals or Readiness say take it easy, the daily activity
@@ -68,43 +69,47 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
   on the same night, whether the other readings are missing or sitting steady at your usual.
 - **N8** Exactly on the limit counts: 3 bpm higher, 15 % lower HRV and 0.3 °C warmer are all off.
 - **N9** Showing or hiding the nudge never changes a score.
-- **N10** The early-warning notice is off until you turn it on, shows no numbers or signal names on
-  the lock screen, comes only between your wake time and 21:00, and a failed or denied notice
-  does not use up the next one.
+- **N10** The early-warning notice starts off. Its lock-screen text has no numbers or signal
+  names. The iPhone only submits a notice from wake time until just before 21:00 local time.
+  A failed or denied submission leaves the run eligible for retry. iOS controls delivery.
 
 ## Ring safety
 
 - **R1** Every write to the ring passes the allow-list. Power-off, reboot, factory reset and
   settings delete are always refused.
-- **R2** History is read before the ring's clock is set, on the phone and the Mac.
+- **R2** The phone sets the ring clock only after all requested history has arrived.
+  Steps-only syncs never set it.
 - **R3** Sync connects only to your own pinned ring, and refuses rather than guesses.
 
 ## Your data
 
-- **D1** The ring's raw replies are saved before they are decoded, and a normal sync never deletes
-  a reading.
+- **D1** The phone stores accepted history replies before decoding. Earlier raw replies remain
+  available for replay when a later sync corrects a reading. Normal sync never deletes a reading.
+  Control traffic is separate. The phone stores battery readings without archiving battery packets.
 - **D2** Imports only add, and importing the same file twice changes nothing.
 - **D3** A damaged database or a failed backup never replaces the last good backup.
 - **D4** When a file is moved or upgraded, the old copy stays until the new one reads back.
 - **D5** Temporary copies and exports are removed after sharing, cancelling or a failure, or at
   the next launch.
-- **D6** Export files hold no name, ring or device identifier; one row per day, at most 90 days and
-  256 KB; a missing value is left empty, never zero.
+- **D6** The daily CSV and JSON omit names, ring details and device identifiers. Each file
+  holds at most 90 days, one row per day, up to 256 KB. Missing values stay empty or null.
+  The separate PDF and FHIR report for a doctor can include a name you enter.
 - **D7** Restoring a backup only adds history: it never overwrites or deletes, and a locked backup
   without its key is refused with "nothing was changed".
 
 ## Privacy
 
-- **P1** The app and the widget have no network code. Data leaves the phone only when you share it
-  or turn on a setting, and turning it off stops later transfers.
+- **P1** The app and widget have no network code. The app exports data only when you share
+  it or enable a transfer. Switching it off stops later submissions. Work already handed to
+  a provider may finish. System backups, Keychain, Health sync and shared folders follow
+  your device and provider settings. See [Privacy](PRIVACY.md).
 - **P2** Privacy mode hides readings everywhere: text, charts, colours, animations, notifications,
   VoiceOver and the widget. (The readings are not drawn at all while it is on: a "Readings hidden"
   cover stands in their place.)
 - **P3** Diagnostics and the repository's files carry no personal readings or identifiers.
-- **P4** Every optional extra is off until you turn it on: sharing, reminders, check-in first,
-  Apple AI wording and the early-warning notice. (The look, Ambient or Plain, is a display choice,
-  not an extra: Ambient is the default, the owner's choice on 2026-12-14. It changes no reading and
-  sends nothing anywhere.)
+- **P4** Sharing, reminders, check-in first, Apple AI wording and the early-warning notice
+  start off. Ambient and folded cards start on as display preferences. They send no data.
+  The ring's overnight logging settings are described in [iPhone sync](IPHONE.md).
 
 ## Display
 
@@ -124,13 +129,13 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 
 ## Where the checks are
 
-| Promise | Mac (Python) | Phone (Swift) |
+| Promise | Supporting checks (Python) | Phone (Swift) |
 |---|---|---|
 | S1 to S8, S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
 | S8 (the chart), S11 to S13 | `tests/test_promises_fixed.py` (S12: the nudge caps Readiness's line) | `PromiseDisplayTests` (RingDiaryCore), `PromiseScoreTests.test_S12_…` (the nudge caps Readiness's line) |
 | N10 | — | `DriftNoticeTests` (waking hours, date changes, failed submissions and capped runs) |
 | R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
-| D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4 incl. the read-back, D5 incl. a restore's copies, D7 wording), `PromiseExportTests` (D6, incl. 0 and below left empty) |
+| D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` and `SyncSessionTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4 incl. the read-back, D5 incl. a restore's copies, D7 wording), `PromiseExportTests` (D6, incl. 0 and below left empty) |
 | P1, P3, P4 | `tests/test_promises_safety.py` and `test_repo_privacy.py` (P3 text patterns and exact binary assets) | `HealthExporterTests.test_P1_…` (production writer, mid-run changes, correction retries and explicit removal) |
 | P2 | `tests/test_privacy_mode_switch.py` (Today and Trends draw the cover, not the readings) | `PromiseDisplayTests.test_P2_…` (the cover has no number; the widget's entry holds no score) |
 | V1, V2, V4, V5 | Display wiring tests | `PromiseDisplayTests` (comparison words, skip during loading and day changes, all nine card keys) |
@@ -153,6 +158,14 @@ Use a clean test installation and synthetic data. Record the build, OS version a
    Lock Screen and existing widgets during refresh. Check transitions and stale timelines for readings.
 6. Reject a note rewrite and preview missing-data, report and notification fallbacks. Check the visible
    and spoken words against W1. The automated vocabulary checks can miss new wording.
+7. With a test destination, disable Steps or Sleep between two writes. Verify no further submission
+   for that kind, then re-enable it and check that a retry completes without duplicates. Check Remove
+   separately. Deny a notice on night 13, retry on night 14 and cross 21:00 during authorization.
+8. Back up a synthetic history to a test folder and restore on a clean test installation with the
+   test key. Confirm that a second import adds no duplicates. Repeat without the key and verify the
+   local history is unchanged. Check that tags and check-ins are absent from the restored database.
+9. Compare a full test sync with a steps-only sync. Check the requested history, clock ordering and
+   read-back of only the chosen logging settings. With conflicting test identities, expect no selection.
 
 ## Internal checks (not promises)
 

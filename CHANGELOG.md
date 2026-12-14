@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- Clarify what a sync stores, what a daily export omits, how the clock and overnight logging work, and when the app submits notices. Add tests for corrected history, report names and steps-only syncs.
+
 - Add regression coverage for disabling Steps while the phone checks unlock status, retrying the interrupted export and ensuring Remove cannot send data.
 
 - Flag new or changed binary files in the repository privacy check and omit matched text from failure messages.
