@@ -372,7 +372,8 @@ def baseline(history: list[dict]) -> dict:
         xs = [h[k] for h in history if h.get(k) is not None and (k == "steps" or body_value(h[k]) is not None)]
         need = STEPS_MIN_BASELINE_DAYS if k == "steps" else MIN_BASELINE_NIGHTS
         out[k] = sum(xs) / len(xs) if len(xs) >= need else None
-    out["nights"] = sum(1 for h in history if body_value(h.get("resting_hr")) is not None)
+    out["nights"] = max(sum(body_value(h.get(k)) is not None for h in history)
+                        for k in ("resting_hr", "hrv_night", "temp_night"))
     return out
 
 

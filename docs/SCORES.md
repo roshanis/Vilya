@@ -14,7 +14,7 @@ These come from `store.day_metrics`. For the scores, your usual, the normal rang
 - **Resting heart rate:** the median of the lowest 3 valid heart-rate readings in the night (protects against a single loose-fit low reading; with 2 readings their mean, with 1 that reading).
 - **Night HRV:** the mean of the HRV readings in the night.
 - **Night temperature:** the mean skin temperature in the night.
-- **Steps:** the sum of all 15-minute step slots of the day.
+- **Steps:** the sum of all 15-minute step slots of the day. An explicit zero counts in Activity history and the morning note. Missing slots for the entire day give no count. A zero median cannot support a ratio. The separate activity balance rule still excludes yesterday’s zero.
 - **Active hours:** the number of clock hours with at least 250 steps.
 
 ## Sleep score
@@ -87,7 +87,7 @@ The ring's HRV number is a nightly mean of the firmware's own HRV values, which 
 
 ### "Calibrating"
 
-Readiness is marked as calibrating while none of resting heart rate, night HRV and night temperature has a baseline yet, that is, before any of them was recorded on 3 of the previous 14 days. A calibrating Readiness score is still computed from the contributors that are available, usually sleep; when yesterday's activity balance is the only available contributor (no sleep or overnight body signals), Readiness is withheld (no score). The dashboard text says how many of the 3 nights exist so far.
+The progress count uses the largest number of valid nights for any one of the three body signals. It never pools nights across signals. The phone refuses summaries containing scores outside 0 to 100. Readiness is marked as calibrating while none of resting heart rate, night HRV and night temperature has a baseline yet, that is, before any of them was recorded on 3 of the previous 14 days. A calibrating Readiness score is still computed from the contributors that are available, usually sleep; when yesterday's activity balance is the only available contributor (no sleep or overnight body signals), Readiness is withheld (no score). The dashboard text says how many of the 3 nights exist so far.
 
 ### How much data a Readiness score rests on
 

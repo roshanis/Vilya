@@ -149,7 +149,7 @@ public struct Baseline: Equatable, Sendable {
     public var hrvNight: Double?
     public var tempNight: Double?
     public var steps: Double?
-    /// Days with a resting heart rate.
+    /// Largest valid night count for any one eligible signal.
     public var nights: Int
 
     public init(restingHR: Double? = nil, hrvNight: Double? = nil, tempNight: Double? = nil,
@@ -529,13 +529,15 @@ public enum Scores {
             xs.count >= minBaselineNights ? Py.mean(xs) : nil
         }
         let resting = history.compactMap { bodyValue($0.restingHR) }
+        let hrv = history.compactMap { bodyValue($0.hrvNight) }
+        let temperature = history.compactMap { bodyValue($0.tempNight) }
         let steps = history.compactMap(\.steps)
         return Baseline(
             restingHR: floatMean(resting),
-            hrvNight: floatMean(history.compactMap { bodyValue($0.hrvNight) }),
-            tempNight: floatMean(history.compactMap { bodyValue($0.tempNight) }),
+            hrvNight: floatMean(hrv),
+            tempNight: floatMean(temperature),
             steps: steps.count >= stepsMinBaselineDays ? Py.sum(steps).double / Double(steps.count) : nil,
-            nights: resting.count)
+            nights: max(resting.count, hrv.count, temperature.count))
     }
 
     /// `scores.daily`: all three scores for `day`. `metricsFor` gives `DayMetrics` for any day (the

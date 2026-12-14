@@ -206,6 +206,8 @@ Note that stock Colmi ring firmware has no BLE pairing security, so anyone withi
 
 ## Accuracy and limits
 
+An explicit zero-step reading counts in Activity history. A day without step readings stays blank. Readiness shows progress for the signal with the most usable nights.
+
 This is not a medical device; it is a personal wellness project. Sleep stages come from the ring's firmware and are not validated against polysomnography, and the ring's HRV and SpO2 values have not been checked against a clinical reference device. All scores are simple, documented estimates, not the algorithms of Oura or any other ring maker. See [docs/ACCURACY.md](docs/ACCURACY.md).
 
 ---

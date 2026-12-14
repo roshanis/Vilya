@@ -20,6 +20,33 @@ final class PromiseScoreTests: XCTestCase {
         }
     }
 
+    func test_S3_S13_recordedZeroSurvivesTheDashboardAndNote() {
+        let read = { (d: RingDay) -> DayMetrics in
+            let back = self.day.days(since: d)
+            return DayMetrics(date: d, steps: (1...8).contains(back) ? (back - 1) * 1000 : nil)
+        }
+        let history = DashboardDay.days(through: day, count: 10, metricsFor: read)
+        let prior = history.dropLast().compactMap { $0.scores.activity.score }
+        XCTAssertEqual(prior.sorted(), [0, 10, 20, 30, 40, 50, 60, 70])
+        XCTAssertEqual(Py.median(prior), 35)
+        let note = MorningNote.compute(today: day, metricsFor: read)
+        XCTAssertEqual(note.facts.stepsYesterday, "recorded")
+        XCTAssertEqual(note.values.stepsYesterday, "0 steps")
+        XCTAssertNil(history.last?.scores.readiness.part("activity_balance"))
+    }
+
+    func test_S4_progressCountsTheMostCompleteSingleSignal() {
+        let hrv = DayMetrics(date: day, hrvNight: 40)
+        let temp = DayMetrics(date: day, tempNight: 35)
+        let hr = DayMetrics(date: day, restingHR: 55)
+        for (prior, count) in [([hrv, hrv], 2), ([temp, temp, temp], 3), ([hrv, hr, temp], 1)] {
+            let result = Scores.readinessScore(today: hr, baseline: Scores.baseline(prior),
+                                               sleep: 70, previousSteps: nil)
+            XCTAssertEqual(result.nights, count)
+            XCTAssertEqual(result.calibrating, count < 3)
+        }
+    }
+
     func test_S1_S2_S3_boundsRepeatabilityAndMissingParts() {
         for steps in [nil, -1, 0, 1000, 10000, 400000] as [Int?] {
             for hours in [nil, 0, 1, 10, 24] as [Int?] {

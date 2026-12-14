@@ -195,14 +195,16 @@ final class DashboardReadTests: XCTestCase {
         XCTAssertEqual(b.projection, .unavailable)
     }
 
-    func testZeroStepsAloneIsNoData() throws {
+    func test_S3_S13_zeroStepsAloneIsARecordedDay() throws {
         let h = try RingHistory.inMemory()
-        // A day whose only reading is 0 steps counts as no data, as on the Mac (`v not in (None, 0)`).
+        // A stored zero-step slot distinguishes this day from every missing day before it.
         try h.database.upsertSteps([StepRow(start: m("2026-11-14T10:00"), steps: 0, calories: 0, distance: 0)])
         try h.database.upsertSeries(kind: "stress", rows: [SeriesPoint(ts: m("2026-11-15T10:00"), value: 30)])
         XCTAssertTrue(try h.hasReadings())
         let days = try h.dashboardDays(through: day("2026-11-16"))
-        XCTAssertEqual(days.map(\.date.iso), ["2026-11-15", "2026-11-16"])
+        XCTAssertEqual(days.map(\.date.iso), ["2026-11-14", "2026-11-15", "2026-11-16"])
+        XCTAssertEqual(days.first?.scores.activity.score, 0)
+        XCTAssertNil(days.last?.scores.activity.score)
         // The zero-steps day still has an hourly chart of zeros and 0 kcal.
         let i = try h.intraday(for: day("2026-11-14"))
         XCTAssertEqual(i.stepsHourly, [Int](repeating: 0, count: 24))
