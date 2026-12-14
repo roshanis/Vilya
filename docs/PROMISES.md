@@ -145,7 +145,7 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 | S8 (the chart), S11 to S13 | | `PromiseDisplayTests` (RingDiaryCore) |
 | R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
 | D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4, D5, D7 wording), `PromiseExportTests` (D6) |
-| P1, P3, P4 | `tests/test_promises_safety.py` | |
+| P1, P3, P4 | `tests/test_promises_safety.py` | `HealthExporterTests.test_P1_…` (Apple Health switches during export) |
 
 The random months come from `tools/make_promise_golden.py`. After a deliberate change to
 `mac/scores.py` or `mac/body_drift.py`, run it again so the saved months match, and check the phone's copy
