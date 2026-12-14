@@ -45,3 +45,39 @@ def test_the_faq_agrees_with_the_rule_files():
     assert lowered.count("diagnos") == lowered.count("doesn't diagnose")
     for word in ("clinical", "abnormal", "disease"):
         assert word not in lowered, word
+
+
+def test_the_faq_does_not_say_everything_is_in_one_file():
+    text = FAQ.read_text(encoding="utf-8")
+    assert "Everything is one SQLite file" not in text
+    storage = next(line for line in text.splitlines() if line.startswith("**How much space does the data take?**"))
+    assert "made-up sample data" in storage
+    # The files kept outside the ring database are named, and they are the ones the app really writes.
+    privacy = (ROOT / "docs" / "PRIVACY.md").read_text(encoding="utf-8")
+    for words, stored in [("daily tags", "day-tags.json"), ("morning check-ins", "morning-checkins.json"),
+                          ("experiments", "experiments.json"), ("Apple Health", "health-export.db")]:
+        assert words in storage, words
+        assert stored in privacy, stored
+
+
+def test_the_faq_tells_the_phones_own_backup_from_the_apps_backups_folder():
+    text = FAQ.read_text(encoding="utf-8")
+    where = next(line for line in text.splitlines() if line.startswith("**Where does my data go?**"))
+    assert "a backups folder you choose" in where
+    assert "iPhone's own backup" in where and "a setting of the phone, not of the app" in where
+    assert "does not change it" in where
+
+
+def test_the_faq_does_not_promise_more_tests_than_there_are():
+    text = FAQ.read_text(encoding="utf-8")
+    checked = next(line for line in text.splitlines() if line.startswith("**How are promises checked?**"))
+    assert "Each one has a test" not in text
+    assert "random" in checked and "fixed examples" in checked
+    promises = (ROOT / "docs" / "PROMISES.md").read_text(encoding="utf-8")
+    if "Waiting for their tests" in promises:
+        assert "still waiting for their tests" in checked and "`docs/PROMISES.md`" in checked
+
+
+def test_the_faq_does_not_say_every_command_is_16_bytes():
+    text = FAQ.read_text(encoding="utf-8")
+    assert "16-byte" not in text and "two Bluetooth message formats" in text

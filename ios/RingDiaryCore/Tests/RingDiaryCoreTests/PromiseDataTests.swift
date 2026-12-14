@@ -1,0 +1,58 @@
+// RingDiaryCoreTests: the data promises D4, D5 and D7 (docs/PROMISES.md) in the app's own rules: the old
+// copy of a moved file stays until a good new one is there; only the app's own leftover temporary copies are
+// ever removed; a locked backup without its key says "nothing was changed". Made-up bytes and names only.
+import Foundation
+import XCTest
+@testable import RingDiaryCore
+
+final class PromiseDataTests: XCTestCase {
+    func test_D4_theOldCopyGoesOnlyWhenTheNewOneReadsBackGood() {
+        let good = Data("good".utf8), bad = Data("bad".utf8), empty = Data()
+        let isGood: (Data) -> Bool = { $0 == good }
+        let choices: [Data?] = [nil, good, bad, empty]
+        for old in choices {
+            for current in choices {
+                let move = CacheMove.decide(old: old, current: current, isGood: isGood)
+                switch move {
+                case .nothing:
+                    XCTAssertNil(old)
+                case .removeOld:
+                    // The old copy goes without being written only when the file already holds a good one.
+                    XCTAssertEqual(current, good, "old \(String(describing: old))")
+                case .writeOldThenRemove:
+                    XCTAssertEqual(old, good)
+                    XCTAssertNotEqual(current, good)
+                case .dropOld:
+                    // Only an old copy that is not good itself is dropped, and only when no good copy exists.
+                    XCTAssertNotNil(old)
+                    XCTAssertNotEqual(old, good)
+                    XCTAssertNotEqual(current, good)
+                }
+                // A good old copy is never lost while the file is not good.
+                if old == good && current != good { XCTAssertEqual(move, .writeOldThenRemove) }
+            }
+        }
+    }
+
+    func test_D5_onlyTheAppsOwnLeftoverCopiesAreEverRemoved() {
+        let id = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+        let prefixes = ["phone-backup-", "mac-import-"]
+        let names = [
+            "phone-backup-\(id)", "mac-import-\(id)",                       // the app's own: removed
+            "phone-backup-", "phone-backup-\(id).db", "phone-backup-notanid", // not whole ids: kept
+            "Ring report", "ring.db", id, "x-phone-backup-\(id)", "mac-import-\(id.lowercased())x",
+        ]
+        XCTAssertEqual(Set(TempCopies.leftovers(in: names, prefixes: prefixes)),
+                       ["phone-backup-\(id)", "mac-import-\(id)"])
+        XCTAssertEqual(TempCopies.leftovers(in: names, prefixes: [""]), [])
+        XCTAssertEqual(TempCopies.leftovers(in: names, prefixes: []), [])
+    }
+
+    func test_D7_aRefusedRestoreSaysNothingWasChanged() {
+        for text in [PhoneBackupRestoreWording.noKey, PhoneBackupRestoreWording.damaged,
+                     PhoneBackupRestoreWording.notABackup, PhoneBackupRestoreWording.restoreFailed] {
+            XCTAssertTrue(text.lowercased().contains("nothing was changed"), text)
+        }
+        XCTAssertTrue(PhoneBackupRestoreWording.confirmMessage.contains("Nothing already on this phone is overwritten or deleted"))
+    }
+}

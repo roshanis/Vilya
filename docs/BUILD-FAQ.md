@@ -14,7 +14,7 @@ Questions people ask about the app and how it was built, with short answers. Num
 
 **What's the guiding principle?** Compare each person with their own history. Resting heart rate, HRV, skin temperature and sleep timing are measured against your own usual. The Sleep score's 7 to 9 hours and the 10,000 steps are still fixed targets. With a cheap sensor, the change from your normal is more useful than the raw number.
 
-**How does the phone talk to the ring?** Bluetooth Low Energy. Commands are 16-byte packets, and history comes back in longer replies. The format isn't officially published. We used public protocol notes and our own tests, and wrote it up in `docs/PROTOCOL.md`.
+**How does the phone talk to the ring?** Bluetooth Low Energy. The ring uses two Bluetooth message formats: short fixed-size commands, and longer variable-length requests and replies for history. The format isn't officially published. We used public protocol notes and our own tests, and wrote it up in `docs/PROTOCOL.md`.
 
 **Android?** Not yet. I use an iPhone. On Android, the open-source Gadgetbridge app already supports Colmi rings.
 
@@ -67,18 +67,18 @@ The $99 a year developer account would make the signature last a year.
 
 **How was the install script tested?** It ran against fake versions of Xcode's command-line tools, so every failure path could be tried without a phone. It went through four rounds of review before it ran on the Mac.
 
-**What are promises?** Rules the scores and the nudge must always keep, whatever the ring sends. They are listed in `docs/PROMISES.md`. Some of them:
+**What are promises?** Rules the app must always keep, whatever the ring sends. They cover the scores, the nudge, ring safety, your data, privacy, the display and the wording. They are listed in `docs/PROMISES.md`. Some of them:
 
 - Every score is 0 to 100, or blank.
 - A missing reading is left out. It never counts as zero.
 - The phone and the Mac give the same numbers.
 - The nudge needs 3 off nights in a row, and at least 2 readings off on the same night.
 
-**How are promises checked?** Each one has a test that runs on random made-up months, with missing nights, zeros and silly numbers. If a change breaks a promise, the test fails and the change can't merge. The AI tools are told they can't weaken or delete a promise test. Changing a promise needs my OK.
+**How are promises checked?** By tests: some run on thousands of random made-up months, with missing nights, zeros and silly numbers, and some use fixed examples on both sides of each threshold. A few promises are still waiting for their tests, and `docs/PROMISES.md` lists which. If a change breaks a tested promise, the test fails and the change can't merge. The AI tools are told they can't weaken or delete a promise test. Changing a promise needs my OK.
 
 **Why principles?** As the code base got bigger I started using Antigravity and Codex besides Claude. I needed rules between the three agents. So I set up `AGENTS.md` and the principles. Any change has to fit the principles and cannot clash with them. The topics: compare with your own history, privacy, scores that are 0 to 100 or blank, a careful nudge, keep every reading, and only approved commands to the ring.
 
-**How much space does the data take?** Everything is one SQLite file on the phone. On a year of sample data the readings came to about 4 MB, about 39 bytes a reading. So 10 years of readings is about 40 MB. The saved raw replies from the ring add to that.
+**How much space does the data take?** The ring's readings are in one SQLite database on the phone. On a year of made-up sample data that database's readings came to about 4 MB, about 39 bytes a reading. So 10 years of readings is about 40 MB. The saved raw replies from the ring add to that. Some things are kept in separate small files, not in that database: daily tags, morning check-ins, experiments, and the record of what was sent to Apple Health. So a copy of the database alone does not bring those back. `docs/PRIVACY.md` lists every file.
 
 ## Quality and safety
 
@@ -108,7 +108,7 @@ The biggest one: for 2 days the ring would not connect. We were working with the
 
 ## Privacy, accuracy and wellness
 
-**Where does my data go?** It stays on your phone. There's no account and no server. Data only leaves if you turn something on: Apple Health export, a backups folder you choose (which can be in iCloud Drive), or a doctor report or plain data file you share yourself.
+**Where does my data go?** It stays on your phone. There's no account and no server. The app sends data out only if you turn something on: Apple Health export, a backups folder you choose (which can be in iCloud Drive), or a doctor report or plain data file you share yourself. Your iPhone's own backup (iCloud Backup, or a backup to a computer) is a different thing. It is a setting of the phone, not of the app, and it can include the app's files. Turning off the app's backups folder does not change it.
 
 **What does Claude see in the morning note?** Nothing from the phone. The phone's note uses fixed rules. Earlier I tried a Claude note from the Mac with my own key. It got a few phrases about the night, without the numbers. That Mac feature is removed.
 
