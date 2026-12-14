@@ -222,7 +222,7 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 - The Mac-only extras removed; the Python stays as the reference copy plus a frozen spare manual sync.
 
 ### Planned / in progress
-- Personal baselines for Sleep score (timing, duration, stage comparisons) and Activity targets (replacing fixed defaults).
+- Personal baselines for Sleep score (duration and stage shares; timing already compares against your own 28-night midpoint) and Activity targets (replacing fixed defaults).
 - Renaming `mac/` to show it is the reference copy.
 - Writing ring logging settings from the iPhone without a full sync, plus simple motion gestures.
 
