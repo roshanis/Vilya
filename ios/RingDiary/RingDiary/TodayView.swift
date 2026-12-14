@@ -239,6 +239,7 @@ struct TodayView: View {
                 // The chosen day is being read (a moment): the previous day stays in place, dimmed,
                 // so the screen doesn't jump. VoiceOver skips it, so it is never read as this day.
                 dayCards(previous, today: index.today, proxy: proxy, live: false)
+                    .privacyCover(privacyMode)
                     .opacity(0.4)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

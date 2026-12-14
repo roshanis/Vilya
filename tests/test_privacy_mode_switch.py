@@ -44,7 +44,7 @@ def test_both_pages_still_cover_their_numbers():
         assert ".redacted(reason: privacyMode" not in text
         assert "privacyMode ||" not in text
     # Today: the day's cards, the short summary and the Mac summary; Trends: last week and the charts.
-    assert today.count(".privacyCover(privacyMode)") == 3
+    assert today.count(".privacyCover(privacyMode)") == 4
     assert trends.count(".privacyCover(privacyMode)") == 2
     # A covered week is not marked as read.
     assert "guard !privacyMode, let week = dash.week" in trends
@@ -54,3 +54,10 @@ def test_docs_say_where_the_switch_is():
     assert "Ring tab > Display > Privacy mode" in (HERE / "docs" / "IPHONE.md").read_text(encoding="utf-8")
     assert "no button on Today or Trends" in (HERE / "README.md").read_text(encoding="utf-8")
     assert "eye button is gone" in (HERE / "CHANGELOG.md").read_text(encoding="utf-8")
+
+
+def test_the_dimmed_previous_day_is_covered_too():
+    """While the next day is read, the previous day stays dimmed in place: Privacy mode covers it as well."""
+    today = _read("TodayView.swift")
+    assert ("dayCards(previous, today: index.today, proxy: proxy, live: false)\n"
+            "                    .privacyCover(privacyMode)") in today
