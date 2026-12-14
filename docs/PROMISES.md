@@ -21,9 +21,6 @@ screen.)
 Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a test marked as an expected failure, or a
 note here until it has one):
 
-- **R3**: the list of nearby rings refuses two that match your pin, but the live search connects to
-  the first signal carrying your ring's address (only a device pretending to be your ring could
-  use this).
 - **S10**: for the first 3 to 20 nights, before the normal range is ready, HRV is compared in plain
   milliseconds (5 ms below usual costs the same at 25 ms as at 80 ms), so the same 20 % drop scores
   70 for one person and 37 for another.

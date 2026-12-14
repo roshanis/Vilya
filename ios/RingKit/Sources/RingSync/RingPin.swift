@@ -233,6 +233,40 @@ public struct RingPin: Hashable, Sendable, Codable {
     }
 }
 
+/// One live search, used only on the Bluetooth queue. Keep the first matching peer alive while
+/// listening for conflicting identities. A repeated advertisement from the same peer counts once.
+final class PinScan<Peer> {
+    let token = UUID()
+    private let pin: RingPin
+    private var candidates: [UUID: RingCandidate] = [:]
+    private var peer: Peer?
+    private var conflict = false
+    private(set) var connected = false
+
+    init(_ pin: RingPin) { self.pin = pin }
+
+    /// True only on the first relevant observation, which starts the decision timer.
+    func observe(_ peer: Peer, id: UUID, address: RingAddress?, connected: Bool = false) -> Bool {
+        guard id == pin.peripheralID || (address != nil && address == pin.address) else { return false }
+        let first = candidates.isEmpty
+        if first { self.peer = peer }
+        if let known = pin.peripheralID, known != id { conflict = true }
+        if let address, let expected = pin.address ?? candidates[id]?.address, address != expected { conflict = true }
+        candidates[id] = RingCandidate(peripheralID: id, address: address ?? candidates[id]?.address,
+                                       name: nil, rssi: 0, pairedToThisPhone: connected)
+        self.connected = self.connected || connected
+        return first
+    }
+
+    /// A new identifier for a known address needs an explicit choice. A legacy address-only
+    /// pin may learn an identifier, and a paired pin may learn an address.
+    func uniqueMatch(current: RingPin?) -> (peer: Peer, pin: RingPin)? {
+        guard current == pin, !conflict, let peer,
+              case .one(let match) = pin.match(in: Array(candidates.values)) else { return nil }
+        return (peer, RingPin(address: pin.address ?? match.address, peripheralID: match.peripheralID))
+    }
+}
+
 /// Where the pin is kept on the phone.
 public protocol RingPinStore {
     func load() -> RingPin?

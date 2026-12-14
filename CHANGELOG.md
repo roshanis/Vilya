@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- A sync scan now waits one second for conflicting ring identities. If the address or saved identifier disagrees, the phone keeps the original choice and stops. The Ring tab also explains clock and overnight logging changes.
+
 - Phone backups now verify the temporary file before replacement and read back the last file before skipping an unchanged backup. Older records without a file digest get a fresh verified copy.
 
 ### Added

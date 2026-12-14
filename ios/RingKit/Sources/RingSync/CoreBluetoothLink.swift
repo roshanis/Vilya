@@ -61,7 +61,7 @@ public final class CoreBluetoothLink: NSObject, RingSignalReading, @unchecked Se
     private var characteristics: [CBUUID: CBCharacteristic] = [:]
     private var events: [RingLinkEvent] = []
     private var candidates: [UUID: RingCandidate] = [:]
-    private var scanningForPin: RingPin?
+    private var scanningForPin: PinScan<CBPeripheral>?
     /// The app asked for a pending connect to the pinned ring (`armPendingConnect`).
     private var wantsPendingConnect = false
     /// The pinned ring connected through a pending connect (or was restored connected) and no sync has
@@ -348,10 +348,9 @@ public final class CoreBluetoothLink: NSObject, RingSignalReading, @unchecked Se
                     self.startConnect(ring)
                 }
             }
-            // Scan for the pinned ring: by the address in its advertisement, which proves it is our ring,
-            // or, for a ring pinned while it was paired (no address known), by this phone's identifier.
+            // A scan and the parallel reconnect must agree before the sync can use this link.
             self.waits.park(shot, in: .connect)
-            self.scanningForPin = pin
+            self.scanningForPin = PinScan(pin)
             self.central.scanForPeripherals(withServices: [Self.advertisedServiceUUID],
                                             options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         } cleanup: {
@@ -359,7 +358,7 @@ public final class CoreBluetoothLink: NSObject, RingSignalReading, @unchecked Se
             // waiter's slot is emptied too, so a later pending connect can arm.
             if self.central.state == .poweredOn && self.central.isScanning { self.central.stopScan() }
             self.scanningForPin = nil
-            if let peripheral = self.peripheral, peripheral.state != .connected {
+            if let peripheral = self.peripheral, peripheral.state != .disconnected {
                 self.cancelOrDefer(peripheral)
             }
         }
@@ -646,6 +645,31 @@ public final class CoreBluetoothLink: NSObject, RingSignalReading, @unchecked Se
         peripheral.delegate = self
     }
 
+    /// Give a second matching signal a chance to arrive. The original connect deadline still
+    /// applies. A cancelled, timed-out or replaced search cannot act on the next waiter.
+    private func scheduleDecision(for token: UUID) {
+        queue.asyncAfter(deadline: .now() + .seconds(1)) { [weak self] in
+            guard let self, let scan = self.scanningForPin, scan.token == token,
+                  self.waits.isWaiting(.connect) else { return }
+            self.scanningForPin = nil
+            if self.central.state == .poweredOn && self.central.isScanning { self.central.stopScan() }
+            let current = self.pinStore.load()
+            guard self.central.state == .poweredOn, let match = scan.uniqueMatch(current: current) else {
+                if let pending = self.peripheral { self.cancelOrDefer(pending) }
+                self.resume(.connect, .failure(RingLinkError.connectFailed("Check your choice in Choose my ring")))
+                return
+            }
+            if match.pin != current { self.pinStore.save(match.pin) }
+            self.adopt(match.peer)
+            if scan.connected && match.peer.state == .connected {
+                self.reachedPinnedRing = true
+                self.resume(.connect, .success(()))
+            } else if match.peer.state != .connecting {
+                self.startConnect(match.peer)
+            }
+        }
+    }
+
     /// The only place this link asks the system to connect: no options, so no pairing is asked for.
     private func startConnect(_ peripheral: CBPeripheral) {
         central.connect(peripheral, options: nil)
@@ -780,20 +804,10 @@ extension CoreBluetoothLink: CBCentralManagerDelegate {
                                advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
         let address = manufacturer.flatMap { RingAdvertisement.address(fromManufacturerData: $0) }
-        if let pin = scanningForPin {
-            // Only this ring model's advertisements; then the address decides, or, for a pin without
-            // one (chosen while paired), this phone's identifier.
-            guard let address, pin.isRing(address: address, peripheralID: peripheral.identifier) else { return }
-            central.stopScan()
-            scanningForPin = nil
-            let seen = RingPin(address: pin.address ?? address, peripheralID: peripheral.identifier)
-            if seen != pin { pinStore.save(seen) }
-            if let other = self.peripheral, other != peripheral, other.state != .disconnected {
-                // The connect by identifier that ran alongside the scan was for another peripheral: drop it.
-                central.cancelPeripheralConnection(other)
+        if let scan = scanningForPin {
+            if let address, scan.observe(peripheral, id: peripheral.identifier, address: address) {
+                scheduleDecision(for: scan.token)
             }
-            adopt(peripheral)
-            startConnect(peripheral)
             return
         }
         guard address != nil else { return }
@@ -809,7 +823,17 @@ extension CoreBluetoothLink: CBCentralManagerDelegate {
             return
         }
         if waits.isWaiting(.connect) {
-            // Reached (by the scan, or by the connect by identifier that ran alongside it): stop looking.
+            if let scan = scanningForPin {
+                guard peripheral.identifier == pinStore.load()?.peripheralID else {
+                    cancelOrDefer(peripheral)
+                    return
+                }
+                if scan.observe(peripheral, id: peripheral.identifier, address: nil, connected: true) {
+                    scheduleDecision(for: scan.token)
+                }
+                return
+            }
+            // A selected peer or a link already held by the system.
             if central.isScanning { central.stopScan() }
             scanningForPin = nil
             reachedPinnedRing = true
@@ -855,6 +879,10 @@ extension CoreBluetoothLink: CBCentralManagerDelegate {
         connectedByItself = false
         pendingRestoredConnect = false
         ownLinkEndedAt = ContinuousClock.now
+        if scanningForPin != nil {
+            scanningForPin = nil
+            if central.state == .poweredOn && central.isScanning { central.stopScan() }
+        }
         let why = error.map { $0.localizedDescription }
         if waits.isWaiting(.disconnect) {
             resume(.disconnect, .success(()))

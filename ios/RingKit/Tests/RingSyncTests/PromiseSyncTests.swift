@@ -34,6 +34,49 @@ final class PromiseSyncTests: XCTestCase {
         UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", n))!
     }
 
+    func test_R3_liveSearchRefusesBothOrdersAndRechecksThePin() {
+        let legacy = RingPin(address: address(7))
+        let saved = RingPin(address: address(7), peripheralID: uuid(7))
+        for pin in [legacy, saved] {
+            for ids in [[7, 8], [8, 7]] {
+                let scan = PinScan<Int>(pin)
+                XCTAssertTrue(scan.observe(ids[0], id: uuid(ids[0]), address: address(7)))
+                XCTAssertFalse(scan.observe(ids[1], id: uuid(ids[1]), address: address(7)))
+                XCTAssertNil(scan.uniqueMatch(current: pin))
+            }
+        }
+        let unique = PinScan<Int>(legacy)
+        XCTAssertFalse(unique.observe(8, id: uuid(8), address: address(8)))
+        XCTAssertTrue(unique.observe(7, id: uuid(7), address: address(7)))
+        XCTAssertFalse(unique.observe(7, id: uuid(7), address: address(7)))
+        XCTAssertEqual(unique.uniqueMatch(current: legacy)?.pin, saved)
+        XCTAssertNil(unique.uniqueMatch(current: nil))
+        XCTAssertNil(unique.uniqueMatch(current: saved))
+        let changed = PinScan<Int>(saved)
+        XCTAssertTrue(changed.observe(8, id: uuid(8), address: address(7)))
+        XCTAssertNil(changed.uniqueMatch(current: saved))
+    }
+
+    func test_R3_parallelReconnectCannotBypassAConflict() {
+        let pin = RingPin(address: address(7), peripheralID: uuid(7))
+        for conflictFirst in [true, false] {
+            let scan = PinScan<Int>(pin)
+            if conflictFirst { _ = scan.observe(8, id: uuid(8), address: address(7)) }
+            _ = scan.observe(7, id: uuid(7), address: nil, connected: true)
+            if !conflictFirst { _ = scan.observe(8, id: uuid(8), address: address(7)) }
+            XCTAssertTrue(scan.connected)
+            XCTAssertNil(scan.uniqueMatch(current: pin))
+        }
+        let paired = RingPin(address: nil, peripheralID: uuid(7))
+        let scan = PinScan<Int>(paired)
+        XCTAssertTrue(scan.observe(7, id: uuid(7), address: nil, connected: true))
+        XCTAssertEqual(scan.uniqueMatch(current: paired)?.peer, 7)
+        XCTAssertFalse(scan.observe(7, id: uuid(7), address: address(7)))
+        XCTAssertEqual(scan.uniqueMatch(current: paired)?.pin, pin)
+        XCTAssertFalse(scan.observe(7, id: uuid(7), address: address(8)))
+        XCTAssertNil(scan.uniqueMatch(current: paired))
+    }
+
     func test_R3_onlyTheOneRingWithThePinnedAddressIsEverTaken() {
         var rng = SeededGenerator(5)
         let pinned = address(7)
