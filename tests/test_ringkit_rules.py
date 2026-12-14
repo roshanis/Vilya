@@ -269,6 +269,7 @@ def test_ring_db_schema_unchanged_by_health():
 HEALTH_WRITER = APP_DIR / "HealthKitWriter.swift"
 HEALTH_EXPORT = APP_DIR / "HealthExport.swift"
 HEALTH_RUNNER = APP_DIR / "HealthExportRunner.swift"
+HEALTH_GATE = SOURCES / "RingHealth" / "ForegroundOnlyWriter.swift"
 HEALTH_SECTION = APP_DIR / "HealthSection.swift"
 
 
@@ -345,31 +346,35 @@ def test_health_export_runs_only_in_the_foreground():
         "    }\n")
     assert ("        let gated = ForegroundOnlyWriter(base: writer,\n"
             "                                         mayCall: { await MainActor.run { HealthExportModel.inForeground() } },\n"
-            "                                         mayWrite: { await MainActor.run { HealthExportModel.shared.mayWrite() } })\n"
+            "                                         mayWrite: { await MainActor.run { HealthExportModel.shared.mayWrite() } },\n"
+            "                                         isKindEnabled: { HealthExportModel.isKindEnabled($0) })\n"
             "        let made = HealthExportRunner(writer: gated, ledgerURL: url)\n") in export
     assert export.count("ForegroundOnlyWriter(") == 1 and export.count("HealthExportRunner(writer:") == 1
     runner = _swift(HEALTH_RUNNER)
-    assert body(runner, "    func save(_ samples: [HealthSample]) async throws {\n") == (
-        "    func save(_ samples: [HealthSample]) async throws {\n"
+    assert "HealthExporter.run(rows: rows, ledger: ledger, writer: writer," in runner
+    assert "HealthExporter.removeAll(ledger: ledger, writer: writer.forRemoval," in runner
+    gate = _swift(HEALTH_GATE)
+    assert body(gate, "    public func save(_ samples: [HealthSample]) async throws {\n") == (
+        "    public func save(_ samples: [HealthSample]) async throws {\n"
         "        guard await mayWrite() else { throw NotInForeground() }\n"
-        "        try HealthKindGate.check(samples.map(\\.kind), enabled: isKindEnabled)\n"
+        "        guard Set(samples.map(\\.kind)).allSatisfy(isKindEnabled) else { throw KindDisabled() }\n"
         "        try await base.save(samples)\n"
         "    }\n")
-    assert body(runner, "    func delete(syncIDs: [String], kind: HealthKind) async throws -> Int {\n") == (
-        "    func delete(syncIDs: [String], kind: HealthKind) async throws -> Int {\n"
+    assert body(gate, "    public func delete(syncIDs: [String], kind: HealthKind) async throws -> Int {\n") == (
+        "    public func delete(syncIDs: [String], kind: HealthKind) async throws -> Int {\n"
         "        guard await mayWrite() else { throw NotInForeground() }\n"
-        "        try HealthKindGate.check([kind], enabled: isKindEnabled)\n"
+        "        guard isKindEnabled(kind) else { throw KindDisabled() }\n"
         "        return try await base.delete(syncIDs: syncIDs, kind: kind)\n"
         "    }\n")
-    assert body(runner, "    func deleteAllFromThisApp(_ kind: HealthKind, knownIDs: [String]) async throws -> Int {\n") == (
-        "    func deleteAllFromThisApp(_ kind: HealthKind, knownIDs: [String]) async throws -> Int {\n"
+    assert body(gate, "    public func deleteAllFromThisApp(_ kind: HealthKind, knownIDs: [String]) async throws -> Int {\n") == (
+        "    public func deleteAllFromThisApp(_ kind: HealthKind, knownIDs: [String]) async throws -> Int {\n"
         "        guard await mayCall() else { throw NotInForeground() }\n"
         "        return try await base.deleteAllFromThisApp(kind, knownIDs: knownIDs)\n"
         "    }\n")
-    assert runner.count("guard await mayWrite() else { throw NotInForeground() }") == 2
-    assert runner.count("guard await mayCall() else { throw NotInForeground() }") == 1
+    assert gate.count("guard await mayWrite() else { throw NotInForeground() }") == 2
+    assert gate.count("guard await mayCall() else { throw NotInForeground() }") == 1
     # No background time is asked for, no background task and no background delivery.
-    for path in (HEALTH_WRITER, HEALTH_EXPORT, HEALTH_RUNNER, HEALTH_SECTION):
+    for path in (HEALTH_WRITER, HEALTH_EXPORT, HEALTH_RUNNER, HEALTH_GATE, HEALTH_SECTION):
         code = _swift(path)
         for word in ("beginBackgroundTask", "BGTaskScheduler", "backgroundTask(", "BGProcessingTask",
                      "enableBackgroundDelivery", "UIBackgroundTaskIdentifier", "BackgroundGrace"):
