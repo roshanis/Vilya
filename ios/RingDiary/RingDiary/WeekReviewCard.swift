@@ -88,6 +88,9 @@ struct WeekReviewRow: View {
     let row: WeekReviewWording.Row
     let ink: Color
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.redactionReasons) private var redactionReasons
+
+    private var isHidden: Bool { redactionReasons.contains(.placeholder) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -102,7 +105,7 @@ struct WeekReviewRow: View {
         .padding(.vertical, Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.spoken)
+        .accessibilityLabel(isHidden ? "\(row.title), hidden" : row.spoken)
     }
 
     /// The title with the value on its right; at accessibility sizes, the value under the title. The high
