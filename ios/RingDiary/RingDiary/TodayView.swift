@@ -193,16 +193,6 @@ struct TodayView: View {
                                 menu: source == .ring && !dash.days.isEmpty,
                                 dash: dash, store: ring.dashboardStore)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        privacyMode.toggle()
-                    } label: {
-                        Image(systemName: privacyMode ? "eye.slash" : "eye")
-                            .foregroundStyle(Ink.primary)
-                    }
-                    .accessibilityLabel(privacyMode ? "Show readings" : "Hide readings")
-                    .accessibilityHint("Temporarily hides or reveals scores and readings on screen.")
-                }
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result {
@@ -361,6 +351,9 @@ struct TodayView: View {
                     .id("checkin")
             }
             Group {
+            // The clock is read again every minute, so today's page turns to its evening look at 18:00 while
+            // it stays open (and on the first frame back from the background). A past day gets no clock.
+            TimelineView(.everyMinute) { context in
             ScoreHero(heading: screenTitle,
                       scores: [
                           HeroScore(title: "Readiness", score: page.readiness.score, color: Metric.readiness,
@@ -380,7 +373,10 @@ struct TodayView: View {
                       trends: dash.index?.trends ?? [],
                       todayISO: today,
                       leadBlock: page.readiness,
-                      demoExplainer: live ? demoExplainer : nil)
+                      demoExplainer: live ? demoExplainer : nil,
+                      minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? context.date) : nil,
+                      daySteps: page.steps)
+            }
             if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                 ScoreRevisionNoticeCard(revision: rev) {
                     shownRevision = rev

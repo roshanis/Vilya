@@ -50,10 +50,9 @@ PRIVACY_SECTION = [
 ]
 
 PRIVACY_SENTENCES = [
-    "Your ring data stays on your Mac and in the Roshi Ring app on your iPhone, with four exceptions described "
-    "below: the Mac's iCloud Drive copy, the phone's backups if you choose a folder for them, the optional AI morning "
-    "note, and the optional copy of sleep and steps to Apple Health on the iPhone. The two optional ones are off "
-    "unless you switch them on.",
+    "Your ring data stays in the Roshi Ring app on your iPhone (and on your Mac, if you use the spare Mac sync), "
+    "with two exceptions described below, both off unless you switch them on: the phone's backups if you choose a "
+    "folder for them, and the copy of sleep and steps to Apple Health on the iPhone.",
     "Nothing of this leaves the app by itself: the app has no network code (a test checks this). It writes outside "
     "the app in only two cases, each off unless you turn it on: a backups folder you choose in the Ring tab (Your "
     "backups), and Apple Health, below.",
@@ -73,9 +72,9 @@ def test_privacy_has_the_apple_health_section_and_sentences():
     text = read("docs/PRIVACY.md")
     for sentence in PRIVACY_SECTION + PRIVACY_SENTENCES:
         assert sentence in text, sentence
-    # The section sits in the iPhone part, before the morning note, and each table row is listed once.
+    # The section sits in the iPhone part, before the phone's morning note, and each table row is listed once.
     assert text.index("### The iPhone app (Roshi Ring)") < text.index(PRIVACY_SECTION[0]) < text.index(
-        "### The morning note (off unless you switch it on)")
+        "### The morning note on the iPhone")
     assert text.count("Each time the app set the ring's clock") == 1
     assert text.count("health-export.db") == 1
     # The old sentences are gone.

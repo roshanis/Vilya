@@ -48,7 +48,7 @@ LADDER = ((signal.SIGINT, 3.0), (signal.SIGTERM, 3.0), (signal.SIGKILL, 2.0))
 MAX_STDOUT = 200_000
 MAX_STDERR = 4_000
 MAX_STDERR_READ = 64_000   # read at most this much of stderr; keep MAX_STDERR of it
-ACTIVE: list = []          # the running Popen, if any (read by the SIGTERM handler in morning_note)
+ACTIVE: list = []          # the running Popen, if any (stopped by whoever runs the note)
 
 # A model setting is passed on only if it looks like a plain alias or id. It can never start with "-".
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,63}")

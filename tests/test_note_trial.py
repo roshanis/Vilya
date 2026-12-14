@@ -19,7 +19,6 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 
-import morning_note  # noqa: E402
 import note_ai  # noqa: E402
 import note_trial as nt  # noqa: E402
 from test_note_checks import good_reply  # noqa: E402
@@ -156,8 +155,13 @@ def test_with_api_a_model_id_the_phone_would_refuse_stops(model, capsys):
     assert "a lowercase letter first, then lowercase letters, digits or '-', 2 to 31 in all (the phone's rule)" in err
 
 
-def test_with_api_the_phone_rule_is_the_macs_setting_rule():
-    assert nt.PHONE_MODEL_RE.pattern == morning_note._MODEL_SETTING_RE.pattern
+def test_with_api_the_phone_rule_is_claude_note_valid_model():
+    # The same rule as ClaudeNote.validModel in RingDiaryCore: 2 to 31, a lowercase letter first,
+    # then lowercase letters, digits or '-'.
+    assert nt.PHONE_MODEL_RE.pattern == r"[a-z][a-z0-9-]{1,30}"
+    swift = (Path(__file__).resolve().parent.parent / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore"
+             / "ClaudeNote.swift").read_text(encoding="utf-8")
+    assert "(2...31).contains(scalars.count)" in swift
     for model in ("model-id", "ab", "a" * 31, "m0-9"):
         assert nt.parse(["--api", "--model", model]).model == model
 

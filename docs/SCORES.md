@@ -19,7 +19,7 @@ These come from `store.day_metrics`.
 
 ## Sleep score
 
-Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep; a record with no recognised sleep minutes produces no score. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
+Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "Asleep" is light + deep + REM minutes. Stage codes the decoder does not know are not counted as sleep; a record with no recognised sleep minutes produces no score. On the iPhone the Last night card then says "The ring recorded a session, but the sleep stages could not be read" in place of the stage chart, and when only part of a night had unknown codes it adds how long that part was and that it is not counted as sleep, and the stage chart leaves that part as a gap (`SleepStagesState` in RingDiaryCore). The record is kept unchanged, so a later decoder can read it. "In bed" is the larger of (end minus start) and (asleep + awake minutes).
 
 | Contributor | Weight | How it is scored |
 |---|---|---|
@@ -93,7 +93,7 @@ On the phone, the Readiness card shows one line under the score when less than 8
 
 ## Sleep debt and regularity
 
-The iPhone app shows these under "Last night" (`ios/RingKit/Sources/RingScores/SleepBalance.swift`). They are not part of any score, and the Mac's dashboard does not show them yet.
+The iPhone app shows these under "Last night" (`ios/RingKit/Sources/RingScores/SleepBalance.swift`). They are not part of any score.
 
 - **A night's length** is the sleep record from start to end, awake minutes inside it included (the morning note's "in bed" time). Firmware sleep stages are not used. Records shorter than 3 hours or longer than 16 hours are left out.
 - **Sleep need** is the middle value (median; the lower of the two middle ones for an even count) of the lengths of the nights in the 4 weeks (28 days) before the last 7 days, kept between 7 and 9 hours. With fewer than 7 such nights it is 8 hours, however many older nights there are.
@@ -187,6 +187,7 @@ iPhone app only, not part of any score. Source of truth: `body_drift.py`; the ph
 - **When it shows:** on a day whose night and the nights just before it are off at least 3 nights in a row (at most 14 are counted). A missing night ends the run. With the 7-day gap, the first possible nudge comes after about 24 nights of readings.
 - **What it says:** "Your body seems to be working harder than usual for the last N nights. Consider extra rest today." From 5 nights in a row it adds: "If this continues, a chat with your doctor may help." "What changed" lists the signals off on that night.
 - **Wording rules:** fixed sentences only. It names no condition, never calls a value abnormal, gives no treatment advice and changes no score (FDA general wellness guidance, January 2026). Everything is worked out on the phone; nothing is sent anywhere.
+- **Optional notice:** Ring tab > Mornings > **Early-warning notice**, off unless turned on (it asks for notification permission then). After the phone reads its data, when today has the nudge, one notification: "Open the app to see your overnight summary." No numbers, no signal names and no word of a change, so nothing personal shows on a locked screen. It is shown also when the app is open (the only notification that is), and the phone saves its day only once iOS has taken it with notifications allowed, so a refused one (or one while notifications are off in Settings) is tried again at a later read; two reads at once send one. Only from the wake time to 21:00 (a read outside those hours waits for the next one), and at most once per run of nights: a new notice needs a run that began after the day of the last one (a run counted at its 14-night maximum never gets a second one); a tap opens Today (`DriftNotice` in RingDiaryCore, `RingHistory.bodyDrift`).
 
 ## The one-line explanations
 

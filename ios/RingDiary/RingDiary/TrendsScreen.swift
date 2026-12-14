@@ -118,18 +118,6 @@ struct TrendsScreen: View {
             }
             .navigationTitle(scrolled ? "Trends" : "")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        privacyMode.toggle()
-                    } label: {
-                        Image(systemName: privacyMode ? "eye.slash" : "eye")
-                            .foregroundStyle(Ink.primary)
-                    }
-                    .accessibilityLabel(privacyMode ? "Show readings" : "Hide readings")
-                    .accessibilityHint("Temporarily hides or reveals scores and readings on screen.")
-                }
-            }
         }
     }
 

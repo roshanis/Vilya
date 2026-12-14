@@ -88,9 +88,10 @@ Pull requests written by a coding agent (Google Antigravity, Codex, or Claude) a
 
 The iPhone app is the product. The Python in `mac/` is kept as the
 reference copy the phone is tested against, plus a spare manual Mac
-sync. Please do not add features that only work on the Mac; bug and
-safety fixes are welcome. `AGENTS.md` lists which files are the
-reference copy and which will be removed.
+sync. The Mac-only extras (automatic morning sync, iCloud Drive copy,
+dashboard page, Mac morning note and others) were removed. Please do
+not add features that only work on the Mac; bug and safety fixes are
+welcome. `AGENTS.md` lists which files are the reference copy.
 
 ## Running the tests
 

@@ -5,7 +5,7 @@ ring-pin.local.json, found by the address in its advertisement: docs/PROTOCOL.md
 under company id 0x1234 whose bytes are FE E7 followed by the address. Without a pin it connects to no ring.
 Pinning is done by hand, on the Mac: read_connected.py --pin.
 
-This module only reads and writes the pin file. It imports nothing for Bluetooth, so auto_sync.sh can run it
+This module only reads and writes the pin file. It imports nothing for Bluetooth, so a shell script can run it
 before the sync to check the pin without scanning or connecting:
   .venv/bin/python mac/ring_pin.py   exits 0 for a usable pin, 3 without a pin file, and 4 (printing why) for a
                                  pin file that cannot be used.
@@ -28,7 +28,7 @@ _ADDRESS = re.compile(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}")
 _MAC_IDENTIFIER = re.compile(r"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}")
 NOT_PINNED = ("No ring is pinned on this Mac, so it connects to none. To pin yours, run this in Terminal on "
               f"this Mac, with the ring next to it and not connected to a phone: {PIN_COMMAND}")
-NO_PIN, BAD_PIN = 3, 4  # exit codes of `python mac/ring_pin.py`, read by auto_sync.sh
+NO_PIN, BAD_PIN = 3, 4  # exit codes of `python mac/ring_pin.py`, for a shell script
 
 
 class RingNotPinned(RuntimeError):
@@ -151,7 +151,7 @@ def pick_unpair_target(peers: list[tuple[object, str | None, str | None]], pin: 
 
 
 def check(path: Path | None = None) -> int:
-    """For auto_sync.sh: 0 for a usable pin, NO_PIN without a pin file, BAD_PIN (printing why) for a pin
+    """For a shell script: 0 for a usable pin, NO_PIN without a pin file, BAD_PIN (printing why) for a pin
     file that cannot be used. Reads the file only: no scan, no Bluetooth."""
     try:
         pin = load_pin(path)

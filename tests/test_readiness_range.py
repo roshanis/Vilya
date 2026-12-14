@@ -4,8 +4,6 @@ import json
 import math
 import random
 import re
-import shutil
-import subprocess
 import types
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -558,9 +556,7 @@ def _new_strings():
     base = {"score": 72, "parts": {"hrv": 42}, "calibrating": False, "nights": 14}
     for h, r in (("below", "above"), ("below", "within"), ("within", "above")):
         texts.append(_ins({**base, "ranges": {"hrv": _state(h), "resting_hr": _state(r)}})["readiness"])
-    tpl = (REPO / "mac" / "dashboard_template.html").read_text()
-    texts.append(re.search(r"const READINESS_METHOD = `(.*?)`;", tpl, re.S).group(1))
-    texts.append(re.search(r"Readiness compares your 7-night[^<]*", tpl).group(0))
+    texts.extend(_phone_method())
     return texts
 
 
@@ -569,22 +565,18 @@ def test_new_wording_is_wellness_wording():
         assert t and not FORBIDDEN.search(t), t
 
 
-# the method note, the same words on the Mac and the phone ---------------------------------------
+# the method note on the phone ---------------------------------------------------------------------
 
-def _plain(html: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
-
-
-def test_method_note_is_the_same_on_the_mac_and_the_phone():
-    tpl = (REPO / "mac" / "dashboard_template.html").read_text()
-    mac = re.search(r"const READINESS_METHOD = `(.*?)`;", tpl, re.S).group(1)
-    paras = [_plain(p) for p in re.findall(r"<p>(.*?)</p>", mac, re.S)]
-    assert len(paras) == 2
+def _phone_method() -> list[str]:
     swift = (REPO / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore" / "Dashboard.swift").read_text()
     body = re.search(r"public static let readinessMethod: \[String\] = \[(.*?)\n    \]", swift, re.S).group(1)
     body = re.sub(r'"\s*\+\s*"', "", body)                 # "a" + "b" is one paragraph
-    phone = re.findall(r'"((?:[^"\\]|\\.)*)"', body)
-    assert phone == paras
+    return re.findall(r'"((?:[^"\\]|\\.)*)"', body)
+
+
+def test_method_note_on_the_phone():
+    paras = _phone_method()
+    assert len(paras) == 2
     for name in ("Plews", "Vesterinen", "Javaloyes", "Nuuttila", "HRV4Training", "not a medical test"):
         assert name in paras[1]
     # a similar approach, not a copy (HRV4Training does not publish its band), and the one way this
@@ -621,49 +613,10 @@ def test_dashboard_data_carries_ranges_and_range_text():
     assert today["insights"]["readiness"].endswith(
         "Your 7-night HRV average is below your usual range, and your resting heart rate average is above it.")
     assert today["readiness"]["parts"]["hrv"] == round(rg["hrv"]["points"])
-    html = B.render(data)
-    assert "How Readiness works" in html and 'class="rangeline"' in html
     # today.json keeps schema 1 and its keys
     tj = B.today_payload(data)
     assert tj["schema"] == 1 and set(tj["days"][-1]) == {"date", "sleep", "readiness", "activity", "calibrating",
                                                          "steps", "asleep_minutes", "sleep_window", "insights"}
-
-
-def test_range_text_is_escaped_in_the_page(monkeypatch):
-    monkeypatch.setattr(S, "range_text", lambda k, st: "<img src=x onerror=alert(1)>")
-    data = B.build_data(_established_db(), D, days=2, link_csv=False, now=datetime(2026, 9, 30, 12))
-    html = B.render(data)
-    assert "<img src=x" not in html                     # < inside the JSON
-    tpl = (REPO / "mac" / "dashboard_template.html").read_text()
-    assert '<div class="rangeline">${esc(line)}</div>' in tpl
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the page's script")
-def test_score_card_draws_the_status_line_under_its_bar(tmp_path):
-    """Runs the template's scoreCard in node with a made-up day: each line sits under its own bar,
-    is escaped, and only the Readiness card gets the lines and the method note."""
-    tpl = (REPO / "mac" / "dashboard_template.html").read_text()
-    pick = lambda pat: re.search(pat, tpl, re.S).group(0)  # noqa: E731
-    js = "\n".join([
-        pick(r"const esc = [^\n]*"),
-        pick(r"const PART = \{.*?\};"),
-        pick(r"const READINESS_METHOD = `.*?`;"),
-        pick(r"function scoreCard\(.*?\n\}"),
-        "const band = s => ['Good', 'x']; const gauge = () => ''; const fmt = v => String(v); const C = k => k;",
-        "const d = " + json.dumps({
-            "date": "2026-09-30", "insights": {"readiness": "r", "sleep": "s"},
-            "readiness": {"score": 70, "parts": {"resting_hr": 61, "hrv": 42, "sleep": 80}},
-            "sleep": {"score": 80, "parts": {"total": 80}},
-            "range_text": {"hrv": "Below <b>", "resting_hr": "Above"}}) + ";",
-        "process.stdout.write(JSON.stringify([scoreCard('readiness','Readiness','c',d), scoreCard('sleep','Sleep','c',d)]));",
-    ])
-    f = tmp_path / "card.js"
-    f.write_text(js)
-    ready, sleep = json.loads(subprocess.run(["node", str(f)], capture_output=True, text=True, check=True).stdout)
-    assert re.search(r"Resting HR</span>.*?<b>61</b></div><div class=\"rangeline\">Above</div>", ready, re.S)
-    assert re.search(r"HRV balance</span>.*?<b>42</b></div><div class=\"rangeline\">Below &lt;b&gt;</div>", ready, re.S)
-    assert ready.count("rangeline") == 2 and "How Readiness works" in ready
-    assert "rangeline" not in sleep and "How Readiness works" not in sleep
 
 
 # docs/SCORES.md: every study cited in the text is in its References list --------------------------

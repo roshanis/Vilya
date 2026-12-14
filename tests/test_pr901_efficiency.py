@@ -4,15 +4,12 @@ All data here is synthetic.
 """
 import asyncio
 import functools
-import shutil
-import subprocess
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 import build_dashboard
-import export_csv
 import note_facts
 import ring_sync
 import store
@@ -98,7 +95,7 @@ def test_note_facts_with_shared_metrics_matches_direct_db_and_cuts_queries():
     db.close()
 
 
-def test_build_dashboard_and_export_csv_query_counts_stay_low(tmp_path):
+def test_build_dashboard_query_count_stays_low(tmp_path):
     db = store.connect(":memory:")
     today = date(2026, 2, 20)
     _seed_days(db, today, 40)
@@ -109,14 +106,6 @@ def test_build_dashboard_and_export_csv_query_counts_stay_low(tmp_path):
     db.set_trace_callback(None)
     assert len(data["days"]) == 14
     assert len(dash_sql) < 700
-
-    csv_sql = []
-    db.set_trace_callback(csv_sql.append)
-    files = export_csv.export(db, tmp_path / "out", today=today)
-    db.set_trace_callback(None)
-    assert any(p.name == "daily_scores.csv" for p in files)
-    # Cached day_metrics: 40 days + 35-day lookback = ~75 days * ~9 queries << 40 * 35 * 9
-    assert len(csv_sql) < 900
     db.close()
 
 
@@ -138,12 +127,3 @@ def test_uart_incremental_cursor_collects_only_matching_packets():
     client = FakeClient(tap)
     got = asyncio.run(ring_sync.uart(client, tap, 0x43, [0x00], settle=0.05, max_wait=0.5))
     assert got == [bytes([0x43, 0x01, 0x02]), bytes([0x43 | 0x80, 0xFF])]
-
-
-def test_auto_sync_sets_busy_timeout_and_filters_null_battery():
-    text = (REPO / "scripts" / "auto_sync.sh").read_text(encoding="utf-8")
-    assert text.count("PRAGMA busy_timeout=5000;") == 2
-    assert "WHERE percent IS NOT NULL" in text
-    if shutil.which("zsh"):
-        res = subprocess.run([shutil.which("zsh"), "-n", str(REPO / "scripts" / "auto_sync.sh")], capture_output=True, text=True)
-        assert res.returncode == 0, res.stderr

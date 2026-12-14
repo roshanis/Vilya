@@ -58,8 +58,8 @@ public enum ClaudeNote {
     public static var headerNames: [String] { [keyHeader] + fixedHeaders.map { $0.0 } }
 
     /// A model id this build may send, or nil: 2 to 31 characters, a lower-case letter first, then
-    /// lower-case letters, digits and dashes (the Mac's rule, morning_note.py `_MODEL_SETTING_RE`). Not
-    /// trimmed: a setting with a space in it is refused, as on the Mac.
+    /// lower-case letters, digits and dashes (the same rule as tools/note_trial.py `PHONE_MODEL_RE`). Not
+    /// trimmed: a setting with a space in it is refused.
     public static func validModel(_ id: String?) -> String? {
         guard let id = id else { return nil }
         let scalars = Array(id.unicodeScalars)

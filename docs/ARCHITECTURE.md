@@ -10,7 +10,8 @@ Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rin
        CoreBluetooth (bleak)            CoreBluetooth (RingSync)
             /                                        \
    +--------------------+                   +----------------------+
-   |   macOS (Python)   |                   |    iPhone (Swift)    |
+   | Python reference + |                   |    iPhone (Swift)    |
+   | spare Mac sync     |                   |    (the product)     |
    +--------------------+                   +----------------------+
    | ring_pin.py        |                   | RingGuard            |
    | ring_guard.py      |  allow-list       | RingProtocol         |
@@ -23,19 +24,18 @@ Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rin
    | body_drift.py      |                   | RingDiary (SwiftUI)  |
    | note_facts.py      |                   | RingWidget (Keychain)|
    | build_dashboard.py |                   +----------------------+
-   | doctor.py          |                             |
    | backup_db.sh       |                             |
    +--------------------+                             |
             |                                         |
             v                                         v
      ring.db + backups/                     ring.db + chosen folder
      (ring-YYYY-MM-DD.db.gz,                (ring-phone-YYYY-MM-DD.db.gz,
-      today.json in iCloud Drive)            roshi-ring-backups.json)
+      on the Mac only)                       roshi-ring-backups.json)
 ```
 
 ## Which side is the product
 
-The iPhone app is the product and works without a Mac. The Python side is kept as the executable reference that the Swift is checked against (see "Cross-language golden parity" below) and as a frozen spare manual sync (`./vilya sync`). Mac-only extras (automatic morning sync, `RingSync.app`, the iCloud Drive copy of Mac backups, `dashboard.html`, the Mac morning note, `doctor.py`, CSV export, the phone-backup importer) are frozen and will be removed; `AGENTS.md` lists which file is which.
+The iPhone app is the product and works without a Mac. The Python side is kept as the executable reference that the Swift is checked against (see "Cross-language golden parity" below) and as a frozen spare manual sync (`./vilya sync`). The Mac-only extras (automatic morning sync, `RingSync.app`, the iCloud Drive copy of Mac backups, `dashboard.html`, the Mac morning note, `doctor.py`, CSV export, the phone-backup importer) were removed; `AGENTS.md` lists which file is which.
 
 ## Core design principles
 
@@ -52,13 +52,13 @@ The iPhone app is the product and works without a Mac. The Python side is kept a
 | `mac/read_connected.py`, `mac/ring_pin.py`, `mac/ring_guard.py`, `mac/ring_sync.py` | macOS BLE discovery, pinning, write guard, and sync loop |
 | `mac/parsers.py`, `mac/ingest.py`, `mac/store.py` | Packet decoders, raw-packet replay, and SQLite schema/queries |
 | `mac/scores.py`, `mac/body_drift.py`, `mac/battery_stats.py`, `mac/note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
-| `mac/build_dashboard.py`, `mac/dashboard_template.html`, `vendor/` | Offline single-file HTML dashboard generator + bundled Chart.js |
-| `scripts/backup_db.sh`, `mac/export_csv.py`, `mac/doctor.py`, `mac/morning_note.py` | Verified gzipped backups, CSV exports, read-only setup check, optional morning note |
+| `mac/build_dashboard.py` | The dashboard's numbers (`build_data`, `day_baseline`, `today_payload`), the reference for the phone's Today and Trends |
+| `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `mac/settings.py`, `mac/vilya.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./vilya` command |
 | `ios/RingKit/` | Cross-platform Swift package (builds and tests on both Linux CI and macOS/iOS): `RingTime`, `RingProtocol`, `RingGuard`, `RingDecode`, `RingStore`, `RingIngest`, `RingScores`, `RingSync`, `RingHealth` |
 | `ios/RingDiaryCore/` | Pure Swift core for the iPhone app: `today.json` decoding, wording rules, backup state, tags, weekly review, widget snapshot |
 | `ios/RingDiary/` | SwiftUI iPhone app (`RingDiary`) and home-screen widget extension (`RingWidget`) |
 | `tools/make_*_golden.py` | Generators and `--check` verifiers for cross-language golden fixtures |
-| `tests/` | Python unit, property (Hypothesis), dashboard JS (Node), doc-rule, and iOS project-rule tests |
+| `tests/` | Python unit, property (Hypothesis), doc-rule, and iOS project-rule tests |
 
 ## Cross-language golden parity
 

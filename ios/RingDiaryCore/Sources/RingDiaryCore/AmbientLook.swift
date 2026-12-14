@@ -1,0 +1,86 @@
+import Foundation
+
+/// The look of the top of Today: Plain (as before) or Ambient, a faint tint and horizon behind the scores
+/// that follow the day. Ambient reads only where Readiness stands next to the person's own usual
+/// (`UsualComparison.Standing`), never the score itself, and the clock for the evening. Colour is never the
+/// only carrier of anything: every tint goes with words already on the page. Display only: no score, sync
+/// or stored reading changes. Ring tab > Display > Look chooses; this iPhone only.
+public enum AmbientLook {
+    /// UserDefaults key holding a `Look` raw value. Missing or unknown means `defaultLook`.
+    public static let key = "display.look"
+
+    public enum Look: String, CaseIterable, Equatable, Sendable {
+        case ambient, plain
+
+        public var label: String { self == .ambient ? "Ambient" : "Plain" }
+    }
+
+    public static let defaultLook = Look.ambient
+
+    public static func look(stored: String?) -> Look {
+        stored.flatMap(Look.init(rawValue:)) ?? defaultLook
+    }
+
+    /// What the backdrop shows.
+    public enum Mood: String, Equatable, Sendable {
+        /// Readiness above the person's usual: a warm morning.
+        case warm
+        /// Below their usual: a calm blue, never an alarm colour.
+        case calm
+        /// At their usual, or no usual yet.
+        case soft
+        /// Today from 18:00: dusk, with the day's short recap.
+        case evening
+    }
+
+    /// From this minute of the day, today's page is the evening page.
+    public static let eveningMinute = 18 * 60
+
+    /// The backdrop for a day, or nil for Plain (no backdrop at all).
+    /// - Parameters:
+    ///   - standing: where the day's Readiness stands next to the usual; nil when there is none yet.
+    ///   - minuteOfDay: the clock now, for today's page only; nil for any other day.
+    public static func mood(look: Look, standing: UsualComparison.Standing?, minuteOfDay: Int?) -> Mood? {
+        guard look == .ambient else { return nil }
+        if let minuteOfDay, minuteOfDay >= eveningMinute { return .evening }
+        switch standing {
+        case .above: return .warm
+        case .below: return .calm
+        case .atUsual, nil: return .soft
+        }
+    }
+
+    /// Whether the day's score is the person's highest of its window: strictly above every scored day of
+    /// the 28 before it, with at least `UsualComparison.minimumDays` of them. A tie is not a best.
+    public static func isPersonalBest(day: String, score: Int?, points: [TrendScorePoint]) -> Bool {
+        guard let score, let target = DayFormatters.parse(day) else { return false }
+        let earlier: [Int] = points.compactMap { pt in
+            guard let value = pt.score, pt.iso < day, let date = DayFormatters.parse(pt.iso) else { return nil }
+            let daysBack = Int((target.timeIntervalSince(date) / 86_400).rounded())
+            return (1...UsualComparison.windowDays).contains(daysBack) ? value : nil
+        }
+        guard earlier.count >= UsualComparison.minimumDays, let top = earlier.max() else { return false }
+        return score > top
+    }
+
+    /// Under the usual line on such a day. Shown in both looks: it is words, not colour.
+    public static let bestLine = "Your highest Readiness in 4 weeks"
+
+    /// The evening page's one line: "Today so far: 6,240 steps. This morning's Readiness was 84, 5 above
+    /// your usual." Each half is left out when its number is missing; nil when both are.
+    public static func eveningRecap(steps: Int?, readiness: Int?, usual: UsualComparison?) -> String? {
+        var parts: [String] = []
+        if let steps, let text = Wording.steps(steps) {
+            parts.append("Today so far: \(text) \(steps == 1 ? "step" : "steps").")
+        }
+        if let readiness {
+            let against = usual.map { ", \(UsualComparison.phrase(delta: $0.delta, usual: "your usual"))" } ?? ""
+            parts.append("This morning's Readiness was \(readiness)\(against).")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    /// The picker and its footnote on the Ring tab.
+    public static let pickerTitle = "Look"
+    public static let pickerNote = "Ambient adds a faint tint and horizon behind the scores on Today. Plain leaves them out."
+}

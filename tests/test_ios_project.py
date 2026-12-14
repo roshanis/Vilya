@@ -497,7 +497,7 @@ def test_the_app_publishes_the_widget_after_each_read():
     assert "@MainActor\nenum WidgetPublisher {" in publisher
     # The store hands over the nights Readiness's baseline has today; it reads nothing new.
     store = _code(APP / "PhoneRingStore.swift")
-    assert "todayReadinessNights: todayReport?.scores.readiness.nights)" in store
+    assert "todayReadinessNights: todayReport?.scores.readiness.nights," in store
 
 
 def test_the_summary_after_a_sync_holds_background_time():
@@ -1491,6 +1491,53 @@ def test_privacy_lists_every_backup_file():
 
 
 
+def test_the_report_page_shares_plain_data_without_the_name():
+    # roshi-ring #131: Share plain data writes DataExport's two files for the days shown, never with the typed name.
+    page = _code(APP / "DoctorReportPage.swift")
+    make = _body(page, "func makeDataFiles()")
+    assert "DoctorReportFiles.writeData(shown, into: dir)" in make and "name" not in make
+    write = _body(page, "static func writeData(_ report: DoctorReport, into dir: URL) throws -> [URL]")
+    assert "DataExport.json(report)" in write and "DataExport.csv(report)" in write
+    assert "TempExport.write(into: dir" in write and "FileProtectionType.complete" in write
+    assert ".completeFileProtection]" in write
+
+
+def test_share_files_of_a_closed_page_are_removed_and_never_shown():
+    # Codex's review of #66: each request writes in its own folder (TempExport.write removes it on any failure);
+    # closing the page ends the request, and a request that is no longer current removes only its own folder.
+    page = _code(APP / "DoctorReportPage.swift")
+    for name in ("func makeFiles()", "func makeDataFiles()"):
+        make = _body(page, name)
+        assert "let id = ticket.start()" in make and "show(urls, id: id, dir: dir)" in make
+        assert "files =" not in make
+    show = _body(page, "private func show(_ urls: [URL]?, id: UUID, dir: URL)")
+    assert show.index("guard ticket.isCurrent(id)") < show.index("DoctorReportFiles.remove(dir)") < show.index("files = urls")
+    assert "removeAll" not in show
+    assert "ticket.invalidate()" in _body(page, "func cancel()")
+    # A new window (30, 60 or 90 days) ends a request still writing too (Antigravity's note).
+    assert "ticket.invalidate()" in _body(page, "func load(store: PhoneRingStore?)")
+    ended = _body(page, "func sharingEnded()")
+    assert "removeAll" not in ended and "DoctorReportFiles.remove(dir)" in ended
+    assert "TempExport.write(into: dir" in _body(page, "static func write(_ report: DoctorReport, into dir: URL) throws -> [URL]")
+def test_the_early_warning_notice_is_off_by_default_and_shows_no_numbers():
+    # #109 follow-up: the switch reads a Bool key (false until turned on); the notice is posted after a read of the
+    # phone's data only through DriftNotice.shouldNotify, with DriftNotice's fixed words and no numbers.
+    model = _code(APP / "RingSyncModel.swift")
+    assert "driftNoticeOn = defaults.bool(forKey: Key.driftNotice)" in model
+    post = _body(model, "private func postDriftNoticeIfDue(_ snap: PhoneRingStore.Snapshot)")
+    assert "guard !isDemo" in post and "DriftNotice.shouldNotify(on: driftNoticeOn" in post
+    assert "content.body = DriftNotice.body" in post and "snap.drift?.nights" in post
+    assert "drift?.signals" not in post and "headline" not in post
+    # One at a time, and the day is saved only after iOS took the notice (Codex's review).
+    assert post.index("driftSending.begin(day: day)") < post.index("try await center.add(request)")
+    assert post.index("notificationSettings().authorizationStatus") < post.index("try await center.add(request)") < post.index(
+        "defaults.set(sent, forKey: Key.driftNotified)")
+    assert "if driftNoticeOn, status == .authorized || status == .provisional" in post
+    assert post.count("defaults.set(") == 1 and "driftSending.finish(added: added)" in post
+    refresh = _body(model, "func refreshPhoneSummary() async")
+    assert refresh.index("postDriftNoticeIfDue(snap)") < refresh.index("lastPhoneSnapshot = snap")
+    settings = _code(APP / "RingSettingsSection.swift")
+    assert "Toggle(DriftNotice.switchLabel" in settings and "DriftNotice.footer" in settings
 # ---------------------------------------------------------------- privacy manifests, temporary copies, capped reads
 
 APP_PRIVACY = APP / "PrivacyInfo.xcprivacy"
@@ -1578,3 +1625,11 @@ def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
     assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
     # Until the move finishes the old copy is still shown.
     assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
+def test_last_night_says_when_its_stages_could_not_be_read():
+    # vilya #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
+    # with some unknown minutes adds the line under the stage totals, and the chart draws only readable spans.
+    cards = _code(APP / "DashboardCards.swift")
+    assert "case .unreadable = SleepStagesState.of(totals: night.totals)" in cards
+    assert cards.count("SleepStagesState.of(totals: night.totals).line") == 2
+    assert "ForEach(Self.drawnSpans(night.spans))" in cards and "ForEach(night.spans)" not in cards
+    assert "SleepStagesState.connectors(spans.map(\\.stage))" in cards
