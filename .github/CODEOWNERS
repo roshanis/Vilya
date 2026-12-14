@@ -6,14 +6,14 @@
 *                                       @roshanis
 
 # Talking to the ring: commands, the write guard, the sync and the decoder
-/mac/ring_guard.py                      @roshanis
-/mac/read_connected.py                  @roshanis
-/mac/ring_client.py                     @roshanis
-/mac/ring_sync.py                       @roshanis
+/reference/ring_guard.py                      @roshanis
+/reference/read_connected.py                  @roshanis
+/reference/ring_client.py                     @roshanis
+/reference/ring_sync.py                       @roshanis
 /scripts/ring_sync.sh                   @roshanis
-/mac/ring_pin.py                        @roshanis
-/mac/parsers.py                         @roshanis
-/mac/input_listener.py                  @roshanis
+/reference/ring_pin.py                        @roshanis
+/reference/parsers.py                         @roshanis
+/reference/input_listener.py                  @roshanis
 /tools/diag.py                          @roshanis
 /tools/probe.py                         @roshanis
 /tools/scan.py                          @roshanis
@@ -26,11 +26,11 @@
 /ios/RingKit/Sources/RingDecode/        @roshanis
 
 # Health data: where it is stored, backed up, exported or sent
-/mac/store.py                           @roshanis
-/mac/ingest.py                          @roshanis
+/reference/store.py                           @roshanis
+/reference/ingest.py                          @roshanis
 /scripts/backup_db.sh                   @roshanis
-/mac/note_ai.py                         @roshanis
-/mac/note_prompt.txt                    @roshanis
+/reference/note_ai.py                         @roshanis
+/reference/note_prompt.txt                    @roshanis
 /docs/PRIVACY.md                        @roshanis
 /ios/RingKit/Sources/RingStore/         @roshanis
 /ios/RingKit/Sources/RingHealth/        @roshanis

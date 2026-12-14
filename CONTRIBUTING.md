@@ -86,7 +86,7 @@ Pull requests written by a coding agent (Google Antigravity, Codex, or Claude) a
 
 ## The Mac code is frozen
 
-The iPhone app is the product. The Python in `mac/` is kept as the
+The iPhone app is the product. The Python in `reference/` is kept as the
 reference copy the phone is tested against, plus a spare manual Mac
 sync. The Mac-only extras (automatic morning sync, iCloud Drive copy,
 dashboard page, Mac morning note and others) were removed. Please do

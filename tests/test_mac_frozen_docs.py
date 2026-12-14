@@ -22,7 +22,7 @@ def test_agents_md_says_no_new_mac_only_features():
 
 
 def test_every_file_the_rule_names_exists():
-    paths = re.findall(r"`((?:mac|scripts|tools|vendor)/[^`]*)`", _section())
+    paths = re.findall(r"`((?:reference|scripts|tools|vendor)/[^`]*)`", _section())
     assert len(paths) >= 25
     for path in paths:
         found = list(ROOT.glob(path)) if "*" in path else [ROOT / path]
@@ -32,14 +32,14 @@ def test_every_file_the_rule_names_exists():
 def test_every_reference_module_feeds_a_golden_maker():
     makers = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "tools").glob("make_*_golden.py"))
     reference = _section().split("- **Spare manual sync.**")[0]
-    for module in re.findall(r"`mac/([a-z_]+)\.py`", reference):
+    for module in re.findall(r"`reference/([a-z_]+)\.py`", reference):
         assert re.search(rf"\b{module}\b", makers), module
 
 
 def test_every_mac_program_is_named_somewhere_in_the_rule():
     section = _section()
-    for path in sorted((ROOT / "mac").glob("*.py")):
-        assert f"mac/{path.name}" in section, path.name
+    for path in sorted((ROOT / "reference").glob("*.py")):
+        assert f"reference/{path.name}" in section, path.name
     for path in sorted((ROOT / "scripts").glob("*.sh")):
         assert f"scripts/{path.name}" in section, path.name
 
@@ -47,8 +47,8 @@ def test_every_mac_program_is_named_somewhere_in_the_rule():
 def test_the_removed_extras_are_gone():
     for path in ("scripts/auto_sync.sh", "scripts/autosync_install.sh", "scripts/ringsync_launcher.c",
                  "scripts/link_log.sh", "scripts/linklog_install.sh", "scripts/ring_check.sh",
-                 "mac/dashboard_template.html", "mac/morning_note.py", "mac/doctor.py", "mac/export_csv.py",
-                 "mac/import_phone_backup.py", "vendor"):
+                 "mac", "reference/dashboard_template.html", "reference/morning_note.py", "reference/doctor.py",
+                 "reference/export_csv.py", "reference/import_phone_backup.py", "vendor"):
         assert not (ROOT / path).exists(), path
 
 
