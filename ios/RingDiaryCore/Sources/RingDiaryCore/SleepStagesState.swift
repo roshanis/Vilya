@@ -43,6 +43,17 @@ public enum SleepStagesState: Equatable, Sendable {
         stages.indices.filter { isKnown(stages[$0]) }
     }
 
+    /// Where the stage chart ends span `index`, in seconds on the same clock as `starts` and `ends`. A span is
+    /// drawn at least `minimumSeconds` wide, so a short waking stays visible, but never past the start of a
+    /// later span whose stage can't be read: that gap keeps its true length (promise S8).
+    public static func drawnEnd(_ index: Int, stages: [String], starts: [Double], ends: [Double],
+                                minimumSeconds: Double = 180) -> Double {
+        let widened = max(ends[index], starts[index] + minimumSeconds)
+        let gaps = stages.indices.filter { $0 > index && !isKnown(stages[$0]) }.map { starts[$0] }
+        guard let firstGap = gaps.filter({ $0 >= ends[index] }).min() else { return widened }
+        return max(ends[index], min(widened, firstGap))
+    }
+
     /// Where the stage chart draws a step line between two spans (the index of the later span): between two
     /// neighbouring readable spans of different stages, never into or out of a gap.
     public static func connectors(_ stages: [String]) -> [Int] {

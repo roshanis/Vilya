@@ -12,7 +12,13 @@ def test_iphone_doc_matches_current_sync_restore_and_owner_mode():
     assert "still sets the clock right after connecting" not in iphone
     assert "the screen for that comes later" not in iphone
     assert "Not built yet: owner mode" not in iphone
-    assert "Restore from a backup" in iphone
+    assert "The only thing it writes is the ring's clock" not in iphone
+    assert "steps-only syncs never write the clock or any setting" in iphone
+    assert "RingLoggingPreferences" in iphone
+    # Restore confirmation comes before the file picker; selecting the file starts the restore immediately.
+    assert "confirm with **Choose a backup file**, then select" in iphone
+    assert "starts the add-only restore immediately" in iphone
+    assert "opens the file picker for a `ring-phone-` copy, asks for confirmation" not in iphone
     assert "Export sleep" in iphone and "Export steps" in iphone
 
 
