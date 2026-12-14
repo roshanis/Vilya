@@ -197,6 +197,8 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 
 ## Privacy
 
+Switching off Sleep or Steps stops later Apple Health writes for that kind. A call already submitted can finish. You can still use Remove with sending off.
+
 The [repository privacy checks](docs/PRIVACY.md#repository-checks) flag unreviewed binary files and report text matches without echoing their contents.
 
 Your ring data stays in the iPhone app (and on your Mac, if you use the spare Mac sync). There is no account and no server. A report for your doctor leaves the phone only when you share it yourself, and Apple Intelligence morning-note wording runs on-device with nothing leaving the phone. Two explicit exceptions, both off until you turn them on:

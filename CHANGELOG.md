@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- Recheck the Sleep and Steps switches before recording each export group. Keep unfinished corrections for a later sync and prevent the Remove action from sending readings.
+
 - Flag new or changed binary files in the repository privacy check and omit matched text from failure messages.
 
 - Expand checks for Today’s display preferences, contrast, card access and wellness wording. Document which results still need a running iPhone.

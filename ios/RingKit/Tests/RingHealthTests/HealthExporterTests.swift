@@ -54,6 +54,103 @@ final class HealthExporterTests: XCTestCase {
         writer.applyThenFail = applying
     }
 
+    // The fake destination stays authorised throughout. Only the app's own switches change.
+    func test_P1_stepsOffAfterFirstSaveStopsBeforeMarkingAndBothKindsCanCatchUp() async throws {
+        // Start with a recorded night so this run has no first-install sweep.
+        _ = await run(E.rows(steps: [], nights: [E.d19: E.night19]))
+        let destination = try XCTUnwrap(writer)
+        let before = destination.calls.count
+        let gated = ForegroundOnlyWriter(base: destination, mayCall: { true }, mayWrite: { true },
+                                         isKindEnabled: { $0 != .steps || destination.calls.count == before })
+        let report = await HealthExporter.run(rows: E.base, ledger: ledger, writer: gated, highWater: high,
+                                              map: E.map, zone: E.zone, now: E.now)
+        XCTAssertTrue(report.failed)
+        XCTAssertEqual(Array(destination.calls.dropFirst(before)), [
+            .save(ids: E.steps.prefix(2).map { HealthIDs.steps(slot: $0.ts) })
+        ])
+        XCTAssertEqual(destination.samples.filter { $0.kind == .steps }.map(\.day), [E.d17, E.d17])
+        XCTAssertEqual(E.content(try ledgerRows()), E.content(destination.samples))
+
+        XCTAssertTrue(try marked().isEmpty)
+        let next = await HealthExporter.run(rows: E.base, ledger: ledger, writer: gated, highWater: high,
+                                            map: E.map, zone: E.zone, now: E.now + 60)
+        XCTAssertFalse(next.failed)
+        XCTAssertEqual(destination.calls.last, .save(ids: sleepIDs("2026-11-18", 4)))
+        XCTAssertEqual(destination.samples.filter { $0.kind == .steps }.count, 2)
+        let retry = await run(now: E.now + 120)
+        XCTAssertEqual(retry.written, 1)
+        XCTAssertEqual(E.content(destination.samples), E.content(E.wanted(E.base).samples))
+        XCTAssertEqual(E.content(try ledgerRows()), E.content(destination.samples))
+    }
+
+    func test_P1_sleepOffBetweenSaveAndDeletePreservesThePendingCorrection() async throws {
+        _ = await run()
+        let destination = try XCTUnwrap(writer)
+        let before = destination.calls.count
+        let gated = ForegroundOnlyWriter(base: destination, mayCall: { true }, mayWrite: { true },
+                                         isKindEnabled: { $0 != .sleep || destination.calls.count == before })
+        let report = await HealthExporter.run(rows: reread, ledger: ledger, writer: gated, highWater: high,
+                                              map: E.map, zone: E.zone, now: E.now)
+        XCTAssertEqual(Array(destination.calls.dropFirst(before)), [.save(ids: sleepIDs("2026-11-18", 3))])
+        XCTAssertTrue(report.failed)
+        XCTAssertEqual(report.deleted, 0)
+        XCTAssertEqual(try marked(), sleepIDs("2026-11-18", 4))
+
+        let retry = await run(reread)
+        XCTAssertFalse(retry.failed)
+        XCTAssertEqual(retry.deleted, 1)
+        XCTAssertEqual(try marked(), [])
+        XCTAssertEqual(E.content(destination.samples), E.content(E.wanted(reread).samples))
+        XCTAssertEqual(E.content(try ledgerRows()), E.content(destination.samples))
+    }
+
+    func test_P1_currentSwitchesGuardMixedSavesAndDeletesButAllowExplicitRemoval() async throws {
+        _ = await run()
+        let destination = try XCTUnwrap(writer)
+        let before = destination.calls.count
+        let gated = ForegroundOnlyWriter(base: destination, mayCall: { true }, mayWrite: { true },
+                                         isKindEnabled: { $0 == .steps })
+        do {
+            try await gated.save(destination.samples)
+            XCTFail("A mixed batch must be refused if any kind is off")
+        } catch is HealthKindGate.SwitchedOff {}
+        do {
+            _ = try await gated.delete(syncIDs: sleepIDs("2026-11-18", 4), kind: .sleep)
+            XCTFail("An ordinary delete needs the Sleep switch")
+        } catch is HealthKindGate.SwitchedOff {}
+        XCTAssertEqual(destination.calls.count, before)
+        do {
+            try await gated.forRemoval.save(destination.samples)
+            XCTFail("Remove cannot send samples")
+        } catch is ForegroundOnlyWriter.NotInForeground {}
+        let removal = await HealthExporter.removeAll(ledger: ledger, writer: gated.forRemoval, window: E.window)
+        XCTAssertFalse(removal.failed)
+        XCTAssertEqual(removal.removed, 11)
+        XCTAssertTrue(destination.stored.isEmpty)
+        XCTAssertTrue(try ledger.isEmpty())
+        XCTAssertEqual(gated.status(.sleep), .refused)
+    }
+
+    func test_P1_switchChangesWhileWaitingForTheForegroundCheck() async throws {
+        let destination = try XCTUnwrap(writer)
+        let switches = FakeHealthWriter()
+        let gated = ForegroundOnlyWriter(base: destination, mayCall: { false }, mayWrite: {
+            switches.revoke(.steps)
+            return true
+        }, isKindEnabled: { switches.status($0) == .allowed })
+        XCTAssertEqual(gated.status(.steps), .allowed)
+        let steps = E.wanted(E.base, kinds: [.steps]).samples
+        do {
+            try await gated.save(steps)
+            XCTFail("The last check must follow the wait")
+        } catch is HealthKindGate.SwitchedOff {}
+        do {
+            _ = try await gated.forRemoval.deleteAllFromThisApp(.sleep, knownIDs: [])
+            XCTFail("Remove must still require an unlocked phone in the foreground")
+        } catch is ForegroundOnlyWriter.NotInForeground {}
+        XCTAssertTrue(destination.calls.isEmpty)
+    }
+
     func testNoDuplicatesAfterTwoRunsAndARereadNight() async throws {
         let first = await run()
         XCTAssertFalse(first.failed)

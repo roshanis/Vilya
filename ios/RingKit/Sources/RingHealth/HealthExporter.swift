@@ -99,7 +99,8 @@ public enum HealthExporter {
     ///    the first stopped before it recorded a group with a write.
     /// 5. When there is a plan, the stamp, or the largest version the plans write when that is greater, is
     ///    stored in `highWater` before the first ledger mark, save or delete.
-    /// 6. Each group plan in order: marked in the ledger in one transaction (`HealthLedger.mark`), then its
+    /// 6. Recheck the group's kind before changing the ledger. Each allowed group plan is
+    ///    marked in the ledger in one transaction (`HealthLedger.mark`), then its
     ///    writes saved in one call and its deletes deleted in one call (each only when there are any), then
     ///    the plan recorded in the ledger in one transaction (`HealthLedger.commit`, which replaces the marks).
     /// The first failure stops the run, and the groups recorded before it stay recorded. When the marking
@@ -134,6 +135,8 @@ public enum HealthExporter {
         highWater.store(max(stamp, plans.flatMap(\.writes).map(\.version).max() ?? stamp))
         for (index, plan) in plans.enumerated() {
             do {
+                // Recheck before creating retry marks. The writer checks again after the foreground await.
+                try HealthKindGate.check([plan.group.kind]) { writer.status($0) == .allowed }
                 try ledger.mark(plan)
                 if !plan.writes.isEmpty { try await writer.save(plan.writes) }
                 var deleted = 0
