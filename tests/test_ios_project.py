@@ -417,11 +417,13 @@ def test_the_widget_reads_only_the_apps_entry_and_draws_the_rules():
     snapshot = _body(provider, "func getSnapshot(in context: Context")
     preview = snapshot[snapshot.index("if context.isPreview {"):snapshot.index("} else {")]
     assert "WidgetDisplay.previewMoment(now: now, calendar: .current)" in preview and "readSnapshot" not in preview
-    assert "completion(read.locked ? placeholder(in: context)" in snapshot
+    assert "completion(read.locked || WidgetMoment.placeholder(for: read.snapshot) ? placeholder(in: context)" in snapshot
     timeline = _body(provider, "func getTimeline(in context: Context")
-    locked = _body(timeline, "guard !read.locked else")
+    # Locked, or Privacy mode on in the app (P2): the placeholder; a new try in 15 minutes only when locked.
+    locked = _body(timeline, "guard !read.locked, !WidgetMoment.placeholder(for: read.snapshot) else")
     assert "completion(Timeline(entries: [placeholder(in: context)]," in locked
-    assert "policy: .after(now.addingTimeInterval(WidgetShare.lockedRetry))))" in locked and "return" in locked
+    assert "policy: read.locked ? .after(now.addingTimeInterval(WidgetShare.lockedRetry)) : .never))" in locked
+    assert "return" in locked
     assert "WidgetDisplay.moments(read.snapshot, now: now, calendar: .current)" in timeline
     assert "policy: .atEnd" in timeline
     root = _code(WIDGET_DIR / "WidgetRoot.swift")
@@ -475,8 +477,9 @@ def test_the_app_publishes_the_widget_after_each_read():
                  "func forgetRing()"):
         body = _body(model, head)
         assert [ln.strip() for ln in body.splitlines() if ln.strip()][-2] == "publishWidget()", head
-    # Only these four call it, and only it and the Simulator's debug file publish.
-    assert model.count("publishWidget()") == 5
+    # Only these four and the Privacy mode switch (P2) call it, and only it and the Simulator's debug file publish.
+    assert model.count("publishWidget()") == 6
+    assert "func privacyModeChanged() { publishWidget() }" in model
     publisher = _code(APP / "WidgetPublisher.swift")
     # The entry is updated in place and added only when there is none; its protection (readable after the first
     # unlock, this phone only) is set once, in the add, never in a query or an update.
@@ -1573,13 +1576,18 @@ def test_app_and_widget_each_have_a_privacy_manifest():
 
 def test_leftover_temporary_copies_are_removed_only_by_name():
     # The only removal is of names TempCopies.leftovers picks (a prefix and a whole random id), directly in the
-    # app's temporary folder: at launch (both kinds) and before a new copy of the same kind is made.
+    # app's temporary folder: at launch (every kind, and a restore's copies, D5) and before a new copy of the
+    # same kind is made. At launch the report's share folder goes too (each share removes only its own).
     code = _code(APP / "TempCopiesOnDisk.swift")
     assert code.count("removeItem(") == 1
     assert "TempCopies.leftovers(in: names, prefixes: prefixes)" in code
     assert "allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.folderPrefix]" in code
+    assert "+ TempCopies.restorePrefixes" in code
+    assert "DoctorReportFiles.removeAll()" in _body(code, "static func removeAtLaunch()")
+    page = _code(APP / "DoctorReportPage.swift")
+    assert page.count("DoctorReportFiles.removeAll()") == 0
     model = _code(APP / "PhoneBackupModel.swift")
-    assert _body(model, "init()").count("TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)") == 1
+    assert _body(model, "init()").count("TempCopiesOnDisk.removeAtLaunch()") == 1
     backup = _function(model, "backUpNow")
     assert (backup.index("removeLeftovers(prefixes: [PhoneBackupFiles.snapshotFolderPrefix])")
             < backup.index("store.writeBackup(day: day)"))
@@ -1622,7 +1630,9 @@ def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
     summary = _code(APP / "SummaryModel.swift")
     move = _body(summary, "static func moveOut(of defaults: UserDefaults, key: String)")
     assert "CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood)" in move
-    assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
+    # D4: the old copy goes only after the file was written and reads back good.
+    assert "if let old = defaults.data(forKey: key), write(old)," in move
+    assert "CacheMove.mayRemoveAfterWrite(readBack: read(), isGood: isGood)" in move
     # Until the move finishes the old copy is still shown.
     assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
 def test_last_night_says_when_its_stages_could_not_be_read():

@@ -5,6 +5,10 @@ import Foundation
 /// (`tmp/mac-import-<random>/`). Each is removed when its work ends; one left behind by an app that was
 /// stopped midway is removed by the app later, with the names this picks.
 public enum TempCopies {
+    /// The temporary copies a restore makes (`RingHistory`'s unlocked copy, `HistoryImport`'s unzipped copy),
+    /// removed at the next launch when the app was stopped midway (promise D5).
+    public static let restorePrefixes = ["phone-restore-", "ring-import-gz-"]
+
     /// The names in the app's temporary folder to remove: those that start with one of `prefixes` followed
     /// by a whole random id (a UUID, as the app makes them), and nothing else. An empty prefix matches nothing.
     public static func leftovers(in names: [String], prefixes: [String]) -> [String] {
@@ -75,5 +79,13 @@ public enum CacheMove: Equatable, Sendable {
         guard let old else { return .nothing }
         if let current, isGood(current) { return .removeOld }
         return isGood(old) ? .writeOldThenRemove : .dropOld
+    }
+
+    /// After `.writeOldThenRemove` wrote the file: whether the old copy may go now. Only when the file, read
+    /// back the way the app reads it (`readBack`, nil when unreadable or over the read limit), is good
+    /// (promise D4). A write that "succeeded" but cannot be read back keeps the old copy.
+    public static func mayRemoveAfterWrite(readBack: Data?, isGood: (Data) -> Bool) -> Bool {
+        guard let readBack else { return false }
+        return isGood(readBack)
     }
 }

@@ -11,6 +11,10 @@ public struct WidgetMoment: Equatable, Sendable {
     public let state: WidgetState
     public let expiry: WidgetExpiry?
 
+    /// Whether the widget draws its placeholder (empty tracks, no numbers) for `snapshot`: while Privacy mode
+    /// is on in the app (promise P2).
+    public static func placeholder(for snapshot: WidgetSnapshot?) -> Bool { snapshot?.readingsHidden == true }
+
     public init(date: Date, state: WidgetState, expiry: WidgetExpiry?) {
         self.date = date
         self.state = state

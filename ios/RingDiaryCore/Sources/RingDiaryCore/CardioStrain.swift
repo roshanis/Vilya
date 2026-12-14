@@ -256,12 +256,15 @@ public struct DynamicDailyTarget: Equatable, Sendable {
     }
 
     /// Computes today's dynamic goal from morning Readiness (0 to 100), whether Readiness had a
-    /// normal-range or body-signal flag, and optional 14-day step baseline.
+    /// normal-range or body-signal flag, whether the early-warning nudge shows, and optional 14-day
+    /// step baseline. A flag or the nudge never gives "Push day" (promise S12).
     public static func forDay(
         readiness: Int?,
         flagged: Bool = false,
+        earlyWarning: Bool = false,
         baselineSteps: Int? = nil
     ) -> DynamicDailyTarget {
+        let flagged = flagged || earlyWarning
         let baseSteps = max(6_000, min(12_000, baselineSteps ?? 9_000))
         func round500(_ n: Double) -> Int {
             Int((n / 500.0).rounded()) * 500

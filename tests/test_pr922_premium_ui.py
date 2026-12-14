@@ -46,7 +46,7 @@ def test_today_trends_and_ring_polish_controls_are_wired():
     today = (APP / "TodayView.swift").read_text(encoding="utf-8")
     assert "DisplayPreferences.privacyModeKey" in today
     assert "DisplayPreferences.compactDashboardKey" in today
-    assert ".redacted(reason: privacyMode ? .placeholder : [])" in today
+    assert ".privacyCover(privacyMode)" in today
     assert ".redacted(reason: .placeholder)" in today
     assert "ring.syncStageLabel" in today
 

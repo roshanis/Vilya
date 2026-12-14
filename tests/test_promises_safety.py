@@ -330,8 +330,8 @@ def test_P4_every_optional_extra_starts_off():
     assert "guard switchOn," in policy
 
 
-@pytest.mark.xfail(strict=True, reason="P4 is broken today: the Ambient look is on until turned off "
-                   "(AmbientLook.defaultLook = .ambient). Report for part 4; remove this mark once fixed.")
-def test_P4_the_ambient_look_starts_off():
+def test_P4_the_look_is_a_display_choice_and_ambient_is_the_default():
+    """The owner chose Ambient as the default look (2026-12-14), so P4 no longer counts the look as an extra.
+    Changing the default is a promise change."""
     look = IOS / "RingDiaryCore" / "Sources" / "RingDiaryCore" / "AmbientLook.swift"
-    assert _default(look, r"static let defaultLook = Look\.(\w+)") == "plain"
+    assert _default(look, r"static let defaultLook = Look\.(\w+)") == "ambient"

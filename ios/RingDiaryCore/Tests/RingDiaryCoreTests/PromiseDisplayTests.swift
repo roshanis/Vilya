@@ -87,6 +87,11 @@ final class PromiseDisplayTests: XCTestCase {
             XCTAssertNotEqual(target.title, "Push day")
         }
         XCTAssertNotEqual(DynamicDailyTarget.forDay(readiness: nil, flagged: true).tier, .push)
+        // Part 4: the early-warning nudge counts as "take it easy" too.
+        for r in 0...100 {
+            XCTAssertNotEqual(DynamicDailyTarget.forDay(readiness: r, earlyWarning: true).tier, .push, "nudge, readiness \(r)")
+        }
+        XCTAssertEqual(DynamicDailyTarget.forDay(readiness: 95).tier, .push)
     }
 
     func test_S13_comparedWithYouUsesOnlyYourOwn28DaysBefore() throws {
@@ -109,5 +114,44 @@ final class PromiseDisplayTests: XCTestCase {
         let six = pts(Array(week.dropLast()) + [("2026-11-29", nil)])
         XCTAssertNil(UsualComparison.compute(day: "2026-11-30", score: 85, points: six))
         XCTAssertEqual(UsualComparison.learningLine(day: "2026-11-30", points: six), "Learning your usual: 6 of 7 days")
+    }
+
+    /// P2 (part 4): Privacy mode puts a cover with no number in place of the readings, and the widget's entry
+    /// holds no score while it is on.
+    func test_P2_privacyModeHidesTheReadingsAndTheWidgetsScores() throws {
+        XCTAssertNil(DisplayPreferences.privacyCover(enabled: false))
+        let cover = try XCTUnwrap(DisplayPreferences.privacyCover(enabled: true))
+        XCTAssertEqual(cover.title, "Readings hidden")
+        XCTAssertNil((cover.title + cover.detail).rangeOfCharacter(from: .decimalDigits), "no number on the cover")
+        XCTAssertTrue(cover.detail.contains("Ring > Display"))
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_764_500_000)
+        let example = WidgetSnapshot.example(now: now, calendar: calendar)
+        XCTAssertFalse(example.days.isEmpty)
+        XCTAssertFalse(WidgetMoment.placeholder(for: example))
+        for read in [true, false] {
+            let hidden = WidgetSnapshot.make(summary: nil, todayReadinessNights: 2, nightEnd: now, read: read,
+                                             ringChosen: true, wakeMinute: 450, lastSync: now, lastFullSync: now,
+                                             appExpires: nil, previous: example, now: now, calendar: calendar,
+                                             readingsHidden: true)
+            XCTAssertTrue(hidden.days.isEmpty, "read \(read)")
+            XCTAssertNil(hidden.nightEnd)
+            XCTAssertTrue(WidgetMoment.placeholder(for: hidden))
+            let text = String(decoding: try hidden.encoded(), as: UTF8.self)
+            XCTAssertFalse(text.contains("readiness"), text)
+            XCTAssertFalse(text.contains("sleep\""), text)
+            XCTAssertTrue(text.contains("\"readings_hidden\":true"), text)
+            XCTAssertEqual(try WidgetSnapshot.decode(try hidden.encoded()), hidden)
+        }
+        // Switched off again: the scores come back from the next read, and the field is left out of the file.
+        let shown = WidgetSnapshot.make(summary: nil, todayReadinessNights: nil, nightEnd: nil, read: false,
+                                        ringChosen: true, wakeMinute: 450, lastSync: now, lastFullSync: now,
+                                        appExpires: nil, previous: example, now: now, calendar: calendar)
+        XCTAssertEqual(shown.days, example.days)
+        XCTAssertFalse(String(decoding: try shown.encoded(), as: UTF8.self).contains("readings_hidden"))
+        // An entry written before the field existed reads as not hidden.
+        XCTAssertNil(try WidgetSnapshot.decode(try example.encoded()).readingsHidden)
     }
 }

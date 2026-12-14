@@ -1171,6 +1171,9 @@ final class RingSyncModel: ObservableObject {
     /// already holds: the last summary read that worked, whether a ring is chosen, the wake time, the last
     /// syncs and when the app stops opening. Before any read worked since launch, the entry this install wrote
     /// keeps its days and night end (`WidgetSnapshot.make`). Never in sample mode.
+    /// Called when Privacy mode is switched (Ring tab > Display), so the widget follows it at once (P2).
+    func privacyModeChanged() { publishWidget() }
+
     private func publishWidget() {
         guard !isDemo else { return }
         let snap = lastPhoneSnapshot
@@ -1178,7 +1181,8 @@ final class RingSyncModel: ObservableObject {
             summary: snap?.summary, todayReadinessNights: snap?.todayReadinessNights, nightEnd: snap?.night.end,
             read: snap != nil, ringChosen: pinStore.load() != nil, wakeMinute: wakeMinute, lastSync: lastSync?.at,
             lastFullSync: log.lastFullSync, appExpires: Self.appExpiryDate, previous: WidgetPublisher.current(),
-            now: Date(), calendar: .current))
+            now: Date(), calendar: .current,
+            readingsHidden: UserDefaults.standard.bool(forKey: DisplayPreferences.privacyModeKey)))
     }
 
     /// The phone's database, for the dashboard's reads (they run on the store's own actor).

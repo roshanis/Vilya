@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The promises in docs/PROMISES.md: the checks that need no extra package.
 
-- the saved random months for the phone (Golden/promises.json) match today's Python (S5);
+- the saved random months for the phone (Golden/promises.json) match today's Python (an internal check, formerly part of S5);
 - fixed examples on both sides of each threshold, with the numbers written out here rather than read
   from the code, so changing a threshold fails a test (S4, N1, N2);
 - docs/PROMISES.md lists every promise the tests check.
@@ -296,10 +296,71 @@ def test_N8_exactly_on_the_limit_counts_for_any_usual(signal, usual, value, off)
     assert (body_drift.compute(DAY, get) is not None) == off
 
 
+# ------------------------------------------------------------------ S12 (part 4, 2026-12-14)
+
+def _nudge_beside_high_readiness(day):
+    """18 usual nights (55 bpm, 40 ms, 35.0 C) on days 10 to 27 back, so the normal range is still
+    learning, then 3 nights at 58 bpm, 40 ms and 35.3 C: Readiness 85 and the nudge (heart rate and
+    temperature). Before the fix the Readiness line said "Good to go." beside "Consider extra rest today"."""
+    def get(d):
+        back = (day - d).days
+        if back < 3:
+            v = (58.0, 40.0, 35.3)
+        elif 10 <= back <= 27:
+            v = (55.0, 40.0, 35.0)
+        else:
+            v = (None, None, None)
+        return {"date": d, "sleep": None, "resting_hr": v[0], "hrv_night": v[1], "temp_night": v[2],
+                "steps": 8000, "active_hours": 6}
+    return get
+
+
+def test_S12_the_nudge_never_sits_beside_good_to_go():
+    import build_dashboard
+    day = date(2026, 11, 30)
+    get = _nudge_beside_high_readiness(day)
+    r = scores.daily(get, day)
+    assert r["readiness"]["score"] == 85
+    assert body_drift.compute(day, get) is not None
+    assert scores.insights({**r, "sleep_raw": None})["readiness"].startswith("Good to go.")  # the old clash
+    # No database: the note's own body rule reads as off, so the nudge alone caps the line.
+    capped = build_dashboard._ease_off(None, day, get)
+    assert capped is True
+    line = scores.insights({**r, "sleep_raw": None}, body_signals=capped)["readiness"]
+    assert not line.startswith("Good to go.")
+
+
+def test_S6_the_note_body_rule_leaves_out_impossible_temperatures(tmp_path):
+    """Antigravity's review of PR 90: the note averaged a 0 C sample into the night (35.4 and 0 -> 17.7)."""
+    import note_facts
+    db = store.connect(tmp_path / "t.db")
+    start, end = datetime(2026, 11, 30, 0, 0), datetime(2026, 11, 30, 7, 0)
+    store.upsert_series(db, "temp", [(datetime(2026, 11, 30, 2, 0), 35.4), (datetime(2026, 11, 30, 3, 0), 0.0)])
+    store.upsert_series(db, "hr", [(datetime(2026, 11, 30, 2, 0), 55.0)])
+    _, temp = note_facts._night_body(db, (start, end))
+    db.close()
+    assert temp == 35.4
+
+
+def test_S3_a_negative_count_is_left_out_not_used():
+    """Antigravity's review of PR 90: -100 steps yesterday made activity balance 63, and a negative stage
+    length was summed into the night. Both are now left out, like a missing reading."""
+    base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": 8000.0, "nights": 14}
+    today = {"resting_hr": 55.0, "hrv_night": 40.0}
+    r = scores.readiness_score(today, base, None, -100)
+    assert "activity_balance" not in r["parts"]
+    assert r["score"] == scores.readiness_score(today, base, None, None)["score"]
+    start = datetime(2026, 11, 30, 0, 0)
+    good = [(start, "light", 300), (start + timedelta(minutes=300), "deep", 60), (start + timedelta(minutes=360), "rem", 90)]
+    night = {"start": start, "end": start + timedelta(minutes=450), "stages": good}
+    odd = {**night, "stages": good + [(start + timedelta(minutes=450), "deep", -45), (start, "awake", -10)]}
+    assert scores.sleep_score(odd) == scores.sleep_score(night)
+
+
 # ------------------------------------------------------------------ S5 and the list itself
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="sum() of floats changed in Python 3.12")
-def test_S5_promise_golden_is_current():
+def test_internal_phone_and_mac_golden_is_current():
     """The phone's PromiseGoldenTests replay these months; the file must match today's Python."""
     r = subprocess.run([sys.executable, "tools/make_promise_golden.py", "--check"], cwd=ROOT)
     assert r.returncode == 0, "run tools/make_promise_golden.py"
