@@ -47,9 +47,12 @@ def test_every_mac_program_is_named_somewhere_in_the_rule():
 def test_the_removed_extras_are_gone():
     for path in ("scripts/auto_sync.sh", "scripts/autosync_install.sh", "scripts/ringsync_launcher.c",
                  "scripts/link_log.sh", "scripts/linklog_install.sh", "scripts/ring_check.sh",
-                 "mac", "reference/dashboard_template.html", "reference/morning_note.py", "reference/doctor.py",
+                 "reference/dashboard_template.html", "reference/morning_note.py", "reference/doctor.py",
                  "reference/export_csv.py", "reference/import_phone_backup.py", "vendor"):
         assert not (ROOT / path).exists(), path
+    # mac/ is now reference/. An older checkout may keep git-ignored __pycache__ there; nothing else.
+    left = [p for p in (ROOT / "mac").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    assert left == [], left
 
 
 def test_contributing_and_readme_say_the_same():
