@@ -1577,15 +1577,26 @@ def test_leftover_temporary_copies_are_removed_only_by_name():
     code = _code(APP / "TempCopiesOnDisk.swift")
     assert code.count("removeItem(") == 1
     assert "TempCopies.leftovers(in: names, prefixes: prefixes)" in code
-    assert "allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.folderPrefix]" in code
+    assert "allPrefixes = [" in code
+    for prefix in ("PhoneBackupFiles.snapshotFolderPrefix", "MacBackupCopy.folderPrefix",
+                   "MacBackupCopy.restoreFolderPrefix", "gzipImportPrefix"):
+        assert prefix in code, prefix
+    assert 'gzipImportPrefix = "ring-import-gz-"' in code
     model = _code(APP / "PhoneBackupModel.swift")
-    assert _body(model, "init()").count("TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)") == 1
+    init_body = _body(model, "init()")
+    assert init_body.count("TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)") == 1
+    assert init_body.count("DoctorReportFiles.removeAll()") == 1
     backup = _function(model, "backUpNow")
     assert (backup.index("removeLeftovers(prefixes: [PhoneBackupFiles.snapshotFolderPrefix])")
             < backup.index("store.writeBackup(day: day)"))
     mac = _code(APP / "MacBackupCopy.swift")
     assert 'static let folderPrefix = "mac-import-"' in mac
+    assert 'static let restoreFolderPrefix = "phone-restore-"' in mac
     assert mac.index("removeLeftovers(prefixes: [folderPrefix])") < mac.index("folderPrefix + UUID().uuidString")
+    assert mac.index("removeLeftovers(prefixes: [restoreFolderPrefix, TempCopiesOnDisk.gzipImportPrefix])") < mac.index("restoreFolderPrefix + UUID().uuidString")
+    page = _code(APP / "DoctorReportPage.swift")
+    # Page open/close must never call removeAll() (each share cleans only its own UUID folder; launch sweeps leftovers).
+    assert page.count("DoctorReportFiles.removeAll()") == 0
     calls = [p.name for p in sorted(APP.glob("*.swift")) if "removeLeftovers(" in _code(p)]
     assert calls == ["MacBackupCopy.swift", "PhoneBackupModel.swift", "TempCopiesOnDisk.swift"]
     assert 'PhoneBackupFiles.snapshotFolderPrefix + UUID().uuidString' in _code(APP / "PhoneRingStore.swift")
@@ -1618,8 +1629,11 @@ def test_ring_folder_is_made_in_one_place_for_these_files():
 
 
 def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
-    # Codex review of PR 61: an empty or damaged today.json in the file never costs the old good summary.
+    # Codex review of PR 61 + D4 read-back check: SummaryCache.write verifies the written file reads back intact,
+    # and an empty or damaged today.json in the file never costs the old good summary.
     summary = _code(APP / "SummaryModel.swift")
+    write = _body(summary, "static func write(_ data: Data) -> Bool")
+    assert "return read() == data" in write
     move = _body(summary, "static func moveOut(of defaults: UserDefaults, key: String)")
     assert "CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood)" in move
     assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
