@@ -286,6 +286,93 @@ public final class RingHistory {
         return balance
     }
 
+    /// Two-week sleep debt, personal sleep need, recovery patterns, circadian phase (L5/M10 + HR nadir),
+    /// and Wake Maintenance Zone sleep gate (`RingScores.SleepDebtModel`). Bulk-preloads up to 98 days
+    /// of sleep sessions and HR/HRV/steps in 3 SQL queries (no per-day queries).
+    public func sleepDebtProfile(for day: RingDay,
+                                 customNeedMinutes: Int? = nil) throws -> RingScores.SleepDebtProfile {
+        let lookback = SleepDebtModel.windowDays + SleepDebtModel.needLookbackDays
+        let startDay = day.adding(days: -lookback) ?? day
+        let sessions = try database.sleepSessions(from: startDay, to: day)
+        var nights: [RingDay: SleepRecord] = [:]
+        nights.reserveCapacity(sessions.count)
+        var earliest = (startDay.adding(days: -1) ?? startDay).midnight
+        for (d, s) in sessions {
+            let record = RingHistory.night(s)
+            nights[d] = record
+            if record.start < earliest { earliest = record.start }
+        }
+        let endExclusive = (day.adding(days: 1) ?? day).midnight
+        let raw = try database.series(kinds: ["hr", "hrv", "steps"], start: earliest, end: endExclusive)
+        let hrSeries = raw["hr"] ?? []
+        let hrvSeries = raw["hrv"] ?? []
+        let stepSeries = raw["steps"] ?? []
+
+        // Hourly step buckets for the last 14 days (for L5/M10 nonparametric circadian rhythm).
+        let circadianStart = day.adding(days: -(SleepDebtModel.windowDays - 1)) ?? startDay
+        var hourlyStepsByDay: [RingDay: [Int]] = [:]
+        for p in stepSeries {
+            let d = p.ts.ringDay
+            guard d >= circadianStart, d <= day, p.value.isFinite, p.value >= 0 else { continue }
+            var hours = hourlyStepsByDay[d] ?? [Int](repeating: 0, count: 24)
+            let h = p.ts.hour
+            if (0..<24).contains(h) { hours[h] += Int(p.value.rounded()) }
+            hourlyStepsByDay[d] = hours
+        }
+
+        // Binary-search slice helper over sorted SeriesPoint arrays.
+        func slice(_ list: [SeriesPoint], from lo: WallMinute, to hi: WallMinute) -> ArraySlice<SeriesPoint> {
+            guard !list.isEmpty, lo < hi else { return [] }
+            var a = 0, b = list.count
+            while a < b {
+                let m = (a + b) / 2
+                if list[m].ts < lo { a = m + 1 } else { b = m }
+            }
+            var c = a, d = list.count
+            while c < d {
+                let m = (c + d) / 2
+                if list[m].ts < hi { c = m + 1 } else { d = m }
+            }
+            return list[a..<c]
+        }
+
+        return SleepDebtModel.compute(day: day, customNeedMinutes: customNeedMinutes) { d in
+            let night = nights[d]
+            let winStart = night?.start ?? d.midnight
+            let winEnd = night?.end ?? (d.midnight.adding(minutes: 7 * 60) ?? d.midnight)
+
+            let hrSlice = slice(hrSeries, from: winStart, to: winEnd)
+            let validHR = hrSlice.filter { $0.value.isFinite && $0.value >= 30 && $0.value <= 180 }
+            let restingHR: Double?
+            if validHR.isEmpty {
+                restingHR = nil
+            } else {
+                let sorted = validHR.map(\.value).sorted()
+                let lowest = Array(sorted.prefix(3))
+                restingHR = lowest.count == 3 ? lowest[1] : lowest.reduce(0, +) / Double(lowest.count)
+            }
+            // HR nadir minute: first time inside a real sleep record reaching the lowest valid HR.
+            let nadirMinute: Int?
+            if night != nil, let lowest = validHR.min(by: { $0.value < $1.value }) {
+                nadirMinute = lowest.ts.minuteOfDay
+            } else {
+                nadirMinute = nil
+            }
+
+            let hrvSlice = slice(hrvSeries, from: winStart, to: winEnd)
+            let validHRV = hrvSlice.map(\.value).filter { $0.isFinite && $0 > 0 }
+            let hrvNight: Double? = validHRV.isEmpty ? nil : validHRV.reduce(0, +) / Double(validHRV.count)
+
+            return SleepDebtDayInput(
+                sleep: night,
+                restingHR: restingHR,
+                hrvNight: hrvNight,
+                hrNadirMinute: nadirMinute,
+                hourlySteps: hourlyStepsByDay[d]
+            )
+        }
+    }
+
     /// `build_dashboard._intraday`: the day's series from 18:00 the evening before to midnight after,
     /// its steps per clock hour and its calories.
     public func intraday(for day: RingDay) throws -> DayIntraday {

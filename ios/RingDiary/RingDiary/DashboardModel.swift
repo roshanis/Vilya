@@ -1,5 +1,6 @@
 import Foundation
 import RingDiaryCore
+import RingKit
 
 /// The phone's dashboard on the Today screen: which day is chosen, and what the cards show for it.
 /// Every read runs on PhoneRingStore's actor, off the main thread, and the store keeps what it worked
@@ -129,6 +130,20 @@ final class DashboardModel: ObservableObject {
     var shownPage: DayPage? {
         guard let page, page.iso == selected else { return nil }
         return page
+    }
+
+    /// Recomputes the two-week Sleep balance profile on the shown page when the user changes their
+    /// sleep need target inside the Sleep balance details sheet.
+    func updateSleepDebt(for iso: String, customNeedMinutes: Int?, store: PhoneRingStore?) async -> SleepDebtProfile? {
+        guard let store,
+              let updated = try? await store.sleepDebtProfile(for: iso, customNeedMinutes: customNeedMinutes) else {
+            return nil
+        }
+        if var current = page, current.iso == iso {
+            current.sleepDebt = updated
+            page = current
+        }
+        return updated
     }
 
     /// Which install of the app worked a score out: the app binary's date, since every build carries the

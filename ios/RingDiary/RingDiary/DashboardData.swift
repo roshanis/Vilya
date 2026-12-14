@@ -141,6 +141,9 @@ struct DayPage: Sendable, Equatable {
     /// Sleep debt and regularity over the 7 nights up to this day; set by the store after the page is
     /// built (nil in sample pages and when the read failed).
     var balance: SleepBalance? = nil
+    /// Two-week Sleep balance, anti-drift personal sleep need, circadian rhythm and recovery profile;
+    /// set by the store after the page is built (nil when the read failed).
+    var sleepDebt: SleepDebtProfile? = nil
     /// Today's page only: the hourly steps of the 14 days before, for the step pace line; set by the store.
     var stepHistory: [HourlyStepDay]? = nil
     /// The morning note's body rule for this day (`DashboardDay.bodySignals`): no bedtime line then.

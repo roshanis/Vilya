@@ -480,6 +480,8 @@ actor PhoneRingStore {
         let entry = try cachedEntry ?? store.dashboardDay(for: day)
         var page = DayPage(entry, intraday: try store.intraday(for: day))
         page.balance = try? store.sleepBalance(for: day)
+        let customNeed = UserDefaults.standard.integer(forKey: SleepDebtPreferences.customNeedKey)
+        page.sleepDebt = try? store.sleepDebtProfile(for: day, customNeedMinutes: customNeed > 0 ? customNeed : nil)
         if day == PhoneRingStore.wallNow().minute.ringDay, page.hourly != nil {
             // Today's step pace is worked out on the card, through the last whole hour before the
             // steps were read (`ActivityCard.stepPace`); the store gives it the 14 days before.
@@ -493,6 +495,17 @@ actor PhoneRingStore {
         }
         if !syncing { pageCache[iso] = page }
         return page
+    }
+
+    /// Recomputes the two-week Sleep balance profile for `iso` using a chosen custom sleep need
+    /// (`nil` = Automatic) and clears cached pages so every day reflects the updated target.
+    /// Read-only. Refused (`busy`) while a sync runs, like `weekReview` and `reportMetrics`.
+    func sleepDebtProfile(for iso: String, customNeedMinutes: Int?) throws -> SleepDebtProfile? {
+        guard !syncing else { throw StoreError.busy }
+        guard let day = RingDay(iso: iso) else { return nil }
+        let profile = try history.sleepDebtProfile(for: day, customNeedMinutes: customNeedMinutes)
+        pageCache = [:]
+        return profile
     }
 }
 

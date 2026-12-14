@@ -819,6 +819,11 @@ struct LastNightCard: View {
     /// The Ring tab's wake-up time on today's page, nil on any other day: "Tonight's bedtime" shows only
     /// with it.
     var wakeMinute: Int? = nil
+    /// Whether the Sleep balance sheet may read local morning check-ins (false in sample mode).
+    var readsCheckIns: Bool = false
+    /// Recomputes the two-week Sleep balance profile when the person changes their sleep need target.
+    var recomputeSleepDebt: ((Int?) async -> SleepDebtProfile?)? = nil
+    @State private var showingSleepBalance = false
     @ScaledMetric(relativeTo: .body) var chartHeight: CGFloat = 160
     @ScaledMetric(relativeTo: .body) var hrHeight: CGFloat = 160
     /// The width of a night chart's clock label ("02:00"), grown with the text size as the label's
@@ -915,6 +920,7 @@ struct LastNightCard: View {
                            symbol: "moon.zzz")
             }
             if let balance = page.balance { sleepBalance(balance) }
+            if let profile = page.sleepDebt { sleepBalanceDetailsRow(profile) }
             if let bedtime = tonightBedtime { bedtimeModule(bedtime) }
             overnightHeartRate
         }
@@ -981,6 +987,30 @@ struct LastNightCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sleep debt and regularity")
         .accessibilityValue(SleepBalanceWording.spoken(debt: b.debtMinutes, regularity: b.regularity, nights: b.nights))
+    }
+
+    /// Button opening the two-week Sleep balance and body-clock details sheet.
+    private func sleepBalanceDetailsRow(_ profile: SleepDebtProfile) -> some View {
+        Button {
+            showingSleepBalance = true
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Label(SleepDebtWording.buttonTitle, systemImage: "moon.stars")
+                    .font(DashFont.body.weight(.medium))
+                    .foregroundStyle(Ink.primary)
+                Spacer(minLength: Space.s)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Ink.secondary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $showingSleepBalance) {
+            SleepDebtDetailSheet(profile: profile, readsCheckIns: readsCheckIns, recompute: recomputeSleepDebt)
+        }
     }
 
     /// "22:59 → 05:35 · 6 h 36 m in bed": the whole night, awake minutes included (the morning note's

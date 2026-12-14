@@ -430,7 +430,14 @@ struct TodayView: View {
             .id("Activity")
             // The Ring tab's wake-up time, for today's bedtime line only.
             FoldCard(key: "night", alwaysOpen: open) {
-                LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil)
+                LastNightCard(
+                    page: page,
+                    wakeMinute: isToday ? ring.wakeMinute : nil,
+                    readsCheckIns: !ring.isDemo,
+                    recomputeSleepDebt: { custom in
+                        await dash.updateSleepDebt(for: page.iso, customNeedMinutes: custom, store: ring.dashboardStore)
+                    }
+                )
             }
             .id("night")
             FoldCard(key: "vitals", alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
@@ -1123,7 +1130,7 @@ private struct DailyTimelineCard: View {
 
 // MARK: - Morning check-in
 
-private enum MorningCheckInStore {
+enum MorningCheckInStore {
     static func url() throws -> URL {
         let fm = FileManager.default
         let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
