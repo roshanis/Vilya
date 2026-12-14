@@ -1,8 +1,12 @@
 # Changelog
 
-All notable changes to this project are recorded in this file. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project has no numbered releases yet.
+All notable changes to this project are recorded in this file. The layout follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each release has its own heading and a tag of the same number (`v0.2.0`); new entries go under "Unreleased". The first tag, `v0.1.0` (2026-12-13), was made before this file had release headings, so its entries are part of 0.2.0.
 
 ## Unreleased
+
+## 0.2.0 - 2026-12-14
+
+The second tagged release, and the first with a heading here. App version 0.2.0 (`MARKETING_VERSION`).
 
 ### Added
 
