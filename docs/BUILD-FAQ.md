@@ -12,7 +12,7 @@ Questions people ask about the app and how it was built, with short answers. Num
 
 **What does the app do?** Readiness, Sleep and Activity scores out of 100, each with a one-line reason. Sleep stages, sleep debt, and 7 and 30 day trends against your own normal. Also a widget, Apple Health export, a signal meter to find the ring, backups, and a notice when 3 nights in a row are off your usual.
 
-**What's the guiding principle?** Compare each person with their own history. Resting heart rate, HRV, skin temperature and sleep are measured against your own usual. With a cheap sensor, the change from your normal is more useful than the raw number.
+**What's the guiding principle?** Compare each person with their own history. Resting heart rate, HRV, skin temperature and sleep timing are measured against your own usual. The Sleep score's 7 to 9 hours and the 10,000 steps are still fixed targets. With a cheap sensor, the change from your normal is more useful than the raw number.
 
 **How does the phone talk to the ring?** Bluetooth Low Energy. Commands are 16-byte packets, and history comes back in longer replies. The format isn't officially published. We used public protocol notes and our own tests, and wrote it up in `docs/PROTOCOL.md`.
 
@@ -32,7 +32,7 @@ Questions people ask about the app and how it was built, with short answers. Num
 | --- | --- |
 | Claude coordinator | Talks with me, keeps the plan and project notes, starts a thread per task |
 | Claude threads | One per feature; write code, tests and docs; open and merge pull requests |
-| Google Antigravity | Opens pull requests; can't merge |
+| Google Antigravity | Opens and reviews pull requests; can't merge |
 | Codex and Gemini | Review pull requests. Codex also opens them. Claude merges after the reviews |
 | Claude on my Mac (Remote Control) | Builds the app, takes Simulator screenshots, installs it on my iPhone |
 
@@ -89,7 +89,7 @@ The $99 a year developer account would make the signature last a year.
 - Changes to the commands sent to the ring, or to Bluetooth behaviour, need my OK.
 - Merges to main need my OK.
 
-**How do you protect the ring?** Only approved commands are sent to it, and each one is logged. Some commands can change how the ring pairs or leave a sensor on, so they're never sent.
+**How do you protect the ring?** Only approved commands are sent to it. Some commands can change how the ring pairs or leave a sensor on, so they're never sent.
 
 **How do you test without a ring?** With recorded and made-up replies. Every raw reply from the ring is saved before decoding, so the decoder can re-read old nights after a fix. Recordings from my own ring never go in the repo.
 
@@ -108,7 +108,7 @@ The biggest one: for 2 days the ring would not connect. We were working with the
 
 ## Privacy, accuracy and wellness
 
-**Where does my data go?** It stays on your phone. There's no account and no server. Data only leaves if you turn something on: Apple Health export, a backups folder you choose (which can be in iCloud Drive), or a doctor report you share yourself.
+**Where does my data go?** It stays on your phone. There's no account and no server. Data only leaves if you turn something on: Apple Health export, a backups folder you choose (which can be in iCloud Drive), or a doctor report or plain data file you share yourself.
 
 **What does Claude see in the morning note?** Nothing from the phone. The phone's note uses fixed rules. Earlier I tried a Claude note from the Mac with my own key. It got a few phrases about the night, without the numbers. That Mac feature is removed.
 
@@ -126,9 +126,10 @@ The biggest one: for 2 days the ring would not connect. We were working with the
 
 **Is it open source?** Yes, MIT, at github.com/roshanis/vilya. Pull requests are welcome. See `CONTRIBUTING.md`.
 
+**What was added last?** A report for your doctor: pick 30, 60 or 90 days and the phone makes a PDF and a FHIR file (the standard format for health records).
+
 **What's next?**
 
-- Doctor report: pick 30, 60 or 90 days and the phone makes a PDF and a FHIR file (the standard format for health records). Built, now in the app.
 - TestFlight for friends and family.
 - Counting reps (squats, push-ups) from the ring's motion sensor.
 - A way to ask questions about your own data, using your own API key.
