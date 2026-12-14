@@ -32,7 +32,8 @@ NEW_TEXTS = (PRIVACY_SENTENCE, PRIVACY_STORAGE, IPHONE_READS, IPHONE_BULLET, CHA
 
 
 def _unreleased(section: str) -> str:
-    unreleased = CHANGELOG[CHANGELOG.index("## Unreleased"):]
+    # These entries were released in 0.2.0, so they are read from that release's part.
+    unreleased = CHANGELOG[CHANGELOG.index("## 0.2.0 - "):]
     unreleased = unreleased[:unreleased.index("\n## ", 1)] if "\n## " in unreleased[1:] else unreleased
     part = unreleased[unreleased.index(f"### {section}\n"):]
     return part[:part.index("\n### ", 1)] if "\n### " in part[1:] else part
