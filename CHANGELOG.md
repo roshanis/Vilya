@@ -169,6 +169,8 @@ The second tagged release, and the first with a heading here. App version 0.2.0 
 
 ### Fixed
 
+- iPhone app (data & temp-file safety, `D4` & `D5`): `SummaryCache.write(_:)` now reads the written file back through `CappedRead` and checks byte equality before returning `true`, so `moveOut` never deletes the old UserDefaults summary unless the new file verified intact (`SummaryModel.swift`); launch-time temp cleanup (`TempCopiesOnDisk.allPrefixes` + `PhoneBackupModel.init()`) now also sweeps leftover `phone-restore-<UUID>` and `ring-import-gz-<UUID>` folders and any abandoned `Ring report/` temp folder; `DoctorReportPage` no longer calls `DoctorReportFiles.removeAll()` in `.onAppear`/`.onDisappear` so opening or closing the page can never remove another share's files mid-share. No ring commands, storage schema, or scores changed.
+
 - iPhone app: choosing a different ring (or forgetting the ring) now clears what the app remembered about the old ring: its sync log ("already read last night"), last sync, battery level and overnight-logging state. So the new ring's first sync reads its whole history and turns on overnight logging. The ring history in the database is kept. Choosing the same ring again clears nothing.
 - iPhone app: the battery level on the Ring tab keeps the time it was really measured. A sync that got no battery reply no longer shows an older level as new; the time is shown beside it.
 - iPhone app: the top bar says "Yesterday" (or the day) for an older Mac summary once the page has scrolled, as the page header does; tapping the widget opens the phone's own days when the phone has data; and pull to refresh keeps spinning until the sync has finished. From Antigravity's PR 12.

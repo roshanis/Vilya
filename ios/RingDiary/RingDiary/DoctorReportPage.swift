@@ -154,7 +154,6 @@ struct DoctorReportPage: View {
             }
         }
         .onAppear {
-            DoctorReportFiles.removeAll()
             report.load(store: ring.dashboardStore)
         }
         .onChange(of: report.length) { _, _ in report.load(store: ring.dashboardStore) }
@@ -164,7 +163,6 @@ struct DoctorReportPage: View {
         }
         .onDisappear {
             report.cancel()
-            DoctorReportFiles.removeAll()
         }
     }
 
@@ -318,8 +316,9 @@ final class DoctorReportModel: ObservableObject {
     }
 }
 
-/// The report's two temporary files, in their own folder in the app's temporary directory, protected while
-/// the phone is locked, and removed after sharing and whenever the report page opens or closes.
+/// The report's temporary files, each share request in its own UUID folder in the app's temporary directory,
+/// protected while the phone is locked. Each share removes only its own folder when done or cancelled; leftovers
+/// from a killed run are swept once at the next launch.
 enum DoctorReportFiles {
     static var folder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("Ring report", isDirectory: true)
@@ -359,7 +358,7 @@ enum DoctorReportFiles {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    /// Removes every request's folder (the page opening or closing).
+    /// Removes every request's folder (called once at app launch to clear leftovers from an interrupted run).
     static func removeAll() {
         try? FileManager.default.removeItem(at: folder)
     }
