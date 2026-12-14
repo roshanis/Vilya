@@ -51,7 +51,8 @@ A pull request without these is sent back or reworked before it merges.
 "every score is 0 to 100 or blank" and "the nudge never shows before 3
 nights in a row"): scores, the nudge, ring safety, your data, privacy,
 display and wording. `tests/test_promises.py`,
-`tests/test_promises_fixed.py` and the phone's `Promise*Tests` check
+`tests/test_promises_fixed.py`, `tests/test_promises_safety.py` and the phone's
+`Promise*Tests` (plus any phone test whose name starts with a promise, such as `test_D3_…`) check
 them. A promise without a test yet is on the page's "Waiting for their
 tests" line; a new feature adds its promise and its test.
 

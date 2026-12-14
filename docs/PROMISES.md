@@ -15,8 +15,22 @@ on purpose needs the repository owner's OK, and this page must change in the sam
 
 How the scores themselves are worked out is in [SCORES.md](SCORES.md).
 
-Waiting for their tests: N10, R1-R3, D1-D7, P1-P4, V1-V5, W1. (The next pull requests add them;
-N10 and D6 once the early-warning notice and the plain data export are merged.)
+Waiting for their tests: N10, P2, V1-V5, W1. (The next pull requests add them; P2 and V1 to V5 need
+the app on screen.)
+
+Broken today, to be fixed after the owner's OK (each has a test marked as an expected failure, or a
+note here until it has one):
+
+- **P4**: the Ambient look is on until you turn it off (`AmbientLook.defaultLook`).
+- **D5**: each doctor report share removes only its own files, but the report page still clears every
+  report's files when it opens or closes (which can remove another share's files mid-share), and
+  nothing clears them at the next launch. A restore stopped
+  midway (the app closed or killed) can leave its unlocked copy (`phone-restore-<id>`) or its
+  unzipped copy (`ring-import-gz-<id>`) behind: the launch clean-up (`TempCopiesOnDisk`) removes only
+  backup and Mac-import copies.
+- **D4**: moving the cached summary out of the settings removes the old copy once the write succeeds,
+  without reading the new file back; a summary over the 1 MB read limit would be written, then refused
+  when read, and the old copy would be gone.
 
 ## The scores (Sleep, Activity, Readiness)
 
@@ -129,6 +143,9 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 |---|---|---|
 | S1 to S8, S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
 | S8 (the chart), S11 to S13 | | `PromiseDisplayTests` (RingDiaryCore) |
+| R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
+| D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4, D5, D7 wording), `PromiseExportTests` (D6) |
+| P1, P3, P4 | `tests/test_promises_safety.py` | |
 
 The random months come from `tools/make_promise_golden.py`. After a deliberate change to
 `mac/scores.py` or `mac/body_drift.py`, run it again so the saved months match, and check the phone's copy

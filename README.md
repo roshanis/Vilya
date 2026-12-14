@@ -180,7 +180,7 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Python + Swift module layout and cross-language golden parity tests |
 | [docs/IPHONE.md](docs/IPHONE.md) | Building, installing, and using the native iPhone app and widget |
 | [docs/SCORES.md](docs/SCORES.md) | Exact formulas for Sleep, Readiness, Activity, usual ranges, sleep debt, weekly review, daily tags, and check-ins |
-| [docs/PROMISES.md](docs/PROMISES.md) | The 42 rules Vilya must always keep (scores, early-warning nudge, ring safety, your data, privacy, display, wording) and the tests that check them |
+| [docs/PROMISES.md](docs/PROMISES.md) | The 42 rules Vilya must always keep (scores, early-warning nudge, ring safety, your data, privacy, display, wording), the tests that check them, and the promises broken today |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Colmi R09 BLE GATT services, UART/V2 framing, and command bytes |
 | [docs/EXPORT.md](docs/EXPORT.md) | The plain daily data export (JSON and CSV, version 1): fields, units and limits |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Data locations, iCloud / HealthKit / morning-note disclosures, and what to strip before sharing |
