@@ -149,8 +149,12 @@ def test_S4_readiness_waits_for_enough_nights(seed, keep_days):
             hist = [get(d - timedelta(days=i)) for i in range(1, 15)]
 
             def seen(key):
-                return sum(1 for h in hist if h.get(key) is not None)
-            # Still learning while no body reading has 3 nights in the 14 days before.
+                # A body reading of 0, below 0 or not a real number is a missing night (S6); steps of
+                # 0 still count as a day of steps.
+                if key == "steps":
+                    return sum(1 for h in hist if h.get(key) is not None)
+                return sum(1 for h in hist if _valid(h.get(key)))
+            # Still learning while no body reading has 3 usable nights in the 14 days before.
             learning = all(seen(k) < 3 for k in ("resting_hr", "hrv_night", "temp_night"))
             assert r["calibrating"] == learning
             # Activity balance waits for a week of steps, and for yesterday's steps.
