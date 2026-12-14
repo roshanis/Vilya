@@ -21,6 +21,8 @@ screen.)
 Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a test marked as an expected failure, or a
 note here until it has one):
 
+- **P1**: switching off "Export steps" (or "Export sleep") stops the next transfer to Apple Health,
+  but a transfer already running finishes sending that kind's days (fixed in Codex's PR 110).
 - **D3**: a backup is checked before it is saved, but the next one is skipped when the folder holds
   a file of the same name and size as the last good copy, without reading that file again; a file
   damaged in the folder at the same size would count as good.
@@ -148,7 +150,7 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 | S8 (the chart), S11 to S13 | `tests/test_promises_fixed.py` (S12: the nudge caps Readiness's line) | `PromiseDisplayTests` (RingDiaryCore), `PromiseScoreTests.test_S12_…` (the nudge caps Readiness's line) |
 | R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
 | D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4 incl. the read-back, D5 incl. a restore's copies, D7 wording), `PromiseExportTests` (D6, incl. 0 and below left empty) |
-| P1, P3, P4 | `tests/test_promises_safety.py` | `HealthExporterTests.test_P1_…` (a kind switched off mid-run is not sent) |
+| P1, P3, P4 | `tests/test_promises_safety.py` | |
 | P2 | `tests/test_privacy_mode_switch.py` (Today and Trends draw the cover, not the readings) | `PromiseDisplayTests.test_P2_…` (the cover has no number; the widget's entry holds no score) |
 
 ## Internal checks (not promises)

@@ -12,20 +12,6 @@ public enum HealthShareStatus: Sendable {
     case notAsked, allowed, refused
 }
 
-/// The per-kind switches ("Export sleep", "Export steps") checked at each write, not only when a run starts
-/// (promise P1): a kind switched off while a run is going is not sent. The writer throws `SwitchedOff`, so the
-/// run stops like a failed one (its marks stay) and the next run leaves that kind out.
-public enum HealthKindGate {
-    public struct SwitchedOff: Error, Equatable {
-        public let kind: HealthKind
-    }
-
-    /// Throws `SwitchedOff` for the first of `kinds` whose switch is off.
-    public static func check(_ kinds: [HealthKind], enabled: (HealthKind) -> Bool) throws {
-        if let off = kinds.first(where: { !enabled($0) }) { throw SwitchedOff(kind: off) }
-    }
-}
-
 /// Where an export run saves and deletes samples.
 public protocol HealthWriting: Sendable {
     /// Whether this app may write samples of `kind`.

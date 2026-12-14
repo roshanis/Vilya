@@ -58,17 +58,13 @@ struct ForegroundOnlyWriter: HealthWriting {
         return base.status(kind)
     }
 
-    /// A kind switched off while a run was already going is not sent (promise P1): the run stops like a
-    /// failed one, its marks stay, and the next run leaves that kind out. The same for `delete`.
     func save(_ samples: [HealthSample]) async throws {
         guard await mayWrite() else { throw NotInForeground() }
-        try HealthKindGate.check(samples.map(\.kind), enabled: isKindEnabled)
         try await base.save(samples)
     }
 
     func delete(syncIDs: [String], kind: HealthKind) async throws -> Int {
         guard await mayWrite() else { throw NotInForeground() }
-        try HealthKindGate.check([kind], enabled: isKindEnabled)
         return try await base.delete(syncIDs: syncIDs, kind: kind)
     }
 

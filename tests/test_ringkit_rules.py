@@ -352,13 +352,11 @@ def test_health_export_runs_only_in_the_foreground():
     assert body(runner, "    func save(_ samples: [HealthSample]) async throws {\n") == (
         "    func save(_ samples: [HealthSample]) async throws {\n"
         "        guard await mayWrite() else { throw NotInForeground() }\n"
-        "        try HealthKindGate.check(samples.map(\\.kind), enabled: isKindEnabled)\n"
         "        try await base.save(samples)\n"
         "    }\n")
     assert body(runner, "    func delete(syncIDs: [String], kind: HealthKind) async throws -> Int {\n") == (
         "    func delete(syncIDs: [String], kind: HealthKind) async throws -> Int {\n"
         "        guard await mayWrite() else { throw NotInForeground() }\n"
-        "        try HealthKindGate.check([kind], enabled: isKindEnabled)\n"
         "        return try await base.delete(syncIDs: syncIDs, kind: kind)\n"
         "    }\n")
     assert body(runner, "    func deleteAllFromThisApp(_ kind: HealthKind, knownIDs: [String]) async throws -> Int {\n") == (
