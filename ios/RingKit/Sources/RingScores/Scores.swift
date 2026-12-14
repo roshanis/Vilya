@@ -1,8 +1,8 @@
-// RingScores: the three daily scores (Sleep, Readiness, Activity), version 2.
+// RingScores: the three daily scores (Sleep, Readiness, Activity), version 2.1.
 // Source of truth: scores.py, described in docs/SCORES.md. Transparent heuristics, not the
 // algorithm of any ring maker. Same arithmetic as the Mac, operation for operation.
 // Version 2 changed only Readiness's HRV and resting heart rate contributors: the 7-night average
-// against the person's normal range (`Scores.normalRange`), with version 1 as the fallback.
+// against the person's normal range (`Scores.normalRange`), with a 14-day baseline while learning.
 import Foundation
 import RingTime
 
@@ -58,7 +58,7 @@ public enum NormalRangeState: String, Equatable, Sendable {
 public enum ContributorMethod: String, Equatable, Sendable {
     /// The 7-night average against the normal range.
     case normalRange = "normal_range"
-    /// Version 1 while the range is learning: last night against the 14-day baseline.
+    /// While the range is learning, compare last night against the 14-day baseline.
     case fourteenDay = "14_day"
 }
 
@@ -464,15 +464,10 @@ public enum Scores {
 
     /// `scores.readiness_score`. `sleep` is the day's Sleep score; `previousSteps` the day before's steps.
     /// With `ranges`, an established range (below, within, above) scores its contributor, a missing
-    /// night leaves it out, and a learning range keeps version 1; without, the result is version 1.
+    /// night leaves it out, and a learning or absent range uses the 14-day comparison.
     public static func readinessScore(today: DayMetrics, baseline: Baseline, sleep: Int?,
                                       previousSteps: Int?, ranges: ReadinessRanges? = nil,
                                       tempTolerance: Double? = nil) -> ReadinessScore {
-        func rel(_ v: Double?, _ b: Double?, _ goodDir: Double, _ span: Double) -> PyNum? {
-            guard let v = bodyValue(v), let b = bodyValue(b) else { return nil }
-            let delta = (v - b) * goodDir   // positive = better than baseline
-            return .float(clamp(85 + delta / span * 15))
-        }
         var temp: PyNum?
         if let t = bodyValue(today.tempNight), let b = bodyValue(baseline.tempNight) {
             let tol = tempTolerance ?? tempTolDefault
@@ -488,8 +483,15 @@ public enum Scores {
                 balance = .float(clamp(100 - deviation * 60))
             }
         }
-        var restingPart = rel(today.restingHR, baseline.restingHR, -1, 3)   // 3 bpm below -> 100
-        var hrvPart = rel(today.hrvNight, baseline.hrvNight, 1, 5)            // 5 ms above -> 100
+        var restingPart: PyNum?
+        if let value = bodyValue(today.restingHR), let usual = bodyValue(baseline.restingHR) {
+            restingPart = .float(clamp(85 + (usual - value) / 3 * 15))
+        }
+        // S10. A 12.5% drop costs 15 points at any baseline, preserving the 40 to 35 ms example.
+        var hrvPart: PyNum?
+        if let value = bodyValue(today.hrvNight), let usual = bodyValue(baseline.hrvNight) {
+            hrvPart = .float(clamp(85 + (value / usual - 1) * 120))
+        }
         var outRanges: ReadinessRanges?
         if var r = ranges {
             func apply(_ status: inout NormalRangeStatus, _ part: inout PyNum?) {

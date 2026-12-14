@@ -18,13 +18,6 @@ How the scores themselves are worked out is in [SCORES.md](SCORES.md).
 Waiting for their tests: N10, V1-V5, W1. (The next pull requests add them; V1 to V5 need the app on
 screen.)
 
-Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a test marked as an expected failure, or a
-note here until it has one):
-
-- **S10**: for the first 3 to 20 nights, before the normal range is ready, HRV is compared in plain
-  milliseconds (5 ms below usual costs the same at 25 ms as at 80 ms), so the same 20 % drop scores
-  70 for one person and 37 for another.
-
 ## The scores (Sleep, Activity, Readiness)
 
 - **S1** Every score, and every part that makes up a score, is a whole number from 0 to 100, or
