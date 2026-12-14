@@ -358,7 +358,7 @@ extension RingSyncModel {
         armIfDue()
     }
 
-    func armIfDue() {
+    private func armIfDue() {
         armTimer?.cancel()
         armTimer = nil
         // Never arm what could not be used: without the database a connection would only be let go again.
@@ -383,7 +383,7 @@ extension RingSyncModel {
         }
     }
 
-    func scheduleBackgroundRefresh() {
+    private func scheduleBackgroundRefresh() {
 #if canImport(BackgroundTasks)
         guard pinStore.load() != nil else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: RingBackground.refreshTaskID)

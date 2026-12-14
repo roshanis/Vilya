@@ -102,7 +102,7 @@ extension RingSyncModel {
 
     /// Resets device-specific sync, battery and logging state when switching to a different physical ring
     /// or forgetting the current ring. Historical wellness data in `ring.db` is untouched.
-    func resetDeviceSyncState() {
+    private func resetDeviceSyncState() {
         log = PhoneSyncLog()
         saveLog()
         lastSync = nil

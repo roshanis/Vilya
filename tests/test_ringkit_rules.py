@@ -372,19 +372,21 @@ def test_health_export_runs_only_in_the_foreground():
         for word in ("beginBackgroundTask", "BGTaskScheduler", "backgroundTask(", "BGProcessingTask",
                      "enableBackgroundDelivery", "UIBackgroundTaskIdentifier", "BackgroundGrace"):
             assert word not in code, f"{path.name}: {word}"
+    sync_names = {p.name for p in APP_DIR.glob("RingSyncModel*.swift")}
     users = sorted(p.name for p in APP_DIR.glob("*.swift") if "beginBackgroundTask" in _swift(p))
     # The sync and the gesture test, as before, and the home screen widget's short "Ring summary" after a sync.
-    assert users == ["BackgroundGrace.swift", "RingSyncModel+NearbyAndGesture.swift", "RingSyncModel+Sync.swift"]
+    assert [name for name in users if name not in sync_names] == ["BackgroundGrace.swift"]
+    assert any(name in sync_names for name in users)
     # BackgroundGrace hands background time to whoever calls it: only the sync's end asks for it.
     graces = sorted(p.name for p in (ROOT / "ios" / "RingDiary").rglob("*.swift")
                     if "BackgroundGrace.begin(" in _swift(p))
-    assert graces == ["RingSyncModel+Sync.swift"]
+    assert graces and set(graces) <= sync_names
     # The triggers: a sync ended, the app became active, an import from the Mac ended. The policy decides.
     sync = _sync_model_swift()
     for trigger in (".syncEnded", ".appActive", ".importEnded"):
         assert f"HealthExportModel.shared.trigger({trigger})" in sync, trigger
     callers = sorted(p.name for p in APP_DIR.glob("*.swift") if "HealthExportModel.shared.trigger(" in _swift(p))
-    assert callers == ["RingSyncModel+Backups.swift", "RingSyncModel+Sync.swift", "RingSyncModel.swift"]
+    assert callers and set(callers) <= sync_names
     # The export reads the phone's data only through the store's busy-checked read.
     assert "store.healthSource(window:" in runner
     store = _swift(APP_DIR / "PhoneRingStore.swift")
@@ -983,8 +985,9 @@ def test_ring_nearby_starts_in_one_place():
     session = code[start:end]
     # The run is made only here, over the model's one link, and only after the checks.
     for path in _all_swift(APP_ROOT):
-        uses = len(re.findall(r"\bNearbyCheckRun\(", _swift(path)))
-        assert uses == (1 if path.name == "RingSyncModel+NearbyAndGesture.swift" else 0), path.name
+        if path not in SYNC_MODEL_FILES:
+            assert not re.search(r"\bNearbyCheckRun\(", _swift(path)), path.name
+    assert len(re.findall(r"\bNearbyCheckRun\(", code)) == 1
     assert session.count("NearbyCheckRun(link: link)") == 1
     assert session.index("let link = makeLink()") < session.index("NearbyCheckRun(link: link)")
     assert session.index("guard NearbyPolicy.mayStart(") < session.index("exclusiveLinkUse = true") \

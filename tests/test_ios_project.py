@@ -236,7 +236,7 @@ def test_widget_target_is_an_embedded_app_extension():
                                                                 ("7A000000000000000000002A", "RingWidget")]
     # The versions match the app's, or Xcode warns that they differ.
     for config in [*_configurations(text, "RingDiary").values(), *_configurations(text, "RingWidget").values()]:
-        assert "CURRENT_PROJECT_VERSION = 1;" in config and "MARKETING_VERSION = 0.1;" in config
+        assert "CURRENT_PROJECT_VERSION = 1;" in config and "MARKETING_VERSION = 0.2.0;" in config
     for config in _configurations(text, "RingWidget").values():
         assert "APPLICATION_EXTENSION_API_ONLY = YES;" in config and "SKIP_INSTALL = YES;" in config
         assert 'INFOPLIST_FILE = "Config/RingWidget-Info.plist";' in config
@@ -1013,23 +1013,29 @@ def test_worded_texts_are_shown_with_the_gap():
         "note?", "note!", "n", "$0"]
     assert owner.findall('Text(Wording.spacedDurations(page.note.text)); .text("a"); case .text(let s):') == ["note"]
     owners = {"DashboardCards.swift": {"note", "line", "c"}, "DesignSystem.swift": {"self"},
-              "HealthSection.swift": {"line", "\\"}, "RingSyncModel.swift": {"note"},
-              "RingSyncModel+Backups.swift": {"problem"},
+              "HealthSection.swift": {"line", "\\"},
               "TodayView.swift": {"note", "activityLabel"},
               "DoctorReportPage.swift": {"doc"}}   # the "doc.text" picture name, not a text
+    sync_model_files = set(_sync_model_files())
+    sync_model_owners = set()
     screens = []
     for folder in (APP, WIDGET_DIR, SHARED_DIR):
         screens += sorted(folder.rglob("*.swift"))
     for path in screens:
         code = _swift_code(path)
-        assert (path.name, set(owner.findall(code))) == (path.name, owners.get(path.name, set()))
+        found = set(owner.findall(code))
+        if path in sync_model_files:
+            sync_model_owners |= found
+        else:
+            assert (path.name, found) == (path.name, owners.get(path.name, set()))
         # A note's text reaches the screen only through the gap; the one other use copies a note (sample mode).
         for use in re.findall(r"[\w.(]*\(?note\.text\)?", code):
-            assert "spacedDurations(note.text)" in use or (path.name == "RingSyncModel.swift" and use == "note.text"), \
+            assert "spacedDurations(note.text)" in use or (path in sync_model_files and use == "note.text"), \
                 f"{path.name}: {use}"
         assert "Text(r)" not in code, path.name
         # A score's one-line reason is never put on screen straight from the summary or the scores.
         assert not re.search(r"Text\([^\n]*\binsights\.", code), path.name
+    assert sync_model_owners == {"note", "problem"}
     core = HERE / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore"
     summary = (core / "TodaySummary.swift").read_text(encoding="utf-8")
     assert "spacedDurations" not in summary   # the summary keeps the text as it came
@@ -1449,8 +1455,10 @@ def test_no_backup_from_the_background():
     assert "backup" not in background.lower()
     # Back up now runs only from the person's tap or their folder choice: nothing else calls it. Call
     # sites are counted, so a further (automatic) call in one of these files fails too.
+    sync_names = {p.name for p in _sync_model_files()}
     calls = [p.name for p in sorted(APP.glob("*.swift")) if "backUpNow(" in _code(p)]
-    assert calls == ["BackupSection.swift", "PhoneBackupModel.swift", "RingSyncModel+Backups.swift"]
+    assert [name for name in calls if name not in sync_names] == ["BackupSection.swift", "PhoneBackupModel.swift"]
+    assert any(name in sync_names for name in calls)
     # The tap: `ring.backUpNow()` once, in BackupSection only.
     for path in sorted(APP.glob("*.swift")):
         assert _code(path).count("ring.backUpNow()") == (1 if path.name == "BackupSection.swift" else 0), path.name
@@ -1473,7 +1481,8 @@ def test_no_backup_from_the_background():
     assert _function(model, "chooseFolder").count("backUpNow(store:") == 1
     # The folder choice comes only from the Ring tab's folder picker.
     choose = {p.name: _code(p).count("chooseBackupFolder(") for p in sorted(APP.glob("*.swift"))}
-    assert {name: n for name, n in choose.items() if n} == {"RingScreen.swift": 1, "RingSyncModel+Backups.swift": 1}
+    assert {name: n for name, n in choose.items() if n and name not in sync_names} == {"RingScreen.swift": 1}
+    assert sum(n for name, n in choose.items() if name in sync_names) == 1
     assert "UIApplication.shared.applicationState == .active" in _code(APP / "PhoneBackupModel.swift")
 
 

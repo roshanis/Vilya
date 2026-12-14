@@ -153,7 +153,7 @@ final class RingSyncModel: ObservableObject {
     /// Sample mode for Simulator screenshots (RING_DIARY_DEMO_FILE): made-up values, no Bluetooth.
     var isDemo = false
     /// Sample mode with a synthetic phone database (RING_DIARY_DEMO_DB), read like the real one.
-    var demoDatabase = false
+    private var demoDatabase = false
 
     let defaults = UserDefaults.standard
     let pinStore = UserDefaultsPinStore()
@@ -176,11 +176,11 @@ final class RingSyncModel: ObservableObject {
     var night: NightOnPhone = .unknown
     /// The last read of the phone's summary that worked (`refreshPhoneSummary`), for the home screen widget's
     /// file; nil until one has worked since launch.
-    var lastPhoneSnapshot: PhoneRingStore.Snapshot?
+    private var lastPhoneSnapshot: PhoneRingStore.Snapshot?
     var started = false
     /// The first start's work (the summary read, the pairing check and the sync plan), which a background
     /// refresh waits for after a launch.
-    var startTask: Task<Void, Never>?
+    private var startTask: Task<Void, Never>?
     var syncTask: Task<Void, Never>?
     var armTimer: Task<Void, Never>?
     /// Serialized notification plans; each waits for the previous one so stale plans never overwrite newer state.
