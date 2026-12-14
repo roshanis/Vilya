@@ -273,5 +273,7 @@ final class PromiseScoreTests: XCTestCase {
         let odd = good + [SleepStage(start: t, stage: "deep", minutes: -45), SleepStage(start: t, stage: "awake", minutes: 0)]
         XCTAssertEqual(Scores.stageMinutes(odd), Scores.stageMinutes(good))
         XCTAssertEqual(Scores.stageMinutes(odd)["deep"], 60)
+        // The page's stage totals leave them out too.
+        XCTAssertEqual(DashboardDay.stageTotals(odd).map(\.minutes), [300, 60])
     }
 }

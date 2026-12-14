@@ -38,7 +38,7 @@ final class PromiseExportTests: XCTestCase {
             }
             days.append(ReportDay(date: day, night: night, restingHR: maybe(45, 30), hrv: maybe(15, 80),
                                   spo2: maybe(90, 9), skinTempC: maybe(33, 3),
-                                  steps: next(4) == 0 ? nil : next(20000)))
+                                  steps: next(4) == 0 ? nil : (next(40) == 0 ? -5 : next(20000))))
         }
         return DoctorReport(window: window, made: last.midnight.adding(minutes: 495)!, name: "Sample Person", days: days)
     }
@@ -75,8 +75,8 @@ final class PromiseExportTests: XCTestCase {
                 ]
                 for (field, value) in given {
                     let column = try XCTUnwrap(header.firstIndex(of: field), field)
-                    // A body reading must be above 0 to be written; steps of 0 are a real count.
-                    if let v = value, v.isFinite, field == "steps" || v > 0 {
+                    // A body reading must be above 0 to be written; steps of 0 are a real count, below 0 not.
+                    if let v = value, v.isFinite, field == "steps" ? v >= 0 : v > 0 {
                         XCTAssertFalse(row[field] is NSNull, "\(day.date.iso) \(field)")
                         XCTAssertFalse(cells[column].isEmpty, "\(day.date.iso) \(field)")
                     } else {

@@ -58,8 +58,8 @@ public enum DataExport {
         default:
             guard let metric = field.metric, let v = day.value(metric), v.isFinite else { return nil }
             // A body reading or time in bed of 0 or below is no reading (S6, D6): empty, never a zero. Steps of
-            // 0 are a real count.
-            if metric != .steps, v <= 0 { return nil }
+            // 0 are a real count; below 0 they are not.
+            if metric == .steps ? v < 0 : v <= 0 { return nil }
             return ReportFormat.number(v, decimals: field.decimals)
         }
     }
