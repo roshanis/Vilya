@@ -1576,13 +1576,18 @@ def test_app_and_widget_each_have_a_privacy_manifest():
 
 def test_leftover_temporary_copies_are_removed_only_by_name():
     # The only removal is of names TempCopies.leftovers picks (a prefix and a whole random id), directly in the
-    # app's temporary folder: at launch (both kinds) and before a new copy of the same kind is made.
+    # app's temporary folder: at launch (every kind, and a restore's copies, D5) and before a new copy of the
+    # same kind is made. At launch the report's share folder goes too (each share removes only its own).
     code = _code(APP / "TempCopiesOnDisk.swift")
     assert code.count("removeItem(") == 1
     assert "TempCopies.leftovers(in: names, prefixes: prefixes)" in code
     assert "allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.folderPrefix]" in code
+    assert "+ TempCopies.restorePrefixes" in code
+    assert "DoctorReportFiles.removeAll()" in _body(code, "static func removeAtLaunch()")
+    page = _code(APP / "DoctorReportPage.swift")
+    assert page.count("DoctorReportFiles.removeAll()") == 0
     model = _code(APP / "PhoneBackupModel.swift")
-    assert _body(model, "init()").count("TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)") == 1
+    assert _body(model, "init()").count("TempCopiesOnDisk.removeAtLaunch()") == 1
     backup = _function(model, "backUpNow")
     assert (backup.index("removeLeftovers(prefixes: [PhoneBackupFiles.snapshotFolderPrefix])")
             < backup.index("store.writeBackup(day: day)"))
@@ -1625,7 +1630,9 @@ def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
     summary = _code(APP / "SummaryModel.swift")
     move = _body(summary, "static func moveOut(of defaults: UserDefaults, key: String)")
     assert "CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood)" in move
-    assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
+    # D4: the old copy goes only after the file was written and reads back good.
+    assert "if let old = defaults.data(forKey: key), write(old)," in move
+    assert "CacheMove.mayRemoveAfterWrite(readBack: read(), isGood: isGood)" in move
     # Until the move finishes the old copy is still shown.
     assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
 def test_last_night_says_when_its_stages_could_not_be_read():

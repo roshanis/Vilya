@@ -342,6 +342,21 @@ def test_S6_the_note_body_rule_leaves_out_impossible_temperatures(tmp_path):
     assert temp == 35.4
 
 
+def test_S3_a_negative_count_is_left_out_not_used():
+    """Antigravity's review of PR 90: -100 steps yesterday made activity balance 63, and a negative stage
+    length was summed into the night. Both are now left out, like a missing reading."""
+    base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": 8000.0, "nights": 14}
+    today = {"resting_hr": 55.0, "hrv_night": 40.0}
+    r = scores.readiness_score(today, base, None, -100)
+    assert "activity_balance" not in r["parts"]
+    assert r["score"] == scores.readiness_score(today, base, None, None)["score"]
+    start = datetime(2026, 11, 30, 0, 0)
+    good = [(start, "light", 300), (start + timedelta(minutes=300), "deep", 60), (start + timedelta(minutes=360), "rem", 90)]
+    night = {"start": start, "end": start + timedelta(minutes=450), "stages": good}
+    odd = {**night, "stages": good + [(start + timedelta(minutes=450), "deep", -45), (start, "awake", -10)]}
+    assert scores.sleep_score(odd) == scores.sleep_score(night)
+
+
 # ------------------------------------------------------------------ S5 and the list itself
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="sum() of floats changed in Python 3.12")

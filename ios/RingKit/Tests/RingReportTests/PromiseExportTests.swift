@@ -19,7 +19,7 @@ final class PromiseExportTests: XCTestCase {
     private func maybe(_ low: Double, _ span: Int) -> Double? {
         switch next(12) {
         case 0...3: return nil
-        case 4: return [Double.nan, .infinity][next(2)]
+        case 4: return [Double.nan, .infinity, 0, -5][next(4)]   // 0 and below: no reading (S6), part 4
         default: return low + Double(next(span * 10)) / 10
         }
     }
@@ -75,7 +75,8 @@ final class PromiseExportTests: XCTestCase {
                 ]
                 for (field, value) in given {
                     let column = try XCTUnwrap(header.firstIndex(of: field), field)
-                    if let v = value, v.isFinite {
+                    // A body reading must be above 0 to be written; steps of 0 are a real count.
+                    if let v = value, v.isFinite, field == "steps" || v > 0 {
                         XCTAssertFalse(row[field] is NSNull, "\(day.date.iso) \(field)")
                         XCTAssertFalse(cells[column].isEmpty, "\(day.date.iso) \(field)")
                     } else {

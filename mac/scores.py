@@ -71,7 +71,7 @@ def usual_sleep_midpoint(sleeps: list) -> int | None:
     for sl in sleeps[:SLEEP_TIMING_WINDOW_DAYS]:
         if not sl or not sl.get("stages"):
             continue
-        asleep = sum(m for _, stage, m in sl["stages"] if stage in ("light", "deep", "rem"))
+        asleep = sum(m for _, stage, m in sl["stages"] if stage in ("light", "deep", "rem") and m > 0)
         if asleep <= 0:
             continue
         length_min = (sl["end"] - sl["start"]).total_seconds() / 60
@@ -125,7 +125,8 @@ def sleep_score(sl: dict | None, usual_midpoint: int | None = None) -> dict:
         return {"score": None, "parts": {}}
     mins = {}
     for _, stage, m in sl["stages"]:
-        mins[stage] = mins.get(stage, 0) + m
+        if m > 0:  # a stage length of 0 or below is left out (promise S3)
+            mins[stage] = mins.get(stage, 0) + m
     asleep = sum(mins.get(k, 0) for k in ("light", "deep", "rem"))  # unknown codes not counted
     if asleep <= 0:
         return {"score": None, "parts": {}}
@@ -177,7 +178,7 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
         tol = TEMP_TOL_DEFAULT if temp_tol is None else temp_tol
         temp = _ramp(abs(today["temp_night"] - baseline["temp_night"]), tol + TEMP_RAMP_SPAN, tol)
     balance = None
-    if prev_steps and baseline.get("steps"):  # 0 steps = ring not worn
+    if prev_steps and prev_steps > 0 and baseline.get("steps"):  # 0 steps = ring not worn; below 0 is left out (S3)
         ratio = prev_steps / baseline["steps"]
         if 0.6 <= ratio <= 1.5:
             balance = 100
@@ -437,7 +438,8 @@ def insights(day: dict, body_signals: bool = False) -> dict:
     else:
         mins = {}
         for _, s, m in raw["stages"]:
-            mins[s] = mins.get(s, 0) + m
+            if m > 0:  # as in sleep_score (S3)
+                mins[s] = mins.get(s, 0) + m
         asleep = sum(mins.get(k, 0) for k in ("light", "deep", "rem"))
         weak = sorted(sl["parts"].items(), key=lambda kv: kv[1])[:2]
         total_why = (f"long night ({_hm(asleep)} vs 7\u20139h target)" if asleep > 540

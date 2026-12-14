@@ -285,7 +285,7 @@ public enum Scores {
     /// Stage minutes by stage name, in first-seen order.
     static func stageMinutes(_ stages: [SleepStage]) -> [String: Int] {
         var mins: [String: Int] = [:]
-        for s in stages { mins[s.stage, default: 0] += s.minutes }
+        for s in stages where s.minutes > 0 { mins[s.stage, default: 0] += s.minutes }   // 0 or below: left out (S3)
         return mins
     }
 
@@ -479,7 +479,7 @@ public enum Scores {
             temp = .float(ramp(abs(t - b), tol + tempRampSpan, tol))
         }
         var balance: PyNum?
-        if let prev = previousSteps, prev != 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn
+        if let prev = previousSteps, prev > 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn; below 0: left out (S3)
             let ratio = Double(prev) / b
             if 0.6 <= ratio && ratio <= 1.5 {
                 balance = .int(100)

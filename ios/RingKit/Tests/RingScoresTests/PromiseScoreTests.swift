@@ -265,4 +265,13 @@ final class PromiseScoreTests: XCTestCase {
         XCTAssertNotNil(page.drift)
         XCTAssertFalse(page.insights.readiness.hasPrefix("Good to go."), page.insights.readiness)
     }
+
+    /// S3 (part 4): a stage length of 0 or below is left out of the night's minutes, as the Mac does.
+    func test_S3_aNegativeStageLengthIsLeftOut() throws {
+        let t = try XCTUnwrap(WallMinute(iso: "2026-11-30T00:00"))
+        let good = [SleepStage(start: t, stage: "light", minutes: 300), SleepStage(start: t, stage: "deep", minutes: 60)]
+        let odd = good + [SleepStage(start: t, stage: "deep", minutes: -45), SleepStage(start: t, stage: "awake", minutes: 0)]
+        XCTAssertEqual(Scores.stageMinutes(odd), Scores.stageMinutes(good))
+        XCTAssertEqual(Scores.stageMinutes(odd)["deep"], 60)
+    }
 }
