@@ -28,6 +28,7 @@ STEPS_MIN_DAYS = 7
 STEPS_WINDOW = (2, 15)     # steps "usual": days today-2 ... today-15
 BODY_RHR_BPM = 5
 BODY_TEMP_C = 0.5
+EDGE = 1e-9  # same tolerance as body_drift.EDGE: a value exactly on a limit counts
 PAYLOAD_MAX = 1000
 
 HEADER = "Facts for this morning's note, worked out by a program on the person's own computer."
@@ -174,7 +175,7 @@ def _night_body(db, night):
     store.day_metrics()["resting_hr"] and ["temp_night"], reading only hr and temp."""
     start, end = night[0], night[1]
     hr = [v for _, v in store.series(db, "hr", start, end)]
-    temp = [v for _, v in store.series(db, "temp", start, end)]
+    temp = store._body([v for _, v in store.series(db, "temp", start, end)])
     return store._robust_resting_hr(hr), (sum(temp) / len(temp) if temp else None)
 
 
@@ -283,7 +284,9 @@ def compute(db, today: date, metrics_for=None) -> dict:
             if len(both) >= BASELINE_MAX:
                 rhr_usual = statistics.median(r for r, _ in both)
                 temp_usual = statistics.median(t for _, t in both)
-                body = (rhr - rhr_usual >= BODY_RHR_BPM) and (temp - temp_usual >= BODY_TEMP_C)
+                # EDGE: a value exactly on a limit counts, even when the subtraction is not exact in binary
+                # (35.3 - 35.0 is 0.29999...), as in body_drift (N8).
+                body = (rhr - rhr_usual >= BODY_RHR_BPM - EDGE) and (temp - temp_usual >= BODY_TEMP_C - EDGE)
                 body_inputs = {"resting_hr": round(rhr, 2), "resting_hr_usual": round(rhr_usual, 2),
                                "temp_night": round(temp, 2), "temp_night_usual": round(temp_usual, 2)}
 

@@ -87,6 +87,11 @@ final class PromiseDisplayTests: XCTestCase {
             XCTAssertNotEqual(target.title, "Push day")
         }
         XCTAssertNotEqual(DynamicDailyTarget.forDay(readiness: nil, flagged: true).tier, .push)
+        // Part 4: the early-warning nudge counts as "take it easy" too.
+        for r in 0...100 {
+            XCTAssertNotEqual(DynamicDailyTarget.forDay(readiness: r, earlyWarning: true).tier, .push, "nudge, readiness \(r)")
+        }
+        XCTAssertEqual(DynamicDailyTarget.forDay(readiness: 95).tier, .push)
     }
 
     func test_S13_comparedWithYouUsesOnlyYourOwn28DaysBefore() throws {
