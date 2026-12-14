@@ -181,7 +181,7 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 | [docs/IPHONE.md](docs/IPHONE.md) | Building, installing, and using the native iPhone app and widget |
 | [docs/FAQ.md](docs/FAQ.md) | Common questions: 10-year storage growth, backups, raw packets, privacy, and supported rings |
 | [docs/SCORES.md](docs/SCORES.md) | Exact formulas for Sleep, Readiness, Activity, usual ranges, sleep debt, weekly review, daily tags, and check-ins |
-| [docs/PROMISES.md](docs/PROMISES.md) | The rules the scores and the early-warning nudge must always keep, and the random-input tests that check them |
+| [docs/PROMISES.md](docs/PROMISES.md) | The 42 rules Vilya must always keep (scores, early-warning nudge, ring safety, your data, privacy, display, wording), the tests that check them, and the promises broken today |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Colmi R09 BLE GATT services, UART/V2 framing, and command bytes |
 | [docs/EXPORT.md](docs/EXPORT.md) | The plain daily data export (JSON and CSV, version 1): fields, units and limits |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Data locations, iCloud / HealthKit / morning-note disclosures, and what to strip before sharing |
@@ -190,6 +190,7 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 | [docs/APP-DESIGN.md](docs/APP-DESIGN.md) | iOS visual system, accessibility, and card conventions |
 | [docs/DECODER-NOTES.md](docs/DECODER-NOTES.md) & [docs/PARSER-INTERFACE.md](docs/PARSER-INTERFACE.md) | Edge-case decoder notes and parser contract |
 | [docs/PROVENANCE.md](docs/PROVENANCE.md) | Protocol provenance and how the project was built |
+| [docs/BUILD-FAQ.md](docs/BUILD-FAQ.md) | Short questions and answers about the app, how it was built with coding agents, the principles, and what went wrong |
 | [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md) & [AGENTS.md](AGENTS.md) | Vulnerability reporting, guard boundaries, DCO sign-off, and three-agent cross-review rules |
 
 ---
@@ -213,6 +214,8 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 
 ## Roadmap
 
+Current release: **0.2.0** (tag `v0.2.0`, 2026-12-14). What each release holds is in [CHANGELOG.md](CHANGELOG.md).
+
 ### Shipped on `main`
 - Native iPhone app (`RingDiary` + `RingKit` + `RingWidget`) with direct CoreBluetooth sync, configurable sensor logging, Apple Health per-kind switches, daily tags, personal experiments, morning check-in, interactive daily timeline, score revision history, weekly review, early-warning drift, privacy mode, metric/imperial units, report for your doctor (PDF and FHIR R4), and optional on-device Apple Intelligence morning note.
 - Locked phone backups sealed with an AES-256-GCM key in iCloud Keychain, plus in-app restore.
@@ -223,7 +226,7 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 - The Mac-only extras removed; the Python stays as the reference copy plus a frozen spare manual sync.
 
 ### Planned / in progress
-- Personal baselines for Sleep score (timing, duration, stage comparisons) and Activity targets (replacing fixed defaults).
+- Personal baselines for Sleep score (duration and stage shares; timing already compares against your own 28-night midpoint) and Activity targets (replacing fixed defaults).
 - Renaming `mac/` to show it is the reference copy.
 - Writing ring logging settings from the iPhone without a full sync, plus simple motion gestures.
 

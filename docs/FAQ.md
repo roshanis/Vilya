@@ -6,19 +6,22 @@ Plain-English answers about Vilya (Roshi Ring): estimated storage growth over ti
 
 ## How big will my data grow on the iPhone?
 
-Over **10 full years** of daily wear at default logging settings, the live database on your iPhone is estimated to stay around **110 to 140 MB** (smaller than a 30-second 4K iPhone video, and roughly 0.1% of a 128 GB phone).
+Over **10 full years** of daily wear at default logging settings, the live database on your iPhone is estimated to stay around **90 to 120 MB** (smaller than a 30-second 4K iPhone video, and under 0.1% of a 128 GB phone).
 
-**Synthetic 1-year check (`mac/demo_data.py`):** building 365 synthetic days (`99,938` sample rows, `365` sleep sessions, `7,052` sleep stages) gives a **3.69 MB** database after `VACUUM` (**0.61 MB** gzipped). Adding `62,050` synthetic binary `BLOB` rows to `raw_packets` (~170 packets/day) brings it to **7.79 MB** (**0.88 MB** gzipped).
+**Synthetic 1-year measurements (`store.py` / `mac/demo_data.py`):**
+- **Full-slot synthetic year (30-minute HR):** filling every slot of every sensor (`504` sample rows/day: `96 × 3` 15-minute steps/calories/distance rows, `48` each for HR, HRV, stress, and skin temperature, plus `24` hourly SpO2 rows; `183,960` sample rows/year, plus 365 sleep sessions) gives a **5.83 MB** database after `VACUUM` (**0.57 MB** gzipped). Repeated syncs upsert the same `(kind, ts)` key rather than duplicating rows.
+- **Full-slot synthetic year (5-minute HR):** adds `240` HR rows/day (`744` sample rows/day, `271,560` rows/year, ~48% more sample rows) and gives **8.01 MB** after `VACUUM` (**0.79 MB** gzipped).
+- **Demo generator (`mac/demo_data.py`, 365 days):** `99,938` sample rows, `365` sleep sessions, and `7,052` stages gives **3.69 MB** after `VACUUM` (**0.61 MB** gzipped); adding `62,050` synthetic binary `BLOB` rows to `raw_packets` (~170 packets/day) brings it to **7.79 MB** (**0.88 MB** gzipped).
 
-Because active daily wear with all sensors on records more sample rows (~740 rows/day, or ~270,000 rows/year at ~30 bytes/row) than `demo_data.py`, the table below gives working **estimates** for steady daily use at default intervals (heart rate every 30 minutes, steps/calories/distance every 15 minutes, plus overnight SpO2, HRV, skin temperature, and daytime stress):
+Separating decoded readings from raw packet storage (which depends on how often you sync), the table below gives working **estimates** for steady daily use at default intervals:
 
 | What is stored | Estimated / year | Estimated / 10 years | Notes |
 |---|---:|---:|---|
-| **Decoded readings (`samples`)** | ~7 to 8 MB | ~70 to 80 MB | ~740 rows/day (~30 bytes/row). Stored in a `WITHOUT ROWID` table on `(kind, ts)`, so SQLite keeps no duplicate primary-key index. |
-| **Raw Bluetooth replies (`raw_packets`)** | ~3 to 5 MB | ~30 to 50 MB | Exact ring replies saved as compact binary `BLOB`s before decoding (2 to 4 syncs/day). |
+| **Decoded readings (`samples`)** | ~5.8 MB | ~58 MB | Up to **504 rows/day** (183,960/year) with every slot filled at 30-minute HR. Stored in a `WITHOUT ROWID` table on `(kind, ts)`, so SQLite keeps no duplicate primary-key index and repeated syncs upsert in place. |
+| **Raw Bluetooth replies (`raw_packets`)** | ~3 to 5 MB | ~30 to 50 MB | Separate from `samples`; grows with sync frequency. Exact ring replies saved as compact binary `BLOB`s before decoding (~170 packets/day at 2 to 4 syncs/day). |
 | **Sleep, battery, sync logs, tags & check-ins** | ~1 MB | ~10 MB | Sleep sessions and stages (~4 MB/10 yr), plus small local JSON files and the Apple Health export ledger. |
 | **Rolling / overwritten caches** | < 50 KB | < 50 KB | `score-revisions.json` keeps only the last 14 days; `today.json` and the widget cache overwrite in place. |
-| **Estimated total live storage on iPhone** | **~11 to 14 MB** | **~110 to 140 MB** | Switching heart-rate logging from 30 min (48/day) to 5 min (288/day) adds 240 rows/day (~980 rows/day total, about a third more sample rows). |
+| **Estimated total live storage on iPhone** | **~9 to 12 MB** | **~90 to 120 MB** | Switching heart-rate logging from 30 min (48/day) to 5 min (288/day) adds 240 rows/day (**744 rows/day** total, ~8.0 MB/year for `samples`). |
 
 SQLite stays fast even after 10 years because Today and Trends read indexed date ranges via `(kind, ts)` instead of scanning every row.
 
@@ -29,14 +32,14 @@ SQLite stays fast even after 10 years because Today and Trends read indexed date
 App folder backups are **separate from the live database** and **separate from Apple's own iPhone iCloud Backup** (which includes app data automatically if you have iCloud Backup turned on in iOS Settings). App folder backups are **off unless you choose a folder** (Ring tab > **Your backups**).
 
 - **How each backup is made:** on iPhone, Vilya copies `ring.db` using SQLite's online backup API (`sqlite3_backup_init`), checks the copy, compresses it with gzip (~5 to 6x smaller), verifies the archive, and seals it on-device with AES-256-GCM before writing `ring-phone-YYYY-MM-DD.db.gz` into your chosen folder. (The spare Mac script `scripts/backup_db.sh` compacts with `VACUUM INTO` instead.)
-- **Estimated size per file:** at the end of Year 1, a single locked backup is roughly **1.5 to 2.2 MB** (~15 to 22 MB at Year 10).
+- **Estimated size per file:** at the end of Year 1, a single locked backup is roughly **0.9 to 1.5 MB** (~9 to 15 MB at Year 10).
 - **When backups run:** on iPhone, a backup is written when you first choose a folder and whenever you tap **Back up now** (never automatically in the background, and unchanged days are skipped).
 - **Recovery caveats (read before deleting old copies):**
   1. **Requires its encryption key:** a locked `ring-phone-YYYY-MM-DD.db.gz` file opens only with its matching 256-bit key stored in your **iCloud Keychain**. If iCloud Keychain is turned off on your iPhone, the key stays on that phone only; losing the phone leaves locked copies unreadable.
   2. **Covers `ring.db` only:** each backup contains your ring database (raw replies, decoded readings, sleep sessions, battery history, and sync runs). It does **not** include your separate local JSON files (`day-tags.json`, `morning-checkins.json`, `experiments.json`) or app settings.
 - **No automatic pruning:** Vilya **never deletes old backup files automatically**. Because each file is a full copy of `ring.db` whose size grows with your history, total folder size depends on how often you tap **Back up now**:
-  - **Weekly backups (~52/year):** estimated ~40 to 60 MB in Year 1, ~1.1 to 1.4 GB over 5 years.
-  - **Daily backups (365/year):** estimated ~300 to 400 MB in Year 1, ~7 to 10 GB over 5 years (which would outgrow Apple's free 5 GB iCloud tier).
+  - **Weekly backups (~52/year):** estimated ~25 to 40 MB in Year 1, ~0.7 to 1.0 GB over 5 years.
+  - **Daily backups (365/year):** estimated ~170 to 280 MB in Year 1, ~4.5 to 7 GB over 5 years (which can outgrow Apple's free 5 GB iCloud tier).
 
 Managing or deleting older snapshots in the Files app is your own choice; keep the key and scope caveats above in mind before removing copies.
 

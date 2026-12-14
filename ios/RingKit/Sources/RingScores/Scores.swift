@@ -235,6 +235,13 @@ public enum Scores {
     public static let tempTolDefault = 0.20
     public static let tempRampSpan = 0.80
 
+    /// A missing body reading must stay missing in scores, calibration and nudges.
+    /// A recorded zero step count is valid and never goes through this filter.
+    static func bodyValue(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, value > 0 else { return nil }
+        return value
+    }
+
     // MARK: helpers (scores._clamp, _combine, _ramp)
 
     static func clamp(_ x: Double, _ lo: Double = 0.0, _ hi: Double = 100.0) -> Double {
@@ -332,10 +339,7 @@ public enum Scores {
     /// or travel), clamped to [tempTolMin, tempTolMax]; falls back to tempTolDefault until
     /// tempRangeMinNights exist.
     public static func tempTolerance(_ temps: [Double?]) -> Double {
-        let xs = temps.prefix(tempRangeWindowDays).compactMap { v -> Double? in
-            guard let v, v.isFinite else { return nil }
-            return v
-        }
+        let xs = temps.prefix(tempRangeWindowDays).compactMap(bodyValue)
         guard xs.count >= tempRangeMinNights else { return tempTolDefault }
         let mean0 = Py.sum(xs) / Double(xs.count)
         let sd0 = (Py.sum(xs.map { ($0 - mean0) * ($0 - mean0) }) / Double(xs.count - 1)).squareRoot()
@@ -400,7 +404,7 @@ public enum Scores {
     /// `scores._range_value`: the night's value on the working scale, or nil for a missing night.
     /// `log` only ever sees a finite value above 0.
     static func rangeValue(_ kind: NormalRangeKind, _ v: Double?) -> Double? {
-        guard let v, v.isFinite, v > 0 else { return nil }
+        guard let v = bodyValue(v) else { return nil }
         return kind == .hrv ? log(v) : v
     }
 
@@ -465,12 +469,12 @@ public enum Scores {
                                       previousSteps: Int?, ranges: ReadinessRanges? = nil,
                                       tempTolerance: Double? = nil) -> ReadinessScore {
         func rel(_ v: Double?, _ b: Double?, _ goodDir: Double, _ span: Double) -> PyNum? {
-            guard let v, let b else { return nil }
+            guard let v = bodyValue(v), let b = bodyValue(b) else { return nil }
             let delta = (v - b) * goodDir   // positive = better than baseline
             return .float(clamp(85 + delta / span * 15))
         }
         var temp: PyNum?
-        if let t = today.tempNight, let b = baseline.tempNight {
+        if let t = bodyValue(today.tempNight), let b = bodyValue(baseline.tempNight) {
             let tol = tempTolerance ?? tempTolDefault
             temp = .float(ramp(abs(t - b), tol + tempRampSpan, tol))
         }
@@ -514,7 +518,7 @@ public enum Scores {
             ("sleep", sleep.map { PyNum.int($0) }, 25),
             ("activity_balance", balance, 10),
         ]) : .empty
-        let calibrating = baseline.restingHR == nil && baseline.hrvNight == nil && baseline.tempNight == nil
+        let calibrating = [baseline.restingHR, baseline.hrvNight, baseline.tempNight].allSatisfy { bodyValue($0) == nil }
         return ReadinessScore(score: out.score, parts: out.parts, calibrating: calibrating, nights: baseline.nights,
                               ranges: outRanges)
     }
@@ -524,13 +528,14 @@ public enum Scores {
         func floatMean(_ xs: [Double]) -> Double? {
             xs.count >= minBaselineNights ? Py.mean(xs) : nil
         }
+        let resting = history.compactMap { bodyValue($0.restingHR) }
         let steps = history.compactMap(\.steps)
         return Baseline(
-            restingHR: floatMean(history.compactMap(\.restingHR)),
-            hrvNight: floatMean(history.compactMap(\.hrvNight)),
-            tempNight: floatMean(history.compactMap(\.tempNight)),
+            restingHR: floatMean(resting),
+            hrvNight: floatMean(history.compactMap { bodyValue($0.hrvNight) }),
+            tempNight: floatMean(history.compactMap { bodyValue($0.tempNight) }),
             steps: steps.count >= stepsMinBaselineDays ? Py.sum(steps).double / Double(steps.count) : nil,
-            nights: history.filter { $0.restingHR != nil }.count)
+            nights: resting.count)
     }
 
     /// `scores.daily`: all three scores for `day`. `metricsFor` gives `DayMetrics` for any day (the
