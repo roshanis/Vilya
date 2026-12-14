@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- Flag new or changed binary files in the repository privacy check and omit matched text from failure messages.
+
 - Expand checks for Today’s display preferences, contrast, card access and wellness wording. Document which results still need a running iPhone.
 
 - Preserve notice retries across the 14-night count limit after an observed break. Recheck today’s nudge, the switch and waking hours immediately before asking iOS to deliver the notice.

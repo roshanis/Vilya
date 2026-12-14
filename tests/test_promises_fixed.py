@@ -420,7 +420,7 @@ def test_promises_doc_lists_every_promise_tested():
     waiting = _ids(waiting_line.split(":", 1)[1]) if waiting_line else set()
     tested = set()
     paths = sorted((ROOT / "tests").glob("test_promises*.py"))
-    paths.append(ROOT / "tests" / "test_ambient_look.py")
+    paths.extend(ROOT / "tests" / name for name in ("test_ambient_look.py", "test_repo_privacy.py"))
     paths += sorted((ROOT / "ios").glob("*/Tests/*/*.swift"))
     for path in paths:
         for name in re.findall(r"(?:def|func) test_(\w+)", path.read_text(encoding="utf-8")):
