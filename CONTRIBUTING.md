@@ -57,7 +57,7 @@ tests, screenshots, logs, issues or pull request text:
 - Apple team ids, bundle ids, provisioning profiles, API keys or any other
   secret.
 
-Use only made-up data in tests and screenshots. `demo_data.py` and the
+Use only made-up data in tests and screenshots. `reference/demo_data.py` and the
 `tools/make_*` scripts make synthetic data for you.
 
 If you commit one of these by mistake, do not just delete it in a later
@@ -68,7 +68,7 @@ fixed before it merges.
 
 Some commands can damage a ring or wipe its data (power off, factory reset,
 firmware commands). Every packet the Python code writes to the ring goes
-through `ring_guard.py`, and the iPhone app has the same guard in
+through `reference/ring_guard.py`, and the iPhone app has the same guard in
 `ios/RingKit/Sources/RingGuard`. See [SECURITY.md](SECURITY.md).
 
 If your change adds, removes, reorders or changes the bytes of any command

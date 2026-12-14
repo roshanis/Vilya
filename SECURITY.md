@@ -18,7 +18,7 @@ The code in this repository, for example:
 - a way for the sync to delete or damage stored data;
 - anything that sends data off the phone or the computer, other than what docs/PRIVACY.md describes (the phone's backups folder and Apple Health, both off until switched on);
 - problems in the Mac scripts (`scripts/`), such as a backup that could replace a good copy;
-- in the iPhone app: a way to make it write something to the ring that its guard (`ios/RingKit/Sources/RingGuard`) should have refused, to read its stored readings from outside the app, or to make it send data anywhere other than the places described in docs/PRIVACY.md (Apple Health, a backup folder the user chooses, and the optional morning note request);
+- in the iPhone app: a way to make it write something to the ring that its guard (`ios/RingKit/Sources/RingGuard`) should have refused, to read its stored readings from outside the app, or to make it send data anywhere other than the places described in docs/PRIVACY.md (Apple Health, a backup folder the user chooses, and manual shares from Report for your doctor or Share plain data; optional Apple Intelligence wording runs on-device);
 - a secret, health reading or device identifier committed to this repository by mistake.
 
 Problems in macOS, in the ring's firmware or in dependencies belong with their makers. You are welcome to tell us about them too.
@@ -29,7 +29,7 @@ The ring has no pairing security. While it is not connected, anyone within Bluet
 
 ## The write guard
 
-`ring_guard.py` is the single check for every packet this project's Python code writes to the ring with a GATT write. `read_connected.py` (`guard_writes`) replaces the Bluetooth library's low-level write function with one that calls the guard first, so every write made through `ring_client.py` or `bleak` is checked too. Every packet, sent or refused, is appended to `logs/ring-tx.log`.
+`reference/ring_guard.py` is the single check for every packet this project's Python code writes to the ring with a GATT write. `reference/read_connected.py` (`guard_writes`) replaces the Bluetooth library's low-level write function with one that calls the guard first, so every write made through `reference/ring_client.py` or `bleak` is checked too. Every packet, sent or refused, is appended to `logs/ring-tx.log`.
 
 The guard refuses:
 
@@ -62,9 +62,9 @@ The UART allow-list:
 
 Limits of the guard:
 
-- It covers the Python code paths in this repository that connect through `read_connected.py` or call `guard_writes` (`ring_sync.py`, `read_connected.py`, `ring_client.py`, `tools/diag.py`, `tools/probe.py`).
+- It covers the Python code paths in this repository that connect through `reference/read_connected.py` or call `guard_writes` (`reference/ring_sync.py`, `reference/read_connected.py`, `reference/ring_client.py`, `tools/diag.py`, `tools/probe.py`).
 - `tools/unpair_ring.py` writes nothing to the ring, but it changes the Mac's Bluetooth pairings.
-- It checks GATT writes only. Subscribing to notifications, which macOS does by writing a small setting on the ring, is not checked. `read_connected.py` and `tools/probe.py` subscribe to every characteristic that offers notifications.
+- It checks GATT writes only. Subscribing to notifications, which macOS does by writing a small setting on the ring, is not checked. `reference/read_connected.py` and `tools/probe.py` subscribe to every characteristic that offers notifications.
 - For a UART command that is not one of the five settings commands, it checks which command the packet uses, its length and its checksum, not the values in it. For example, it does not check the date in a set-time packet or the day number in a history request.
 
-In addition, while a sync runs, the database refuses any delete from the `samples` and `raw_packets` tables (`store.no_deletes`), so a sync can only add or update readings and raw replies there. Sleep sessions are the exception: when the ring sends a night again, the sync replaces the stored session that overlaps it or has the same start. The raw replies are kept, so `ring_sync.py --reparse` can rebuild them.
+In addition, while a sync runs, the database refuses any delete from the `samples` and `raw_packets` tables (`store.no_deletes`), so a sync can only add or update readings and raw replies there. Sleep sessions are the exception: when the ring sends a night again, the sync replaces the stored session that overlaps it or has the same start. The raw replies are kept, so `reference/ring_sync.py --reparse` (and `RingHistory.reparse()` on iPhone) can rebuild them.
