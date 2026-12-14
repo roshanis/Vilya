@@ -244,7 +244,7 @@ def test_through_the_day_shows_the_days_own_readings():
     # The same rows as the Mac's dayChart: only readings dated on the chosen day.
     data = _swift(APP_DIR / "DashboardData.swift")
     assert "$0.time.ringDay == day" in data
-    cards = _swift(APP_DIR / "DashboardCards.swift")
+    cards = "\n".join(_swift(p) for p in sorted(APP_DIR.glob("*.swift")))
     assert "18:00 the evening before" not in cards
     assert "No daytime readings for this day." in cards
 
