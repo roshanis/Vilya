@@ -221,7 +221,7 @@ struct TodayView: View {
             banners
             if let page = dash.shownPage {
                 dayCards(page, today: index.today, proxy: proxy)
-                    .redacted(reason: privacyMode ? .placeholder : [])
+                    .privacyCover(privacyMode)
                     .contentShape(Rectangle())
                     .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in
                         // A drag that moved a chart's crosshair is not a swipe.
@@ -261,7 +261,8 @@ struct TodayView: View {
             Group {
                 summaryCards(s, proxy: proxy)
             }
-            .redacted(reason: (privacyMode || waiting) ? .placeholder : [])
+            .redacted(reason: waiting ? .placeholder : [])
+            .privacyCover(privacyMode)
             .allowsHitTesting(!waiting)
             .accessibilityHidden(waiting)
         } else if dash.failed {
@@ -462,7 +463,7 @@ struct TodayView: View {
             }
             .id("tags")
             }
-            .redacted(reason: (privacyMode || waiting) ? .placeholder : [])
+            .redacted(reason: waiting ? .placeholder : [])
             .allowsHitTesting(!waiting)
             .accessibilityHidden(waiting)
         }
@@ -531,7 +532,7 @@ struct TodayView: View {
             Banner(text: text, symbol: "exclamationmark.triangle")
         }
         summaryCards(s, heading: title, proxy: proxy)
-            .redacted(reason: privacyMode ? .placeholder : [])
+            .privacyCover(privacyMode)
         if ring.phoneHasData {
             Text("The full dashboard (last night, readings, trends and battery) uses this phone's own ring data. Choose This phone from the menu at the top left to see it.")
                 .font(.footnote)

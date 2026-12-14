@@ -417,11 +417,13 @@ def test_the_widget_reads_only_the_apps_entry_and_draws_the_rules():
     snapshot = _body(provider, "func getSnapshot(in context: Context")
     preview = snapshot[snapshot.index("if context.isPreview {"):snapshot.index("} else {")]
     assert "WidgetDisplay.previewMoment(now: now, calendar: .current)" in preview and "readSnapshot" not in preview
-    assert "completion(read.locked ? placeholder(in: context)" in snapshot
+    assert "completion(read.locked || WidgetMoment.placeholder(for: read.snapshot) ? placeholder(in: context)" in snapshot
     timeline = _body(provider, "func getTimeline(in context: Context")
-    locked = _body(timeline, "guard !read.locked else")
+    # Locked, or Privacy mode on in the app (P2): the placeholder; a new try in 15 minutes only when locked.
+    locked = _body(timeline, "guard !read.locked, !WidgetMoment.placeholder(for: read.snapshot) else")
     assert "completion(Timeline(entries: [placeholder(in: context)]," in locked
-    assert "policy: .after(now.addingTimeInterval(WidgetShare.lockedRetry))))" in locked and "return" in locked
+    assert "policy: read.locked ? .after(now.addingTimeInterval(WidgetShare.lockedRetry)) : .never))" in locked
+    assert "return" in locked
     assert "WidgetDisplay.moments(read.snapshot, now: now, calendar: .current)" in timeline
     assert "policy: .atEnd" in timeline
     root = _code(WIDGET_DIR / "WidgetRoot.swift")
@@ -475,8 +477,9 @@ def test_the_app_publishes_the_widget_after_each_read():
                  "func forgetRing()"):
         body = _body(model, head)
         assert [ln.strip() for ln in body.splitlines() if ln.strip()][-2] == "publishWidget()", head
-    # Only these four call it, and only it and the Simulator's debug file publish.
-    assert model.count("publishWidget()") == 5
+    # Only these four and the Privacy mode switch (P2) call it, and only it and the Simulator's debug file publish.
+    assert model.count("publishWidget()") == 6
+    assert "func privacyModeChanged() { publishWidget() }" in model
     publisher = _code(APP / "WidgetPublisher.swift")
     # The entry is updated in place and added only when there is none; its protection (readable after the first
     # unlock, this phone only) is set once, in the add, never in a query or an update.

@@ -156,6 +156,45 @@ struct EmptyState: View {
     }
 }
 
+/// Privacy mode (promise P2): while it is on, the readings are not drawn at all and this cover stands in
+/// their place, so no number, chart, ring, colour, animation, explainer or VoiceOver label can show them.
+/// `.redacted` alone left charts, colours and spoken labels in place. (From Codex's PR 71.)
+struct PrivacyCoverModifier: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        Group {
+            if let cover = DisplayPreferences.privacyCover(enabled: enabled) {
+                VStack(spacing: Space.s) {
+                    Image(systemName: cover.symbol)
+                        .font(.title2)
+                        .foregroundStyle(Ink.secondary)
+                    Text(cover.title)
+                        .font(DashFont.body.weight(.semibold))
+                        .foregroundStyle(Ink.secondary)
+                    Text(cover.detail)
+                        .font(DashFont.body)
+                        .foregroundStyle(Ink.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 160)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(cover.title). \(cover.detail)")
+            } else {
+                content
+            }
+        }
+        // No animation may carry the last reading across the switch.
+        .transaction { if enabled { $0.disablesAnimations = true; $0.animation = nil } }
+    }
+}
+
+extension View {
+    /// Puts the Privacy mode cover in place of this view while `enabled` (promise P2).
+    func privacyCover(_ enabled: Bool) -> some View { modifier(PrivacyCoverModifier(enabled: enabled)) }
+}
+
 /// A settings row: the label, and its value in `Ink.secondary` (the system's secondary grey is about
 /// 3.4:1 on the page and the card, below AA).
 struct ValueRow: View {
