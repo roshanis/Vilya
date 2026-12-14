@@ -1,5 +1,6 @@
 """SQLite store for ring history (local time, naive ISO timestamps)."""
 import json
+import math
 import sqlite3
 from pathlib import Path
 from datetime import date, datetime, time, timedelta
@@ -346,10 +347,16 @@ def _mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
+def _body(xs):
+    """The readings a night's average may use: real numbers above 0 (promise S6). A 0, a negative or a
+    not-a-number reading is a missing one, so it can never pull the night's average down."""
+    return [v for v in xs if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0]
+
+
 def _robust_resting_hr(values: list[float]) -> float | None:
     """Overnight resting heart rate: median of the lowest 3 valid readings (protects against a
     single loose-fit low spike), falling back to the mean of 2 or the sole reading when fewer."""
-    valid = sorted(v for v in values if v > 0)
+    valid = sorted(_body(values))
     if not valid:
         return None
     if len(valid) >= 3:
@@ -375,9 +382,9 @@ def day_metrics(db, d: date) -> dict:
         "distance_m": int(sum(v for _, v in dist)) if dist else None,
         "active_hours": sum(1 for v in per_hour.values() if v >= 250) if steps else None,
         "resting_hr": _robust_resting_hr(night_hr),
-        "hrv_night": _mean([v for _, v in series(db, "hrv", n0, n1)]),
-        "temp_night": _mean([v for _, v in series(db, "temp", n0, n1)]),
-        "spo2_night": _mean([v for _, v in series(db, "spo2", n0, n1)]),
+        "hrv_night": _mean(_body([v for _, v in series(db, "hrv", n0, n1)])),
+        "temp_night": _mean(_body([v for _, v in series(db, "temp", n0, n1)])),
+        "spo2_night": _mean(_body([v for _, v in series(db, "spo2", n0, n1)])),
         "stress_day": _mean([v for _, v in series(db, "stress", day0, day0 + timedelta(days=1))]),
         "sleep": sl,
     }

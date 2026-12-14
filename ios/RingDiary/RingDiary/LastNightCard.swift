@@ -46,8 +46,12 @@ struct LastNightCard: View {
     }
 
     /// Awake spans are drawn at least 3 minutes wide, or a short waking would vanish.
-    static func drawnEnd(_ s: NightBlock.Span) -> Date {
-        max(s.end, s.start.addingTimeInterval(180))
+    /// A span that can't be read stays a gap of its true length (`SleepStagesState.drawnEnd`).
+    static func drawnEnd(_ s: NightBlock.Span, in spans: [NightBlock.Span]) -> Date {
+        guard let k = spans.firstIndex(where: { $0.id == s.id }) else { return max(s.end, s.start.addingTimeInterval(180)) }
+        return Date(timeIntervalSinceReferenceDate: SleepStagesState.drawnEnd(
+            k, stages: spans.map(\.stage), starts: spans.map { $0.start.timeIntervalSinceReferenceDate },
+            ends: spans.map { $0.end.timeIntervalSinceReferenceDate }))
     }
 
     /// Step lines between neighbouring readable spans of different stages (`SleepStagesState.connectors`): none
@@ -201,7 +205,7 @@ struct LastNightCard: View {
                             .lineStyle(StrokeStyle(lineWidth: 1))
                     }
                     ForEach(Self.drawnSpans(night.spans)) { s in
-                        RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", Self.drawnEnd(s)),
+                        RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", Self.drawnEnd(s, in: night.spans)),
                                       yStart: .value("Stage", Self.row(s.stage) - 0.36),
                                       yEnd: .value("Stage", Self.row(s.stage) + 0.36))
                             .foregroundStyle(Stage.color(s.stage))

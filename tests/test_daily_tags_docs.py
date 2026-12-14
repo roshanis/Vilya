@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore"
 TAGS = CORE / "DailyTags.swift"
 APP = ROOT / "ios" / "RingDiary" / "RingDiary"
-CARDS = APP / "DailyTagsCard.swift"
+CARDS = next(p for p in sorted(APP.glob("*.swift")) if "struct DailyTagsCard" in p.read_text(encoding="utf-8"))
 
 
 def _flat(text):
