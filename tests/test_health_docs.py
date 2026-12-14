@@ -115,7 +115,8 @@ def test_no_document_promises_that_times_land_right():
 
 def test_the_changelog_has_one_apple_health_entry():
     text = read("CHANGELOG.md")
-    unreleased = text[text.index("## Unreleased"):]
+    # The entry was released in 0.2.0, so it is read from that release's part.
+    unreleased = text[text.index("## 0.2.0 - "):]
     unreleased = unreleased[:unreleased.index("\n## ", 1)] if "\n## " in unreleased[1:] else unreleased
     entries = [line for line in unreleased.splitlines() if "Apple Health" in line and line.startswith("- ")]
     assert len(entries) == 1

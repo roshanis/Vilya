@@ -191,6 +191,7 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 | [docs/APP-DESIGN.md](docs/APP-DESIGN.md) | iOS visual system, accessibility, and card conventions |
 | [docs/DECODER-NOTES.md](docs/DECODER-NOTES.md) & [docs/PARSER-INTERFACE.md](docs/PARSER-INTERFACE.md) | Edge-case decoder notes and parser contract |
 | [docs/PROVENANCE.md](docs/PROVENANCE.md) | Protocol provenance and how the project was built |
+| [docs/BUILD-FAQ.md](docs/BUILD-FAQ.md) | Short questions and answers about the app, how it was built with coding agents, the principles, and what went wrong |
 | [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md) & [AGENTS.md](AGENTS.md) | Vulnerability reporting, guard boundaries, DCO sign-off, and three-agent cross-review rules |
 
 ---
@@ -200,7 +201,7 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 Your ring data stays in the iPhone app (and on your Mac, if you use the spare Mac sync). There is no account and no server. A report for your doctor leaves the phone only when you share it yourself, and Apple Intelligence morning-note wording runs on-device with nothing leaving the phone. Two explicit exceptions, both off until you turn them on:
 
 1. **Locked phone backups (opt-in):** Only if you choose a backups folder in the iPhone app, it writes encrypted copies sealed with a key in your iCloud Keychain. The phone verifies the saved bytes before replacing a backup or skipping a duplicate.
-2. **Apple Health (opt-in):** Only if you switch on Sleep and/or Steps export in the Ring tab, those readings are written to Apple Health on your iPhone.
+2. **Apple Health (opt-in):** Choose Sleep, Steps or both in the Ring tab. Turning either off stops new transfers of that kind, even during an export. A request already sent to Health can finish.
 
 The spare Mac sync sends nothing anywhere: its backups stay in `backups/daily` (but iCloud Desktop & Documents sync uploads `ring.db` if the project folder lives in those folders).
 
@@ -215,6 +216,8 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 ---
 
 ## Roadmap
+
+Current release: **0.2.0** (tag `v0.2.0`, 2026-12-14). What each release holds is in [CHANGELOG.md](CHANGELOG.md).
 
 ### Shipped on `main`
 - Native iPhone app (`RingDiary` + `RingKit` + `RingWidget`) with direct CoreBluetooth sync, configurable sensor logging, Apple Health per-kind switches, daily tags, personal experiments, morning check-in, interactive daily timeline, score revision history, weekly review, early-warning drift, privacy mode, metric/imperial units, report for your doctor (PDF and FHIR R4), and optional on-device Apple Intelligence morning note.
