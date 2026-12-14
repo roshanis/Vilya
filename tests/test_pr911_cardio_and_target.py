@@ -3,7 +3,7 @@
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-CARDS = REPO / "ios" / "RingDiary" / "RingDiary" / "DashboardCards.swift"
+CARDS = REPO / "ios" / "RingDiary" / "RingDiary" / "ActivityAndDayCards.swift"
 CARDIO = REPO / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore" / "CardioStrain.swift"
 SCORES_DOC = REPO / "docs" / "SCORES.md"
 

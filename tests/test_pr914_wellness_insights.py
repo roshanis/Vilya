@@ -5,7 +5,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 INSIGHTS = REPO / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore" / "WellnessInsights.swift"
 TRENDS = REPO / "ios" / "RingDiary" / "RingDiary" / "TrendsScreen.swift"
-CARDS = REPO / "ios" / "RingDiary" / "RingDiary" / "DashboardCards.swift"
+CARDS = REPO / "ios" / "RingDiary" / "RingDiary" / "ActivityAndDayCards.swift"
 STORE = REPO / "ios" / "RingDiary" / "RingDiary" / "PhoneRingStore.swift"
 
 

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore"
 TAGS = CORE / "DailyTags.swift"
 APP = ROOT / "ios" / "RingDiary" / "RingDiary"
-CARDS = APP / "DashboardCards.swift"
+CARDS = APP / "DailyTagsCard.swift"
 
 
 def _flat(text):

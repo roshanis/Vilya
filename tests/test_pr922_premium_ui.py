@@ -32,7 +32,10 @@ def test_live_sync_stages_and_animations_are_wired():
 
 
 def test_today_trends_and_ring_polish_controls_are_wired():
-    cards = (APP / "DashboardCards.swift").read_text(encoding="utf-8")
+    cards = "\n".join(
+        (APP / name).read_text(encoding="utf-8")
+        for name in ("DashboardCards.swift", "ActivityAndDayCards.swift", "DailyTagsCard.swift")
+    )
     assert ".contextMenu" in cards
     assert "ScoreComparison.compute(" in cards
     # No hidden double-tap on the day title: it sits on the day menu and could keep it from opening.
@@ -43,7 +46,10 @@ def test_today_trends_and_ring_polish_controls_are_wired():
     assert 'Button("Undo")' in cards
     assert ".contentTransition(.numericText())" in cards
 
-    today = (APP / "TodayView.swift").read_text(encoding="utf-8")
+    today = "\n".join(
+        (APP / name).read_text(encoding="utf-8")
+        for name in ("TodayView.swift", "TodayMacSummaryViews.swift")
+    )
     assert "DisplayPreferences.privacyModeKey" in today
     assert "DisplayPreferences.compactDashboardKey" in today
     assert ".redacted(reason: privacyMode ? .placeholder : [])" in today
