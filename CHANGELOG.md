@@ -8,6 +8,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 - `docs/BUILD-FAQ.md`: short questions and answers about the app and how it was built (the ring, the coding agents and their rules, the principles, install, storage, what went wrong, what is next). Documentation only; no code, score or ring command changes. `tests/test_build_faq_doc.py` checks it is linked from the README and agrees with the rule files.
 
+### Changed
+
+- Repository layout: the `mac/` folder is now `reference/` ([Mac trim 3/3]). Most of it is the reference copy the iPhone app's Swift is tested against, not a Mac app, and the name now says so. Nothing inside changed; every path in the scripts, tools, tests, golden makers and documents was updated, and `./vilya` works as before. A checkout that still has a `mac/` folder of its own (files not in git) keeps it untouched.
+
 ## 0.2.0 - 2026-12-14
 
 The second tagged release, and the first with a heading here. App version 0.2.0 (`MARKETING_VERSION`).
@@ -105,7 +109,6 @@ The second tagged release, and the first with a heading here. App version 0.2.0 
 
 ### Changed
 
-- Repository layout: the `mac/` folder is now `reference/` ([Mac trim 3/3]). Most of it is the reference copy the iPhone app's Swift is tested against, not a Mac app, and the name now says so. Nothing inside changed; every path in the scripts, tools, tests, golden makers and documents was updated, and `./vilya` works as before. A checkout that still has a `mac/` folder of its own (files not in git) keeps it untouched.
 - Documentation: updated `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/ACCURACY.md`, `docs/ARCHITECTURE.md`, and `docs/PROVENANCE.md` to match the current codebase (removed stale Mac Claude and `colmi_r02_client` active-dependency wording, fixed Sleep timing roadmap status and `mac/` paths, documented `RingReport`, AES-256-GCM phone backup sealing, and all 13 golden generators). Added `tests/test_docs_links_and_accuracy.py` to check every relative markdown link and heading anchor across all tracked `.md` files.
 - iPhone app, display only: the eye button is gone from the top bar of Today and Trends. Privacy mode itself stays, as the switch under Ring tab > Display (off unless you turn it on); the note under Display now says what it covers and where to turn it off. A phone that had it on keeps it on. No score, sync or stored reading changes. `tests/test_privacy_mode_switch.py` checks that the switch is the only control and that both pages still honour it.
 - Repository layout: the Mac's Python programs moved from the top level into `mac/`, and its shell scripts and the `RingSync.app` launcher source into `scripts/`. `./vilya <command>` works as before; direct commands gain the folder, for example `.venv/bin/python mac/read_connected.py --pin` and `./scripts/ring_sync.sh`. Your data (`ring.db`, `backups/`, `logs/`, `exports/`, `dashboard.html`, `today.json`, the `*.local.json` files) and `.venv` stay in the project folder. **If the automatic morning sync is installed:** run `./scripts/autosync_install.sh --rebuild-app` once, and allow Bluetooth for "Ring Sync" again when macOS asks; until then the morning sync does nothing, because the helper app holds the old path of `auto_sync.sh`. The installer no longer keeps such an app quietly (without `--rebuild-app` it stops, changes nothing and names the command), and the setup check (`./vilya doctor`) reports it as a Problem. The review rules in `.github/CODEOWNERS` follow the files to their new places, and a test checks that every path named there exists and that no program is left loose at the top level.
