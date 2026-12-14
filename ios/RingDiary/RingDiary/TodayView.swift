@@ -182,6 +182,9 @@ struct TodayView: View {
             .sheet(item: $shownRevision) { rev in
                 ScoreRevisionSheet(revision: rev)
             }
+            .onChange(of: privacyMode) { _, hidden in
+                if hidden { shownRevision = nil }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     sourceMenu
@@ -379,6 +382,7 @@ struct TodayView: View {
             }
             if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                 ScoreRevisionNoticeCard(revision: rev) {
+                    guard !privacyMode else { return }
                     shownRevision = rev
                 }
             }
@@ -847,6 +851,7 @@ struct WeekStrip: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Readiness and Sleep over the last 7 days")
                     .accessibilityValue(spoken)
+                    .privacyCoveredChart(height: chartHeight, label: "Readiness and Sleep over the last 7 days")
                     ChartCaption(DashboardWording.Caption.weekStrip)
                 }
             }
@@ -967,6 +972,7 @@ private struct DailyTimelineCard: View {
     private var scrubMinute: Int? { scrubHour.map { Int((max(0.0, min(23.98, $0)) * 60.0).rounded()) } }
     @State private var tagsForDay: [TagKind] = []
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 110
+    @Environment(\.redactionReasons) private var redactionReasons
 
     private var timeline: DailyTimeline {
         let wakeMinute: Int? = page.night.map { n in
@@ -1066,6 +1072,10 @@ private struct DailyTimelineCard: View {
                     .chartXSelection(value: $scrubHour)
                     .onChange(of: scrubHour) { _, new in
                         if new != nil { onScrub() }
+                    }
+                    .privacyCoveredChart(height: chartHeight, label: "Daily timeline of heart rate, steps and stress")
+                    .onChange(of: redactionReasons.contains(.placeholder)) { _, hidden in
+                        if hidden { scrubHour = nil }
                     }
 
                     ChartCaption("Heart rate, hourly steps and stress from midnight to midnight.")

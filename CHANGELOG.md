@@ -158,6 +158,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- iPhone app (Privacy mode, `P2`): covering Today or Trends with Privacy mode (or Check-in-first) now also hides VoiceOver labels and values on scores, vitals, morning notes, sleep balance, week review rows, and coverage dots; replaces Swift Charts, `PercentBar` fills, `ScoreRing` arcs, coverage dots, and status colours with neutral `Surface.track` / `Ink.secondary` placeholders without animations; blocks opening `ExplainerCard`, `ScorePointsSheet`, `ScoreRevisionSheet`, and the long-press score comparison menu while covered (and dismisses open sheets if enabled); and stops `TrendsScreen.shownWeek` from marking a week as seen while hidden. No ring commands, storage, or scores changed.
+
 - iPhone app: choosing a different ring (or forgetting the ring) now clears what the app remembered about the old ring: its sync log ("already read last night"), last sync, battery level and overnight-logging state. So the new ring's first sync reads its whole history and turns on overnight logging. The ring history in the database is kept. Choosing the same ring again clears nothing.
 - iPhone app: the battery level on the Ring tab keeps the time it was really measured. A sync that got no battery reply no longer shows an older level as new; the time is shown beside it.
 - iPhone app: the top bar says "Yesterday" (or the day) for an older Mac summary once the page has scrolled, as the page header does; tapping the widget opens the phone's own days when the phone has data; and pull to refresh keeps spinning until the sync has finished. From Antigravity's PR 12.
