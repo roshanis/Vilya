@@ -278,11 +278,15 @@ enum SummaryCache {
         return CappedRead.data(url)
     }
 
-    /// Replaces the cached copy; whether it was written.
+    /// Replaces the cached copy and verifies the written bytes read back intact; whether the verified
+    /// copy is in place.
     @discardableResult
     static func write(_ data: Data) -> Bool {
         guard let url = url() else { return false }
-        return (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+        guard (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else {
+            return false
+        }
+        return read() == data
     }
 
     /// Moves a copy kept in the app's settings under `key` into the file (`CacheMove`): the setting goes only once
