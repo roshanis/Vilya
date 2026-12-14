@@ -189,6 +189,7 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 | [docs/APP-DESIGN.md](docs/APP-DESIGN.md) | iOS visual system, accessibility, and card conventions |
 | [docs/DECODER-NOTES.md](docs/DECODER-NOTES.md) & [docs/PARSER-INTERFACE.md](docs/PARSER-INTERFACE.md) | Edge-case decoder notes and parser contract |
 | [docs/PROVENANCE.md](docs/PROVENANCE.md) | Protocol provenance and how the project was built |
+| [docs/BUILD-FAQ.md](docs/BUILD-FAQ.md) | Short questions and answers about the app, how it was built with coding agents, the principles, and what went wrong |
 | [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md) & [AGENTS.md](AGENTS.md) | Vulnerability reporting, guard boundaries, DCO sign-off, and three-agent cross-review rules |
 
 ---
@@ -211,6 +212,8 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 ---
 
 ## Roadmap
+
+Current release: **0.2.0** (tag `v0.2.0`, 2026-12-14). What each release holds is in [CHANGELOG.md](CHANGELOG.md).
 
 ### Shipped on `main`
 - Native iPhone app (`RingDiary` + `RingKit` + `RingWidget`) with direct CoreBluetooth sync, configurable sensor logging, Apple Health per-kind switches, daily tags, personal experiments, morning check-in, interactive daily timeline, score revision history, weekly review, early-warning drift, privacy mode, metric/imperial units, report for your doctor (PDF and FHIR R4), and optional on-device Apple Intelligence morning note.
