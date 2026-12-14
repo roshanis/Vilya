@@ -3,6 +3,7 @@
 /// A call already handed to the underlying writer can finish.
 public struct ForegroundOnlyWriter: HealthWriting {
     struct NotInForeground: Error {}
+    struct KindDisabled: Error {}
 
     private let base: any HealthWriting
     private let mayCall: @Sendable () async -> Bool
@@ -32,13 +33,13 @@ public struct ForegroundOnlyWriter: HealthWriting {
     // Check each switch after mayWrite returns. It can change while waiting for the main actor.
     public func save(_ samples: [HealthSample]) async throws {
         guard await mayWrite() else { throw NotInForeground() }
-        try HealthKindGate.check(samples.map(\.kind), enabled: isKindEnabled)
+        guard Set(samples.map(\.kind)).allSatisfy(isKindEnabled) else { throw KindDisabled() }
         try await base.save(samples)
     }
 
     public func delete(syncIDs: [String], kind: HealthKind) async throws -> Int {
         guard await mayWrite() else { throw NotInForeground() }
-        try HealthKindGate.check([kind], enabled: isKindEnabled)
+        guard isKindEnabled(kind) else { throw KindDisabled() }
         return try await base.delete(syncIDs: syncIDs, kind: kind)
     }
 

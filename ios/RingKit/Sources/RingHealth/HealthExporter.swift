@@ -12,20 +12,6 @@ public enum HealthShareStatus: Sendable {
     case notAsked, allowed, refused
 }
 
-/// The per-kind switches ("Export sleep", "Export steps") checked at each write, not only when a run starts
-/// (promise P1): a kind switched off while a run is going is not sent. The writer throws `SwitchedOff`, so the
-/// run stops like a failed one (its marks stay) and the next run leaves that kind out.
-public enum HealthKindGate {
-    public struct SwitchedOff: Error, Equatable {
-        public let kind: HealthKind
-    }
-
-    /// Throws `SwitchedOff` for the first of `kinds` whose switch is off.
-    public static func check(_ kinds: [HealthKind], enabled: (HealthKind) -> Bool) throws {
-        if let off = kinds.first(where: { !enabled($0) }) { throw SwitchedOff(kind: off) }
-    }
-}
-
 /// Where an export run saves and deletes samples.
 public protocol HealthWriting: Sendable {
     /// Whether this app may write samples of `kind`.
@@ -99,10 +85,11 @@ public enum HealthExporter {
     ///    the first stopped before it recorded a group with a write.
     /// 5. When there is a plan, the stamp, or the largest version the plans write when that is greater, is
     ///    stored in `highWater` before the first ledger mark, save or delete.
-    /// 6. Recheck the group's kind before changing the ledger. Each allowed group plan is
-    ///    marked in the ledger in one transaction (`HealthLedger.mark`), then its
+    /// 6. Each group plan still allowed, in order: marked in the ledger in one transaction (`HealthLedger.mark`), then its
     ///    writes saved in one call and its deletes deleted in one call (each only when there are any), then
     ///    the plan recorded in the ledger in one transaction (`HealthLedger.commit`, which replaces the marks).
+    /// A kind switched off during a run is left for a later run. If it was already marked,
+    /// the marks stay so a later run can reconcile a save that landed before a pending delete.
     /// The first failure stops the run, and the groups recorded before it stay recorded. When the marking
     /// failed, the failed group's ledger rows stay as they were and no writer call was made for it; otherwise
     /// they keep their marks, so the next run that plans the group writes each marked sample still wanted
@@ -134,9 +121,9 @@ public enum HealthExporter {
         guard !plans.isEmpty else { return report }
         highWater.store(max(stamp, plans.flatMap(\.writes).map(\.version).max() ?? stamp))
         for (index, plan) in plans.enumerated() {
+            // Do not even mark a later day for a kind switched off during the previous call.
+            guard writer.status(plan.group.kind) == .allowed else { continue }
             do {
-                // Recheck before creating retry marks. The writer checks again after the foreground await.
-                try HealthKindGate.check([plan.group.kind]) { writer.status($0) == .allowed }
                 try ledger.mark(plan)
                 if !plan.writes.isEmpty { try await writer.save(plan.writes) }
                 var deleted = 0
@@ -147,6 +134,9 @@ public enum HealthExporter {
                 report.written += plan.writes.count - plan.replaced
                 report.replaced += plan.replaced
                 report.deleted += deleted
+            } catch is ForegroundOnlyWriter.KindDisabled {
+                // Consent changed after marking. Leave this group pending and keep the other kind running.
+                continue
             } catch {
                 report.failed = true
                 report.groupsLeft = plans.count - index
