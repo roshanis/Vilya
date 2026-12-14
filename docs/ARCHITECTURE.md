@@ -93,4 +93,5 @@ swift test --package-path ios/RingDiaryCore
 ## Database and backup storage
 
 - `ring.db` uses `WITHOUT ROWID` on `samples(kind, ts)` (removing redundant primary-key index storage) and stores `raw_packets.hex` as compact binary `BLOB`s while staying backward-compatible with legacy hex-text rows.
+- `ThreeYearPerformanceTests` (`ios/RingKit/Tests/RingKitTests/ThreeYearPerformanceTests.swift`) builds a 1,095-day synthetic SQLite database once per test run to verify `EXPLAIN QUERY PLAN` index usage (no full-table scans) and time cold Today, 90-day and 365-day Trends, backup + gzip + lock, and `reparse()`.
 - Backups are never plain file copies: the Mac uses `sqlite3 ... "VACUUM INTO ..."`, checks `PRAGMA integrity_check`, compresses deterministically with `gzip -n`, verifies with `gzip -t`, and skips writing when unchanged. The iPhone uses `sqlite3_backup_init`, checks integrity and ring tables, streams gzip via `zlib`, verifies the decompressed SHA-256, seals the archive with AES-256-GCM using a 256-bit key in iCloud Keychain (`BackupLock`), and writes atomically through a temporary name.
