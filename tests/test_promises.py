@@ -256,3 +256,75 @@ def test_N7_one_reading_alone_never_nudges(seed, kept):
     get = gen.metrics_for(only_one)
     for d in last_days(6):
         assert body_drift.compute(d, get) is None
+
+
+# ------------------------------------------------------------------ S6 to S10 (combined list, 2026-12-13)
+
+def _poison(month: dict, seed: int) -> dict:
+    """The month with some body readings swapped for 0, a negative number, inf or NaN, and the same
+    month with those readings simply missing."""
+    import random
+    rng = random.Random(seed)
+    bad, gone = {}, {}
+    for d, m in month.items():
+        b, g = dict(m), dict(m)
+        for k in ("resting_hr", "hrv_night", "temp_night"):
+            if rng.random() < 0.15:
+                b[k] = rng.choice((0.0, -3.0, float("inf"), float("nan")))
+                g[k] = None
+        bad[d], gone[d] = b, g
+    return bad, gone
+
+
+@MONTHS
+@given(seeds, st.integers(0, 2**32 - 1))
+def test_S6_an_impossible_reading_counts_as_missing(seed, which):
+    month, _ = month_and_get(seed)
+    bad, gone = _poison(month, which)
+    get_bad, get_gone = gen.metrics_for(bad), gen.metrics_for(gone)
+    for d in last_days(4):
+        a, b = scores.daily(get_bad, d), scores.daily(get_gone, d)
+        for name in ("sleep", "activity", "readiness"):
+            assert a[name]["score"] == b[name]["score"] and a[name]["parts"] == b[name]["parts"], (seed, d, name)
+        assert a["readiness"]["calibrating"] == b["readiness"]["calibrating"]
+        assert body_drift.compute(d, get_bad) == body_drift.compute(d, get_gone)
+
+
+@MONTHS
+@given(seeds, st.integers(0, 2**32 - 1))
+def test_S7_a_later_day_never_changes_an_earlier_score(seed, other):
+    month, get = month_and_get(seed)
+    noise = gen.random_month(other, last=DAY, days=gen.DAYS)
+    d = DAY - timedelta(days=3)
+    changed = {k: (noise[k] if k > d else v) for k, v in month.items()}
+    assert scores.daily(get, d) == scores.daily(gen.metrics_for(changed), d)
+    assert body_drift.compute(d, get) == body_drift.compute(d, gen.metrics_for(changed))
+
+
+@FAST
+@given(n_stages=st.integers(1, 8), minutes=st.integers(5, 180),
+       code=st.sampled_from(["stage_9", "0x05", "unreadable", "", "254"]))
+def test_S8_unknown_sleep_stages_never_count_as_sleep(n_stages, minutes, code):
+    from datetime import datetime
+    bed = datetime(2026, 11, 29, 23, 0)
+    stages = [(bed + timedelta(minutes=i * minutes), code, minutes) for i in range(n_stages)]
+    sl = scores.sleep_score({"start": bed, "end": bed + timedelta(minutes=n_stages * minutes), "stages": stages})
+    assert sl["score"] is None and sl["parts"] == {}
+
+
+@FAST
+@given(usual_rhr=st.integers(40, 90), shift=st.integers(-15, 25), delta=st.integers(-8, 12),
+       usual_hrv=st.integers(15, 120), hrv_scale=st.sampled_from([0.5, 1.0, 2.0, 3.0]),
+       hrv_mult=st.sampled_from([0.7, 0.85, 1.0, 1.15]))
+def test_S10_the_same_change_from_your_own_usual_scores_the_same(usual_rhr, shift, delta, usual_hrv,
+                                                                  hrv_scale, hrv_mult):
+    base_a = [float(usual_rhr + (i % 5 - 2)) for i in range(28)]
+    base_b = [x + shift for x in base_a]
+    ra = scores.normal_range("resting_hr", [float(usual_rhr + delta)] * 7 + base_a)
+    rb = scores.normal_range("resting_hr", [float(usual_rhr + shift + delta)] * 7 + base_b)
+    assert ra["state"] == rb["state"] and abs(ra["points"] - rb["points"]) < 1e-6
+    hrv_a = [usual_hrv * (0.9 + 0.05 * (i % 5)) for i in range(28)]
+    hrv_b = [x * hrv_scale for x in hrv_a]
+    ha = scores.normal_range("hrv", [usual_hrv * hrv_mult] * 7 + hrv_a)
+    hb = scores.normal_range("hrv", [usual_hrv * hrv_scale * hrv_mult] * 7 + hrv_b)
+    assert ha["state"] == hb["state"] and abs(ha["points"] - hb["points"]) < 1e-6
