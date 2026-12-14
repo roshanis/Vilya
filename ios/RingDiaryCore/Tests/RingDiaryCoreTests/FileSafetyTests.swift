@@ -14,6 +14,18 @@ final class FileSafetyTests: XCTestCase {
         XCTAssertEqual(TempCopies.leftovers(in: names, prefixes: prefixes), names)
     }
 
+    func testLeftoversIncludeRestoreAndGzipPrefixes() {
+        let all = ["phone-backup-", "mac-import-", "phone-restore-", "ring-import-gz-"]
+        let names = [
+            "phone-backup-\(id)",
+            "mac-import-\(id)",
+            "phone-restore-\(id)",
+            "ring-import-gz-\(id)",
+            "unrelated-\(id)",
+        ]
+        XCTAssertEqual(TempCopies.leftovers(in: names, prefixes: all), Array(names.prefix(4)))
+    }
+
     func testOtherNamesAreKept() {
         let names = ["phone-backup-", "phone-backup-x", "phone-backup-\(id)x", "phone-backup-\(id)/a",
                      "xphone-backup-\(id)", "mac-import", "health-export-sample.db", "\(id)", "Phone-Backup-\(id)",
