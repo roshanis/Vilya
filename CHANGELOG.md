@@ -6,6 +6,7 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Added
 
+- Documentation: added [docs/FAQ.md](docs/FAQ.md) (linked from `README.md`) answering common questions on measured/estimated iPhone storage growth (504 sample rows/day at 30-min HR, 744 at 5-min HR, plus 1-year synthetic measurements), encrypted backup size and recovery caveats (iCloud Keychain key, `ring.db` scope, non-pruning), raw-packet storage, privacy defaults, ring switching, supported hardware, and fixed vs. own-history score targets. Verified by `tests/test_faq_docs.py`.
 - `docs/BUILD-FAQ.md`: short questions and answers about the app and how it was built (the ring, the coding agents and their rules, the principles, install, storage, what went wrong, what is next). Documentation only; no code, score or ring command changes. `tests/test_build_faq_doc.py` checks it is linked from the README and agrees with the rule files.
 
 ## 0.2.0 - 2026-12-14
