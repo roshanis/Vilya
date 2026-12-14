@@ -6,6 +6,49 @@ import XCTest
 @testable import RingDiaryCore
 
 final class PromiseDisplayTests: XCTestCase {
+    func test_V1_V2_lookUsesTheSameScoreAndWordsForEveryStanding() throws {
+        let points = (10...16).map { TrendScorePoint(iso: "2026-11-\($0)", score: 70) }
+        let samples: [(Int, AmbientLook.Mood, String)] = [
+            (65, .calm, "5 below your usual"), (70, .soft, "right at your usual"), (75, .warm, "5 above your usual")
+        ]
+        for (value, tint, words) in samples {
+            let comparison = try XCTUnwrap(UsualComparison.compute(day: "2026-11-17", score: value, points: points))
+            for look in AmbientLook.Look.allCases {
+                let mood = AmbientLook.mood(look: look, standing: comparison.standing, minuteOfDay: 540)
+                XCTAssertEqual(mood, look == .plain ? nil : tint)
+                XCTAssertEqual(comparison.line, "Compared with you: " + words)
+                let recap = AmbientLook.eveningRecap(steps: nil, readiness: value, usual: comparison)
+                XCTAssertTrue(try XCTUnwrap(recap).contains("\(value), " + words))
+                XCTAssertEqual(UsualComparison.compute(day: "2026-11-17", score: value, points: points), comparison)
+            }
+        }
+    }
+
+    func test_V4_skipWhileLoadingIsForOneDayAndReadFailureRevealsToday() {
+        func covered(_ day: String, _ reportDay: String?, _ state: CheckInFirst.Answer) -> Bool {
+            let answer = CheckInFirst.answer(for: day, reportedDay: reportDay, reported: state)
+            return CheckInFirst.waits(enabled: true, isToday: true, sample: false, answer: answer,
+                                      skippedDay: "2026-11-16", day: day)
+        }
+        XCTAssertFalse(covered("2026-11-16", nil, .unknown))
+        XCTAssertFalse(covered("2026-11-16", "2026-11-16", .notYet))
+        XCTAssertTrue(covered("2026-11-17", "2026-11-16", .answered))
+        XCTAssertFalse(covered("2026-11-17", "2026-11-17", .unreadable))
+        XCTAssertFalse(covered("2026-11-17", "2026-11-17", .answered))
+    }
+
+    func test_V5_eachCardOpensAndClosesWithoutLosingAnotherCard() {
+        let keys = CardFolding.cards.map(\.key)
+        XCTAssertEqual(keys.count, 9)
+        for key in keys {
+            let others = keys.filter { $0 != key }.joined(separator: ",")
+            let all = CardFolding.toggled(key, stored: others)
+            XCTAssertTrue(keys.allSatisfy { CardFolding.isOpen($0, stored: all) })
+            XCTAssertEqual(CardFolding.toggled(key, stored: all), others)
+            XCTAssertTrue(CardFolding.spoken(key: key, summary: nil).contains(CardFolding.title(key)))
+        }
+    }
+
     func test_S8_unknownStageLeavesAGapInTheChart() {
         for stage in ["", "unreadable", "0x05", "254"] {
             let spans = ["light", stage, "deep", "rem", "awake"]

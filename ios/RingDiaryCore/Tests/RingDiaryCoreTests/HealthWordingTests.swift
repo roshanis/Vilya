@@ -224,6 +224,42 @@ final class HealthWordingTests: XCTestCase {
         XCTAssertTrue(HealthWording.stepsNoteBody.contains("Apple Watch or iPhone"))
     }
 
+    func test_W1_wellnessWordingAcrossGeneratedLinesAndFallbacks() throws {
+        var lines = allTexts + DoctorReportWording.all + MorningFeeling.allCases.map(\.label)
+        lines += [DriftNotice.title, DriftNotice.body, DriftNotice.footer, CheckInFirst.prompt,
+                  CheckInFirst.waitingLine, CheckInFirst.spokenCovered, CheckInFirst.skip,
+                  WeekReviewWording.waiting, WeekReviewWording.caption, WeekReminder.body]
+        for n in 0..<WeekReview.minWeekDays { lines.append(WeekReviewWording.notEnough(daysWithData: n)) }
+        for availability in [AppleModelAvailability.needsNewerSystem, .deviceNotEligible, .notEnabled,
+                             .notReady, .unknown, .available] {
+            for reason in AppleNoteState.modelReasons.union(["unknown_reason", "ok"]) {
+                let text = try XCTUnwrap(AppleNoteTexts.status(availability: availability, switchOn: true,
+                                                               lastReason: reason))
+                XCTAssertFalse(text.contains("unknown_reason"))
+                lines.append(text)
+            }
+        }
+        let readings = [nil, 1.0, 2.0, 3.0, 4.0, 5.0].map {
+            OvernightChange.Reading(value: $0, usual: 2.0...4.0)
+        }
+        for hr in readings {
+            for hrv in readings {
+                for temp in readings {
+                    if let text = OvernightChange.sentence(day: "2026-11-17", asleepMinutes: nil, nights: [],
+                                                           restingHR: hr, hrv: hrv, temperature: temp) {
+                        lines.append(text)
+                    }
+                }
+            }
+        }
+        let banned = try NSRegularExpression(pattern:
+            #"(?i)\b(diag[n]os\w*|disease\w*|illness\w*|ill|sick\w*|infect\w*|fever|covid|flu|treat\w*|symptom\w*|abnormal)\b"#)
+        for text in lines {
+            XCTAssertFalse(text.isEmpty)
+            XCTAssertNil(banned.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), text)
+        }
+    }
+
     func testWellnessWordingOnly() {
         // One letter of some words in brackets, so this file does not hold the words it keeps out.
         for text in allTexts {
