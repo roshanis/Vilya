@@ -1,6 +1,6 @@
 # Architecture
 
-Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rings: a Python toolkit for macOS and a native SwiftUI app for iPhone, sharing one SQLite database format and verified to match through cross-language golden tests.
+Vilya (Roshi Ring) is a local-first native SwiftUI iPhone app for Colmi smart rings, paired with a Python reference copy and spare manual Mac sync that share one SQLite database format and are verified to match through cross-language golden tests.
 
 ## System overview
 
@@ -20,11 +20,11 @@ Vilya (Roshi Ring) is a local-first, dual-platform companion for Colmi smart rin
    | parsers.py         |                   | RingStore (SQLite)   |
    | ingest.py          |                   | RingScores           |
    | store.py (SQLite)  |                   | RingHealth (Health)  |
-   | scores.py          |                   | RingDiaryCore        |
-   | body_drift.py      |                   | RingDiary (SwiftUI)  |
-   | note_facts.py      |                   | RingWidget (Keychain)|
-   | build_dashboard.py |                   +----------------------+
-   | backup_db.sh       |                             |
+   | scores.py          |                   | RingReport (PDF/CSV) |
+   | body_drift.py      |                   | RingDiaryCore        |
+   | note_facts.py      |                   | RingDiary (SwiftUI)  |
+   | build_dashboard.py |                   | RingWidget (Keychain)|
+   | backup_db.sh       |                   +----------------------+
    +--------------------+                             |
             |                                         |
             v                                         v
@@ -42,7 +42,7 @@ The iPhone app is the product and works without a Mac. The Python side is kept a
 1. **Raw replies first.** Both `ring_sync.py` (Python) and `RingIngestor` (Swift) write every raw Bluetooth reply into `raw_packets` before decoding it into `samples` and `sleep_sessions`. Running `--reparse` (or `RingHistory.reparse()`) rebuilds all derived rows offline whenever a decoder improves.
 2. **Allow-listed writes only.** Every outgoing GATT write passes through `ring_guard.py` (Python) or `RingGuard` (Swift). Writes outside the allow-list (history and battery reads, the clock, the logging settings, live heart rate) are refused; on the Mac every packet, sent or refused, is logged to `logs/ring-tx.log`.
 3. **Append-only during sync and import.** `store.py` and `RingDatabase` wrap syncs and imports in a no-delete guard (`withNoDeletes`) so raw replies and prior readings cannot be deleted accidentally.
-4. **Zero network code in the iPhone app.** Automated tests verify that the iOS app contains no networking APIs. Data leaves the phone only through explicit, opt-in Apple OS boundaries: a user-chosen backups folder (such as iCloud Drive) or Apple Health.
+4. **No network requests in the iPhone app.** Automated tests verify that the iOS app makes no network requests. Data leaves the phone only through explicit, opt-in Apple OS boundaries: a user-chosen backups folder (such as iCloud Drive), Apple Health, or a manual iOS share sheet action (Report for your doctor / Share plain data).
 5. **Single source of truth via golden files.** Python is the executable reference for packet decoding, database rules, history import, scores, body drift, dashboard day metrics, and plain morning-note wording. Swift modules mirror those rules and are checked against generated JSON fixtures on every CI run.
 
 ## Repository layout
@@ -54,7 +54,7 @@ The iPhone app is the product and works without a Mac. The Python side is kept a
 | `mac/scores.py`, `mac/body_drift.py`, `mac/battery_stats.py`, `mac/note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
 | `mac/build_dashboard.py` | The dashboard's numbers (`build_data`, `day_baseline`, `today_payload`), the reference for the phone's Today and Trends |
 | `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `mac/settings.py`, `mac/vilya.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./vilya` command |
-| `ios/RingKit/` | Cross-platform Swift package (builds and tests on both Linux CI and macOS/iOS): `RingTime`, `RingProtocol`, `RingGuard`, `RingDecode`, `RingStore`, `RingIngest`, `RingScores`, `RingSync`, `RingHealth` |
+| `ios/RingKit/` | Cross-platform Swift package (builds and tests on both Linux CI and macOS/iOS): `RingTime`, `RingProtocol`, `RingGuard`, `RingDecode`, `RingStore`, `RingIngest`, `RingScores`, `RingSync`, `RingHealth`, `RingReport` |
 | `ios/RingDiaryCore/` | Pure Swift core for the iPhone app: `today.json` decoding, wording rules, backup state, tags, weekly review, widget snapshot |
 | `ios/RingDiary/` | SwiftUI iPhone app (`RingDiary`) and home-screen widget extension (`RingWidget`) |
 | `tools/make_*_golden.py` | Generators and `--check` verifiers for cross-language golden fixtures |
@@ -70,6 +70,8 @@ Generator scripts under `tools/` keep Python and Swift aligned without duplicati
 | `tools/make_guard_golden.py` | Write allow-list decisions (`ring_guard.py` <-> `RingGuard`) |
 | `tools/make_decode_golden.py` | UART and V2 BigData packet decoding (`parsers.py` <-> `RingDecode`) |
 | `tools/make_store_golden.py` | SQLite schema and upsert/dedup semantics (`store.py` <-> `RingStore`) |
+| `tools/make_schema_golden.py` | Exact SQLite `CREATE TABLE` / index schema parity (`store.py` <-> `RingStore`) |
+| `tools/make_reparse_golden.py` | Offline raw-packet replay parity (`ingest.py` <-> `RingIngest`) |
 | `tools/make_import_golden.py` | Add-only history import and conflict counting (`HistoryImport`) |
 | `tools/make_scores_golden.py` | Daily Sleep / Readiness / Activity scores (`scores.py` <-> `RingScores`) |
 | `tools/make_drift_golden.py` | Multi-night body-drift early-warning nudge (`body_drift.py` <-> `RingScores`) |
@@ -91,4 +93,5 @@ swift test --package-path ios/RingDiaryCore
 ## Database and backup storage
 
 - `ring.db` uses `WITHOUT ROWID` on `samples(kind, ts)` (removing redundant primary-key index storage) and stores `raw_packets.hex` as compact binary `BLOB`s while staying backward-compatible with legacy hex-text rows.
-- Backups are never plain file copies: the Mac uses `sqlite3 ... "VACUUM INTO ..."`, checks `PRAGMA integrity_check`, compresses deterministically with `gzip -n`, verifies with `gzip -t`, and skips writing when unchanged. The iPhone uses `sqlite3_backup_init`, checks integrity and ring tables, streams gzip via `zlib`, verifies the decompressed SHA-256, and writes atomically through a temporary name.
+- `ThreeYearPerformanceTests` (`ios/RingKit/Tests/RingKitTests/ThreeYearPerformanceTests.swift`) builds a 1,095-day synthetic SQLite database once per test run to verify `EXPLAIN QUERY PLAN` index usage (no full-table scans) and time cold Today, 90-day and 365-day Trends, backup + gzip + lock, and `reparse()`.
+- Backups are never plain file copies: the Mac uses `sqlite3 ... "VACUUM INTO ..."`, checks `PRAGMA integrity_check`, compresses deterministically with `gzip -n`, verifies with `gzip -t`, and skips writing when unchanged. The iPhone uses `sqlite3_backup_init`, checks integrity and ring tables, streams gzip via `zlib`, verifies the decompressed SHA-256, seals the archive with AES-256-GCM using a 256-bit key in iCloud Keychain (`BackupLock`), and writes atomically through a temporary name.

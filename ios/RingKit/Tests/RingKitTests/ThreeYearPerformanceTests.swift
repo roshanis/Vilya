@@ -16,26 +16,25 @@ private struct PerfStandInSealer: BackupSealer {
         var acc = [UInt8](repeating: 0, count: 16)
         var offset = 0
         for chunk in [key, aad, body] {
-            chunk.withUnsafeBytes { buf in
-                for i in 0..<buf.count {
-                    acc[offset & 15] = acc[offset & 15] &* 31 &+ buf[i] &+ UInt8(offset & 0xFF)
-                    offset &+= 1
-                }
+            for byte in [UInt8](chunk) {
+                acc[offset & 15] = acc[offset & 15] &* 31 &+ byte &+ UInt8(offset & 0xFF)
+                offset &+= 1
             }
         }
         return Data(acc)
     }
 
+    private func xor(_ input: Data, key: Data) -> Data {
+        let src = [UInt8](input)
+        let k = [UInt8](key)
+        let kc = k.count
+        var out = [UInt8](repeating: 0, count: src.count)
+        for i in 0..<src.count { out[i] = src[i] ^ k[i % kc] }
+        return Data(out)
+    }
+
     func seal(_ plain: Data, key: Data, aad: Data) throws -> Data {
-        var out = Data(count: plain.count)
-        out.withUnsafeMutableBytes { dst in
-            plain.withUnsafeBytes { src in
-                key.withUnsafeBytes { k in
-                    let kc = k.count
-                    for i in 0..<src.count { dst[i] = src[i] ^ k[i % kc] }
-                }
-            }
-        }
+        let out = xor(plain, key: key)
         return out + tag(key, aad, out)
     }
 
@@ -44,16 +43,7 @@ private struct PerfStandInSealer: BackupSealer {
         guard sealed.count >= 16, Data(sealed.suffix(16)) == tag(key, aad, body) else {
             throw BackupLockError.damaged
         }
-        var out = Data(count: body.count)
-        out.withUnsafeMutableBytes { dst in
-            body.withUnsafeBytes { src in
-                key.withUnsafeBytes { k in
-                    let kc = k.count
-                    for i in 0..<src.count { dst[i] = src[i] ^ k[i % kc] }
-                }
-            }
-        }
-        return out
+        return xor(body, key: key)
     }
 }
 
@@ -170,6 +160,34 @@ final class ThreeYearPerformanceTests: XCTestCase {
         XCTAssertEqual(stored, Self.populatedSamples)
     }
 
+    /// Deterministic query-plan check (no wall clock): every hot read on a 3-year database must use
+    /// its primary key or index (`SEARCH`), never a full-table `SCAN`.
+    func testHotQueriesUseIndexesNotFullTableScans() throws {
+        let history = try RingHistory(path: Self.dbPath)
+        let conn = history.database.connection
+        let queries: [(String, SQL, [SQLValue])] = [
+            ("series(kind:)",
+             "EXPLAIN QUERY PLAN SELECT ts, value FROM samples WHERE kind=? AND ts>=? AND ts<? ORDER BY ts",
+             [.text("hr"), .text("2026-11-01T00:00"), .text("2026-12-01T00:00")]),
+            ("series(kinds:)",
+             "EXPLAIN QUERY PLAN SELECT kind, ts, value FROM samples WHERE kind IN (?,?,?) AND ts>=? AND ts<? ORDER BY kind, ts",
+             [.text("hr"), .text("hrv"), .text("steps"), .text("2026-11-01T00:00"), .text("2026-12-01T00:00")]),
+            ("sleepSessions(from:to:)",
+             "EXPLAIN QUERY PLAN SELECT wake_day, start, end FROM sleep_sessions WHERE wake_day >= ? AND wake_day <= ? ORDER BY wake_day, julianday(end)-julianday(start) DESC, rowid",
+             [.text("2026-11-01"), .text("2026-11-30")]),
+            ("sleep_stages range",
+             "EXPLAIN QUERY PLAN SELECT session, ts, stage, minutes FROM sleep_stages WHERE session >= ? AND session <= ? ORDER BY session, ts",
+             [.text("2026-11-01T00:00"), .text("2026-11-30T23:59")]),
+        ]
+        for (name, sql, bindings) in queries {
+            let details = try conn.query(sql, bindings).compactMap { $0.last?.string }
+            let joined = details.joined(separator: " | ")
+            XCTAssertTrue(details.contains { $0.contains("SEARCH ") }, "\(name) did not use SEARCH: \(joined)")
+            XCTAssertFalse(details.contains { $0.hasPrefix("SCAN ") || $0.contains(" SCAN ") },
+                           "\(name) performed a full-table SCAN: \(joined)")
+        }
+    }
+
     func testColdTodayLoadOnThreeYearHistoryStaysFast() throws {
         var today: DashboardDay?
         var intraday: DayIntraday?
@@ -189,7 +207,8 @@ final class ThreeYearPerformanceTests: XCTestCase {
         XCTAssertNotNil(balance)
         XCTAssertNil(drift)   // steady synthetic history should not drift
         // Generous CI ceiling to catch accidental full-table scans without flaking on slow runners.
-        XCTAssertLessThan(seconds, 2.0, "Cold Today load on 3-year DB took \(String(format: "%.3f", seconds))s")
+        XCTAssertLessThan(seconds, 2.0,
+                          "Cold Today load on 3-year DB took \(String(format: "%.3f", seconds))s (rerun expected on a busy shared runner)")
     }
 
     func testNinetyDayAndOneYearTrendsStayFastOnThreeYearHistory() throws {
@@ -201,7 +220,8 @@ final class ThreeYearPerformanceTests: XCTestCase {
         }
         XCTAssertEqual(days90.count, 90)
         XCTAssertNotNil(days90.last?.scores.readiness.score)
-        XCTAssertLessThan(t90, 3.0, "90-day Trends on 3-year DB took \(String(format: "%.3f", t90))s")
+        XCTAssertLessThan(t90, 3.0,
+                          "90-day Trends on 3-year DB took \(String(format: "%.3f", t90))s (rerun expected on a busy shared runner)")
 
         var days365: [DashboardDay] = []
         let t365 = try elapsedSeconds {
@@ -210,7 +230,8 @@ final class ThreeYearPerformanceTests: XCTestCase {
         XCTAssertEqual(days365.count, 365)
         XCTAssertNotNil(days365.first?.scores.readiness.score)
         XCTAssertNotNil(days365.last?.scores.readiness.score)
-        XCTAssertLessThan(t365, 8.0, "365-day Trends on 3-year DB took \(String(format: "%.3f", t365))s")
+        XCTAssertLessThan(t365, 8.0,
+                          "365-day Trends on 3-year DB took \(String(format: "%.3f", t365))s (rerun expected on a busy shared runner)")
     }
 
     func testBackupGzipAndLockOnThreeYearHistoryStaysFastAndCompact() throws {
@@ -234,7 +255,8 @@ final class ThreeYearPerformanceTests: XCTestCase {
         XCTAssertLessThan(plain.bytes, 5 * 1024 * 1024, "Compressed 3-year backup was \(plain.bytes) bytes")
         XCTAssertGreaterThan(locked.bytes, plain.bytes)
         // Pure-Swift SHA-256 in debug builds hashes the uncompressed + compressed snapshots (~3s on Apple Silicon).
-        XCTAssertLessThan(seconds, 25.0, "3-year backup + gzip + lock took \(String(format: "%.3f", seconds))s")
+        XCTAssertLessThan(seconds, 25.0,
+                          "3-year backup + gzip + lock took \(String(format: "%.3f", seconds))s (rerun expected on a busy shared runner)")
 
         try? FileManager.default.removeItem(atPath: plain.path)
         try? FileManager.default.removeItem(atPath: locked.path)
@@ -259,6 +281,7 @@ final class ThreeYearPerformanceTests: XCTestCase {
         }
         XCTAssertTrue(result?.errors.isEmpty ?? false)
         XCTAssertGreaterThan(result?.totals.values.reduce(0, +) ?? 0, 1_000)
-        XCTAssertLessThan(seconds, 5.0, "Reparse of synthetic batches took \(String(format: "%.3f", seconds))s")
+        XCTAssertLessThan(seconds, 5.0,
+                          "Reparse of synthetic batches took \(String(format: "%.3f", seconds))s (rerun expected on a busy shared runner)")
     }
 }

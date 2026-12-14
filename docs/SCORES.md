@@ -8,7 +8,7 @@ All three scores run from 0 to 100. Each is a weighted mean of a few contributor
 
 ## Inputs for one day
 
-These come from `store.day_metrics`.
+These come from `store.day_metrics`. For the scores, your usual, the normal range and the early-warning nudge, a resting heart rate, HRV or skin temperature of 0, below 0 or not a real number counts as missing (promise S6), and a night's HRV, skin temperature and SpO2 are the average of its real samples above 0 only. A recorded 0-step day still counts.
 
 - **Night:** the longest sleep session that ended on that day. If there is none, 00:00 to 07:00 of that day is used for the night values.
 - **Resting heart rate:** the median of the lowest 3 valid heart-rate readings in the night (protects against a single loose-fit low reading; with 2 readings their mean, with 1 that reading).
@@ -177,13 +177,28 @@ Three phone-only summaries (`ios/RingDiaryCore/Sources/RingDiaryCore/WellnessIns
 
 Today's page on the phone asks "How did you feel this morning?" with four faces: Poor, Okay, Good, Great (`ios/RingDiaryCore/Sources/RingDiaryCore/MorningCheckIn.swift`). Once answered, the card folds to one line ("This morning: Good") with Change; tapping the chosen face again clears it. From 14 mornings that have both an answer and a Readiness score in the last 30 days, it says on how many they lined up: Poor with Readiness under 75, Okay with 65 to 84, Good with 75 and up, Great with 80 and up. It is never part of a score and is not sent with the morning note. Kept in `morning-checkins.json` next to `ring.db`. With Ring tab > Display > "Check in before the score" on (off by default), today's page shows this card first and covers its numbers until an answer or "Skip for today" (`CheckInFirst.swift`); the answer and the scores are stored exactly as before.
 
+## Where a score can jump
+
+Most small changes move a score by a point or two, but not all. These are real cases (found in Codex's
+review of the promises, 2026-12-13), kept as tests in `tests/test_scores_jumps.py` so they don't change
+by accident:
+
+- **Sleep:** the first minute of a stage adds that stage's part. A 5-minute record of light sleep scores
+  35; one more minute of deep sleep makes it 50.
+- **Readiness, heart rate:** with resting heart rate as the only part, 1 bpm is worth 5 points, and
+  rounding can add 1 (usual 72.5: 88 bpm scores 8, 89 bpm scores 2). Once a normal range is set, a narrow
+  range makes small changes count more: 55 bpm for 4 weeks, then 57, 57 and 57 scores 80; the same with
+  58 today scores 73.
+- **Activity:** the step that makes an hour reach 250 steps adds an active hour: 249 steps scores 1,
+  250 scores 6.
+
 ## Early-warning nudge
 
 iPhone app only, not part of any score. Source of truth: `body_drift.py`; the phone's copy is `ios/RingKit/Sources/RingScores/BodyDrift.swift`, and both are checked against `ios/RingKit/Tests/RingScoresTests/Golden/body_drift.json`.
 
 - **Signals:** for each wake day, the night's resting heart rate, HRV and skin temperature (the same values as the Vitals card).
 - **Your usual:** for each signal, the median of its values over the 28 wake days that end 7 days before the day, so the nights of a run never count in their own usual. It needs at least 14 of those 28 nights.
-- **Off:** resting heart rate at least 3 bpm above usual; HRV at least 15 % below usual; skin temperature at least 0.3 °C above usual. A night needs at least 2 signals with a value and a usual to be judged, and counts as off when at least 2 signals are off.
+- **Off:** resting heart rate at least 3 bpm above usual; HRV at least 15 % below usual; skin temperature at least 0.3 °C above usual. A value exactly on the limit counts (promise N8: 35.3 °C against a usual of 35.0 °C is off, and so is 22.1 ms against 26 ms); each comparison allows 0.000000001 because sums like 26 × 0.85 are not exact in binary. A night needs at least 2 signals with a value and a usual to be judged, and counts as off when at least 2 signals are off.
 - **When it shows:** on a day whose night and the nights just before it are off at least 3 nights in a row (at most 14 are counted). A missing night ends the run. With the 7-day gap, the first possible nudge comes after about 24 nights of readings.
 - **What it says:** "Your body seems to be working harder than usual for the last N nights. Consider extra rest today." From 5 nights in a row it adds: "If this continues, a chat with your doctor may help." "What changed" lists the signals off on that night.
 - **Wording rules:** fixed sentences only. It names no condition, never calls a value abnormal, gives no treatment advice and changes no score (FDA general wellness guidance, January 2026). Everything is worked out on the phone; nothing is sent anywhere.

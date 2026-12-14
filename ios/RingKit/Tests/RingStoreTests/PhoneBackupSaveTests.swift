@@ -296,6 +296,21 @@ final class PhoneBackupSaveTests: XCTestCase {
 
     // MARK: - Today's file
 
+    /// Promise D3 (docs/PROMISES.md): a backup that fails part way never replaces the last good copy, and
+    /// leaves every other file in the folder as it was.
+    func test_D3_aFailedBackupNeverReplacesTheLastGoodCopy() throws {
+        try adoptAsMine()
+        try put("ring-phone-2026-11-18.db.gz", "yesterday's good copy")
+        try put("ring-phone-2026-11-19.db.gz", "an earlier good copy of today")
+        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 29)
+        let before = try contents()
+        for cut in [0, 1, 10, 100] {
+            folder.cutOffCopyAfter = cut
+            XCTAssertEqual(save(written: [mine], skipIfUnchanged: false), .failure(.notSaved), "cut at \(cut)")
+            for (name, data) in before { XCTAssertEqual(try bytes(name), data, "\(name), cut at \(cut)") }
+        }
+    }
+
     func testOwnCopyOfTodayIsReplaced() throws {
         try adoptAsMine()
         try put("ring-phone-2026-11-19.db.gz", "an earlier copy of today")

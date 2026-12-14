@@ -18,6 +18,8 @@ checked against ios/RingKit/Tests/RingScoresTests/Golden/body_drift.json (tools/
 import statistics
 from datetime import date, timedelta
 
+from scores import body_value
+
 RHR_UP_BPM = 3.0
 HRV_DOWN_FRACTION = 0.15
 TEMP_UP_C = 0.3
@@ -25,6 +27,9 @@ USUAL_DAYS = 28
 USUAL_GAP_DAYS = 7
 MIN_USUAL_NIGHTS = 14
 MIN_SIGNALS_OFF = 2
+# A value exactly on a limit counts (promise N8). Sums like 26 * 0.85 or 36.1 + 0.3 are not exact in binary
+# floating point, so each comparison allows this much: far below any reading's precision (0.01).
+EDGE = 1e-9
 MIN_NIGHTS = 3
 DOCTOR_LINE_NIGHTS = 5
 LOOK_BACK_NIGHTS = 14          # the longest run counted
@@ -40,7 +45,7 @@ SIGNAL_WORDS = {"resting_hr": "Resting heart rate higher than usual",
 
 def _usual(day: date, key: str, metrics_for):
     vals = [v for v in (metrics_for(day - timedelta(days=USUAL_GAP_DAYS + i)).get(key)
-                        for i in range(1, USUAL_DAYS + 1)) if v is not None]
+                        for i in range(1, USUAL_DAYS + 1)) if body_value(v) is not None]
     return statistics.median(vals) if len(vals) >= MIN_USUAL_NIGHTS else None
 
 
@@ -50,16 +55,16 @@ def signals_off(day: date, metrics_for) -> list[str] | None:
     m = metrics_for(day)
     judged, off = 0, []
     for key in SIGNALS:
-        v, u = m.get(key), _usual(day, key, metrics_for)
+        v, u = body_value(m.get(key)), _usual(day, key, metrics_for)
         if v is None or u is None:
             continue
         judged += 1
         if key == "resting_hr":
-            hit = v - u >= RHR_UP_BPM
+            hit = v >= u + RHR_UP_BPM - EDGE
         elif key == "hrv_night":
-            hit = u > 0 and (u - v) >= HRV_DOWN_FRACTION * u
+            hit = v <= u * (1 - HRV_DOWN_FRACTION) + EDGE
         else:
-            hit = v - u >= TEMP_UP_C
+            hit = v >= u + TEMP_UP_C - EDGE
         if hit:
             off.append(key)
     return off if judged >= MIN_SIGNALS_OFF else None
