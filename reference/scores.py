@@ -3,10 +3,10 @@
 Each score is a weighted mean of component scores; components whose inputs are
 missing are dropped and the remaining weights renormalised.
 
-Version 2 (docs/SCORES.md): Readiness's HRV and resting heart rate contributors compare the
+Version 2.1 (docs/SCORES.md): Readiness's HRV and resting heart rate contributors compare the
 7-night average with the person's normal range (the mean of the 28 nights before that week,
-plus or minus half a standard deviation), and fall back to the version 1 rule (last night
-against the 14-day baseline) until there is enough data. Everything else is version 1.
+plus or minus half a standard deviation), and compare last night with the 14-day baseline
+until there is enough data. Learning HRV uses percentage change from that baseline.
 """
 import math
 from datetime import timedelta
@@ -165,16 +165,9 @@ def activity_score(m: dict) -> dict:
 def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: int | None,
                     ranges: dict | None = None, temp_tol: float | None = None) -> dict:
     """`ranges` is {"hrv": normal_range("hrv", ...), "resting_hr": normal_range("resting_hr", ...)}
-    or None (version 1 only). A kind whose range is established (below, within or above) scores
-    its range points; otherwise its version 1 value is used, unchanged. `temp_tol` is the personal
-    full-marks skin-temperature half-width from `temp_tolerance`, or None to use TEMP_TOL_DEFAULT."""
-    def rel(key, good_dir, span):
-        v, b = body_value(today.get(key)), body_value(baseline.get(key))
-        if v is None or b is None:
-            return None
-        delta = (v - b) * good_dir  # positive = better than baseline
-        return _clamp(85 + delta / span * 15)
-
+    or None. A kind with an established range uses its range points. A learning or absent
+    range uses the 14-day comparison. `temp_tol` is the personal full-marks skin-temperature
+    half-width from `temp_tolerance`, or None to use TEMP_TOL_DEFAULT."""
     temp = None
     if body_value(today.get("temp_night")) is not None and body_value(baseline.get("temp_night")) is not None:
         tol = TEMP_TOL_DEFAULT if temp_tol is None else temp_tol
@@ -187,9 +180,12 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
         else:
             deviation = (0.6 - ratio) if ratio < 0.6 else (ratio - 1.5)
             balance = _clamp(100 - deviation * 60)
-    v1 = {"resting_hr": rel("resting_hr", -1, 3),     # 3 bpm below baseline -> 100
-          "hrv": rel("hrv_night", +1, 5)}              # 5 ms above baseline -> 100
-    part = dict(v1)
+    hr, usual_hr = body_value(today.get("resting_hr")), body_value(baseline.get("resting_hr"))
+    hrv, usual_hrv = body_value(today.get("hrv_night")), body_value(baseline.get("hrv_night"))
+    part = {
+        "resting_hr": _clamp(85 + (usual_hr - hr) / 3 * 15) if hr and usual_hr else None,
+        "hrv": _clamp(85 + (hrv / usual_hrv - 1) * 120) if hrv and usual_hrv else None,
+    }
     if ranges is not None:
         for k in ("hrv", "resting_hr"):
             st = ranges[k]["state"]
