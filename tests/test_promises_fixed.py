@@ -202,6 +202,23 @@ def test_S8_unknown_minutes_never_count_in_a_mixed_night():
     assert scores.sleep_score(_night(bed, 420, "stage_9"))["score"] is None
 
 
+def test_S8_explain_the_full_sleep_window_without_calling_unreadable_time_awake():
+    bed = datetime(2026, 11, 30)
+    def insight(raw):
+        daily = scores.daily(days_before(0, "steps", None, extra={"sleep": raw}), DAY)
+        return scores.insights({**daily, "sleep_raw": raw})["sleep"]
+
+    partial = {"start": bed, "end": bed + timedelta(minutes=480),
+               "stages": [(bed + timedelta(minutes=m), s, n) for m, s, n in
+                          [(0, "light", 210), (210, "deep", 75), (285, "rem", 75), (360, "0x05", 120)]]}
+    assert scores.sleep_score(partial)["parts"]["efficiency"] == 25
+    line = insight(partial)
+    assert "low sleep efficiency" in line and "awake" not in line
+    assert "full time in bed, including unreadable minutes" in line
+    assert "unreadable" in insight(_night(bed, 480, "0x05"))
+    assert insight(None).startswith("No sleep recorded.")
+
+
 @pytest.mark.parametrize("usual", [25.0, 80.0])
 def test_S10_learning_hrv_uses_percentage_change(usual):
     for factor, expected in [(0.1, 0), (0.8, 61), (0.85, 67), (1, 85), (1.125, 100), (1.5, 100)]:

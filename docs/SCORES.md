@@ -24,7 +24,7 @@ Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "
 | Contributor | Weight | How it is scored |
 |---|---|---|
 | Total sleep | 35 | 100 for 7 to 9 hours asleep. Below 7 hours: ramp from 4 hours (0) to 7 hours (100). Above 9 hours: ramp from 12 hours (0) to 9 hours (100). |
-| Efficiency | 15 | Asleep divided by in bed: ramp from 0.70 to 0.90. |
+| Efficiency | 15 | Divide confirmed sleep by the full session duration, at least the sum of known sleep and awake minutes. Ramp from 0.70 to 0.90. Unreadable time within that window can lower efficiency without counting as awake. A session with unreadable stages and no confirmed sleep has no score. |
 | Deep sleep | 15 | Deep minutes as a share of asleep: ramp from 5% to 16%. |
 | REM sleep | 15 | REM minutes as a share of asleep: ramp from 8% to 20%. |
 | Restfulness | 10 | Awake minutes: ramp from 90 minutes (0) to 15 minutes (100). |
