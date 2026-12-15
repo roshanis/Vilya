@@ -436,6 +436,7 @@ struct TodayView: View {
                     page: page,
                     wakeMinute: isToday ? ring.wakeMinute : nil,
                     isToday: isToday,
+                    isSyncing: ring.isSyncing,
                     readsCheckIns: !ring.isDemo,
                     recomputeSleepDebt: { custom in
                         await dash.updateSleepDebt(for: page.iso, customNeedMinutes: custom, store: ring.dashboardStore)

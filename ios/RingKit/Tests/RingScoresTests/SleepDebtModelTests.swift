@@ -441,4 +441,143 @@ final class SleepDebtModelTests: XCTestCase {
         XCTAssertNil(p.totalDebtMinutes)
         XCTAssertNil(p.band)
     }
+
+    // MARK: - Review Round 2 Regressions (Zero-Night Coverage, L5 Tie Centering, Night Shift, Smooth IQM, Thresholds)
+
+    func test_ZeroNightsWithFiveNoonStepDaysSuppressesCircadianAndSleepGate() {
+        // Codex #1 exact regression: 5 days with noon steps only and 0 sleep/HR/HRV must never
+        // report a body-clock midpoint, L5, sleep gate, or nap window.
+        let sparseNoonSteps: [Int?] = (0..<24).map { $0 == 12 ? 500 : nil }
+        let p = SleepDebtModel.compute(day: day) { d in
+            let back = self.day.days(since: d)
+            guard back >= 0 && back < 5 else { return SleepDebtDayInput() }
+            return SleepDebtDayInput(hourlySteps: sparseNoonSteps)
+        }
+        XCTAssertEqual(p.recordedNights, 0)
+        XCTAssertEqual(p.coverage, .insufficient)
+        XCTAssertNil(p.totalDebtMinutes)
+        XCTAssertNil(p.circadian.l5MidpointMinute)
+        XCTAssertNil(p.circadian.biologicalMidpointMinute)
+        XCTAssertNil(p.sleepGate)
+
+        // Even with 24 observed step hours on all 14 days, insufficient sleep coverage (< 5 nights)
+        // suppresses body-clock / sleep-gate recommendations.
+        let stepsOnlyFullDay = SleepDebtModel.compute(day: day) { d in
+            let back = self.day.days(since: d)
+            guard back >= 0 && back < 14 else { return SleepDebtDayInput() }
+            return SleepDebtDayInput(hourlySteps: self.activeDaySteps())
+        }
+        XCTAssertEqual(stepsOnlyFullDay.recordedNights, 0)
+        XCTAssertEqual(stepsOnlyFullDay.coverage, .insufficient)
+        XCTAssertNil(stepsOnlyFullDay.circadian.biologicalMidpointMinute)
+        XCTAssertNil(stepsOnlyFullDay.sleepGate)
+    }
+
+    func test_EarlySleeper21To05ZeroStepPlateauCentersL5CircularlyAt0100() {
+        // Early sleeper quiet 21:00..05:00 (hours 21,22,23,0,1,2,3,4 = 0 steps; hours 5..20 = 600 steps).
+        // Tied 5-hour zero-step windows start at 21, 22, 23, 0 -> circular center is 01:00 (60 m), NOT 02:30 (150 m).
+        let earlySteps: [Int] = (0..<24).map { h in
+            (h >= 21 || h < 5) ? 0 : 600
+        }
+        let p = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            guard back >= 0 && back < 14 else { return SleepDebtDayInput() }
+            return SleepDebtDayInput(
+                sleep: self.night(on: d, bedHour: 21, bedMin: 0, minutes: 480),
+                hourlySteps: earlySteps
+            )
+        }
+        XCTAssertEqual(p.circadian.l5MidpointMinute, 60)
+        XCTAssertEqual(p.circadian.m10MidpointMinute, 13 * 60)
+        XCTAssertEqual(p.circadian.anchorSource, .movement)
+    }
+
+    func test_NightShift0800SleeperNeverGetsDaytimeNapOverlappingSleep() {
+        // Night-shift schedule: sleeps 08:00..14:40 (400 m vs 480 m target -> builds substantial debt).
+        // Must NEVER offer an afternoon nap window overlapping daytime sleep or within 7 circular hours of gate.
+        let nightShiftSteps: [Int] = (0..<24).map { h in
+            (8...14).contains(h) ? 0 : 500
+        }
+        let p = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            guard back >= 0 && back < 14 else { return SleepDebtDayInput() }
+            return SleepDebtDayInput(
+                sleep: self.night(on: d, bedHour: 32, bedMin: 0, minutes: 400),   // 08:00 -> 14:40 on wake day `d`
+                hrNadirMinute: 11 * 60 + 30,
+                hourlySteps: nightShiftSteps
+            )
+        }
+        XCTAssertGreaterThanOrEqual(p.totalDebtMinutes ?? 0, 200)
+        let gate = try! XCTUnwrap(p.sleepGate)
+        XCTAssertNil(gate.napWindowStartMinute)
+        XCTAssertNil(gate.napWindowEndMinute)
+    }
+
+    func test_ConstantHRVAndRHRDay56TransitionsSmoothlyWithoutStepJump() {
+        // With constant HRV and RHR on every prior night, wellRestedLengths includes all 84 prior nights;
+        // using interquartileMeanInt prevents a median step jump between day 55 and day 56.
+        let day55 = SleepDebtModel.compute(day: day) { d in
+            let back = self.day.days(since: d)
+            let mins = back < 55 ? 420 : 480
+            return SleepDebtDayInput(sleep: self.night(on: d, minutes: mins), restingHR: 55, hrvNight: 50)
+        }
+        let day56 = SleepDebtModel.compute(day: day) { d in
+            let back = self.day.days(since: d)
+            let mins = back < 56 ? 420 : 480
+            return SleepDebtDayInput(sleep: self.night(on: d, minutes: mins), restingHR: 55, hrvNight: 50)
+        }
+        XCTAssertLessThanOrEqual(abs(day55.need.automaticNeedMinutes - day56.need.automaticNeedMinutes), 5)
+    }
+
+    func test_RaisedStatisticalThresholdsRejectSmallSamplesAnd30MinNadirStepNoise() {
+        // 1. Nadir delay of 45 m alone (within 30-min HR sampling step noise) must NOT trigger blindness,
+        // while 60 m delay does.
+        let delay45 = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            return SleepDebtDayInput(
+                sleep: self.night(on: d, minutes: back < 7 ? 375 : 480),
+                restingHR: 55,
+                hrvNight: 50,
+                hrNadirMinute: back < 3 ? 225 : 180
+            )
+        }
+        XCTAssertFalse(SleepDebtModel.checkAdaptationBlindness(profile: delay45, recentFeelingScores: [4, 4, 4]).detected)
+
+        let delay60 = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            return SleepDebtDayInput(
+                sleep: self.night(on: d, minutes: back < 7 ? 375 : 480),
+                restingHR: 55,
+                hrvNight: 50,
+                hrNadirMinute: back < 3 ? 240 : 180
+            )
+        }
+        XCTAssertTrue(SleepDebtModel.checkAdaptationBlindness(profile: delay60, recentFeelingScores: [4, 4, 4]).detected)
+
+        // 2. Fewer than 28 nights keeps primaryDriver == .insufficientData even when correlation is perfect.
+        let only24Nights = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            guard back >= 0 && back < 24 else { return SleepDebtDayInput() }
+            let long = back % 2 == 0
+            return SleepDebtDayInput(
+                sleep: self.night(on: d, minutes: long ? 510 : 390),
+                restingHR: long ? 52 : 60,
+                hrvNight: long ? 58 : 38
+            )
+        }
+        XCTAssertEqual(only24Nights.recoveryProfile.primaryDriver, .insufficientData)
+
+        // With >= 28 nights and strong duration correlation (r > 0.8), primaryDriver reports .duration.
+        let strong40Nights = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            guard back >= 0 && back < 40 else { return SleepDebtDayInput() }
+            let long = back % 2 == 0
+            return SleepDebtDayInput(
+                sleep: self.night(on: d, minutes: long ? 510 : 390),
+                restingHR: long ? 52 : 60,
+                hrvNight: long ? 58 : 38
+            )
+        }
+        XCTAssertEqual(strong40Nights.recoveryProfile.primaryDriver, .duration)
+    }
 }

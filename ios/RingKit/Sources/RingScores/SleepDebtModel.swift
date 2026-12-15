@@ -136,13 +136,20 @@ public struct PersonalRecoveryProfile: Equatable, Sendable {
 
 /// Biological phase estimate from 15-minute step actigraphy (L5/M10) and overnight HR nadir timing.
 public struct CircadianPhase: Equatable, Sendable {
+    public enum AnchorSource: String, Equatable, Sendable {
+        case movementAndHeartRate
+        case movement
+        case heartRate
+        case sleepMidpoint
+    }
+
     /// Circular midpoint (minute of day, 0..<1440) of the least-active 5-hour block over 14 days.
     public var l5MidpointMinute: Int?
     /// Circular midpoint (minute of day, 0..<1440) of the most-active 10-hour block over 14 days.
     public var m10MidpointMinute: Int?
     /// Nonparametric relative amplitude `(M10 - L5) / (M10 + L5)` in 0...1, or nil.
     public var relativeAmplitude: Double?
-    /// Circular median minute of day when overnight heart rate reached its low point over 14 nights.
+    /// Circular mean minute of day when overnight heart rate reached its low point over 14 nights.
     public var hrNadirMidpointMinute: Int?
     /// Combined biological mid-sleep anchor minute of day (L5 + HR nadir when available, else sleep midpoint).
     public var biologicalMidpointMinute: Int?
@@ -150,10 +157,23 @@ public struct CircadianPhase: Equatable, Sendable {
     public var socialJetlagMinutes: Int?
     /// Signed circular shift of last night's sleep midpoint relative to biological midpoint (+ = later).
     public var lastNightShiftMinutes: Int?
+    /// Which recorded signals actually contributed to `biologicalMidpointMinute`.
+    public var anchorSource: AnchorSource?
+
+    public static let empty = CircadianPhase(
+        l5MidpointMinute: nil,
+        m10MidpointMinute: nil,
+        relativeAmplitude: nil,
+        hrNadirMidpointMinute: nil,
+        biologicalMidpointMinute: nil,
+        socialJetlagMinutes: nil,
+        lastNightShiftMinutes: nil,
+        anchorSource: nil
+    )
 
     public init(l5MidpointMinute: Int?, m10MidpointMinute: Int?, relativeAmplitude: Double?,
                 hrNadirMidpointMinute: Int?, biologicalMidpointMinute: Int?, socialJetlagMinutes: Int?,
-                lastNightShiftMinutes: Int?) {
+                lastNightShiftMinutes: Int?, anchorSource: AnchorSource? = nil) {
         self.l5MidpointMinute = l5MidpointMinute
         self.m10MidpointMinute = m10MidpointMinute
         self.relativeAmplitude = relativeAmplitude
@@ -161,6 +181,7 @@ public struct CircadianPhase: Equatable, Sendable {
         self.biologicalMidpointMinute = biologicalMidpointMinute
         self.socialJetlagMinutes = socialJetlagMinutes
         self.lastNightShiftMinutes = lastNightShiftMinutes
+        self.anchorSource = anchorSource
     }
 }
 
@@ -296,16 +317,23 @@ public struct SleepDebtDayInput: Equatable, Sendable {
     public var hrvNight: Double?
     /// Minute of day (0..<1440) when overnight heart rate reached its lowest reading inside sleep, or nil.
     public var hrNadirMinute: Int?
-    /// 24-element array of hourly step sums (indices 0...23), or nil when no step records exist for the day.
-    public var hourlySteps: [Int]?
+    /// 24-element array of observed hourly step sums (indices 0...23, where nil marks an unobserved hour),
+    /// or nil when no hourly observations exist for the day.
+    public var hourlySteps: [Int?]?
 
     public init(sleep: SleepRecord? = nil, restingHR: Double? = nil, hrvNight: Double? = nil,
-                hrNadirMinute: Int? = nil, hourlySteps: [Int]? = nil) {
+                hrNadirMinute: Int? = nil, hourlySteps: [Int?]? = nil) {
         self.sleep = sleep
         self.restingHR = restingHR
         self.hrvNight = hrvNight
         self.hrNadirMinute = hrNadirMinute
         self.hourlySteps = hourlySteps
+    }
+
+    public init(sleep: SleepRecord? = nil, restingHR: Double? = nil, hrvNight: Double? = nil,
+                hrNadirMinute: Int? = nil, hourlySteps: [Int]) {
+        self.init(sleep: sleep, restingHR: restingHR, hrvNight: hrvNight,
+                  hrNadirMinute: hrNadirMinute, hourlySteps: hourlySteps.map { Optional($0) })
     }
 }
 
@@ -331,6 +359,16 @@ public enum SleepDebtModel {
     public static let priorWeekWeight = 0.5
     /// Maximum safe nightly advance (minutes) so recovery never dumps into the Wake Maintenance Zone.
     public static let maxSafeAdvanceMinutes = 30
+    /// Minimum observed hours per day and covered days required before computing L5/M10 actigraphy.
+    public static let minActigraphyObservedHours = 18
+    public static let minActigraphyDays = 5
+    public static let minActigraphyHourDays = 3
+    /// Statistical sample thresholds for 90-day personal recovery comparisons and driver inference.
+    public static let minRecoveryBucketDays = 10
+    public static let minDriverNights = 28
+    public static let minDriverCorrelation = 0.35
+    /// Minimum HR nadir delay (minutes) beyond the ring's default 30-minute HR sampling interval.
+    public static let minNadirDelayMinutes = 60
     /// Usable sleep record bounds (3 h to 16 h, matching `SleepBalance`).
     public static let shortestNight = 180
     public static let longestNight = 16 * 60
@@ -365,9 +403,8 @@ public enum SleepDebtModel {
 
         // 2. 14-night weighted debt with half-credit payback (monotonically non-increasing in night length).
         let sim = simulateWindow(endingBack: 0, day: day, needMinutes: need.needMinutes, usableSleep: usableSleep)
-        let missingRecent = (0..<recentDays).filter { usableSleep($0) == nil }.count
-        let recentRecorded = recentDays - missingRecent
-        let hasEnoughData = sim.recordedNights >= minNights && recentRecorded >= minRecentNights
+        let missingRecent = recentDays - sim.recentRecordedNights
+        let hasEnoughData = sim.hasEnoughData
         let coverage: SleepDebtProfile.Coverage
         if !hasEnoughData {
             coverage = .insufficient
@@ -395,12 +432,16 @@ public enum SleepDebtModel {
         let recoveryProfile = computeRecoveryProfile(day: day, needMinutes: need.needMinutes,
                                                      input: input, usableSleep: usableSleep)
 
-        // 5. Circadian phase (L5/M10 actigraphy, HR nadir, biological anchor, social jetlag).
-        let circadian = computeCircadian(day: day, input: input, usableSleep: usableSleep)
+        // 5. Circadian phase & schedule: suppressed whenever 14-night sleep coverage is insufficient.
+        let circadian: CircadianPhase = hasEnoughData
+            ? computeCircadian(day: day, input: input, usableSleep: usableSleep)
+            : .empty
 
-        // 6. Tonight's Sleep Gate & Wake Maintenance Zone.
-        let sleepGate = computeSleepGate(needMinutes: need.needMinutes, totalDebtMinutes: totalDebt ?? 0,
-                                         circadian: circadian, usableSleep: usableSleep)
+        // 6. Sleep Gate & Wake Maintenance Zone (suppressed when coverage is insufficient).
+        let sleepGate: SleepGatePlan? = hasEnoughData
+            ? computeSleepGate(needMinutes: need.needMinutes, totalDebtMinutes: totalDebt ?? 0,
+                               circadian: circadian, usableSleep: usableSleep)
+            : nil
 
         // 7. Recent 3-night objective physiology shifts (for Adaptation Blindness check).
         let shifts = computeRecentPhysiologyShifts(input: input)
@@ -453,7 +494,7 @@ public enum SleepDebtModel {
 
         let hrvStrained = (profile.recentHRVDeltaPct ?? 0) <= -8.0
         let rhrStrained = (profile.recentRHRDeltaBpm ?? 0) >= 2.0
-        let nadirDelayed = (profile.recentNadirDelayMinutes ?? 0) >= 45
+        let nadirDelayed = (profile.recentNadirDelayMinutes ?? 0) >= minNadirDelayMinutes
         let physiologyStrained = hrvStrained || rhrStrained || nadirDelayed
 
         let detected = multiNightDebt && valid.count >= 3 && positive >= 3 && !anyLow && physiologyStrained
@@ -507,14 +548,16 @@ public enum SleepDebtModel {
                 weekdayLengths.append(s.lengthMinutes)
             }
         }
+        let weekendCenter: Int? = weekendLengths.count >= 4 ? interquartileMeanInt(weekendLengths) : nil
+        let weekdayCenter: Int? = weekdayLengths.count >= 6 ? interquartileMeanInt(weekdayLengths) : nil
         let freeDayGap: Int?
-        if weekendLengths.count >= 4 && weekdayLengths.count >= 6 {
-            freeDayGap = medianInt(weekendLengths) - medianInt(weekdayLengths)
+        if let wknd = weekendCenter, let wkdy = weekdayCenter {
+            freeDayGap = wknd - wkdy
         } else {
             freeDayGap = nil
         }
 
-        // Well-rested anchor: median sleep length on prior nights where HRV >= long median or RHR <= long median.
+        // Well-rested anchor: interquartile mean sleep length on prior nights where HRV >= long median or RHR <= long median.
         let priorHRVs = priorIndices.compactMap { Scores.bodyValue(input($0).hrvNight) }
         let priorRHRs = priorIndices.compactMap { Scores.bodyValue(input($0).restingHR) }
         let medHRV = priorHRVs.count >= minNeedNights ? medianDouble(priorHRVs) : nil
@@ -531,7 +574,9 @@ public enum SleepDebtModel {
                 }
             }
         }
-        let wellRestedMedian: Int? = wellRestedLengths.count >= minNeedNights ? medianInt(wellRestedLengths) : nil
+        let wellRestedMedian: Int? = wellRestedLengths.count >= minNeedNights
+            ? interquartileMeanInt(wellRestedLengths)
+            : nil
 
         // Compare the 12-week anchor against the old 4-week rolling window (`offsetDays + 7 ..< + 35`) and
         // recent 14 nights purely to flag drift protection in copy; never alters `rawAuto`.
@@ -539,8 +584,8 @@ public enum SleepDebtModel {
             .compactMap { usableSleep($0)?.lengthMinutes }
         let recent14Lengths = (offsetDays..<(offsetDays + windowDays))
             .compactMap { usableSleep($0)?.lengthMinutes }
-        let shortMedian = shortWindowLengths.count >= minNeedNights ? medianInt(shortWindowLengths) : nil
-        let recentMedian = recent14Lengths.count >= minNights ? medianInt(recent14Lengths) : nil
+        let shortMedian = shortWindowLengths.count >= minNeedNights ? interquartileMeanInt(shortWindowLengths) : nil
+        let recentMedian = recent14Lengths.count >= minNights ? interquartileMeanInt(recent14Lengths) : nil
 
         let rawAuto: Int
         var driftProtected = false
@@ -549,11 +594,10 @@ public enum SleepDebtModel {
             if let wr = wellRestedMedian, wr > anchor {
                 anchor = (anchor + wr + 1) / 2
             }
-            if let gap = freeDayGap, gap >= 30 {
-                let workdayMed = medianInt(weekdayLengths)
-                let reboundTarget = workdayMed + gap / 2
+            if let gap = freeDayGap, gap >= 30, let wkdy = weekdayCenter, let wknd = weekendCenter {
+                let reboundTarget = wkdy + gap / 2
                 if reboundTarget > anchor {
-                    anchor = min(medianInt(weekendLengths), reboundTarget)
+                    anchor = min(wknd, reboundTarget)
                 }
             }
             if let sm = shortMedian, anchor - sm >= 20 {
@@ -619,10 +663,15 @@ public enum SleepDebtModel {
 
     private struct WindowSimulation {
         var recordedNights: Int
+        var recentRecordedNights: Int
         var totalDebt: Int
         var acute: Int
         var chronic: Int
         var ledger: [SleepDebtNightEntry]
+
+        var hasEnoughData: Bool {
+            recordedNights >= minNights && recentRecordedNights >= minRecentNights
+        }
     }
 
     private static func simulateWindow(endingBack: Int, day: RingDay, needMinutes: Int,
@@ -630,6 +679,7 @@ public enum SleepDebtModel {
         var chronic: Double = 0
         var acute: Double = 0
         var recorded = 0
+        var recentRecorded = 0
         var ledger: [SleepDebtNightEntry] = []
         ledger.reserveCapacity(windowDays)
 
@@ -643,6 +693,7 @@ public enum SleepDebtModel {
 
             if let sleep = usableSleep(back) {
                 recorded += 1
+                if isRecent { recentRecorded += 1 }
                 let inBed = sleep.lengthMinutes
                 let delta = inBed - needMinutes
                 if delta < 0 {
@@ -678,8 +729,8 @@ public enum SleepDebtModel {
         let totalInt = max(0, Int((acute + chronic).rounded()))
         let acuteInt = min(totalInt, max(0, Int(acute.rounded())))
         let chronicInt = max(0, totalInt - acuteInt)
-        return WindowSimulation(recordedNights: recorded, totalDebt: totalInt, acute: acuteInt,
-                                chronic: chronicInt, ledger: ledger)
+        return WindowSimulation(recordedNights: recorded, recentRecordedNights: recentRecorded,
+                                totalDebt: totalInt, acute: acuteInt, chronic: chronicInt, ledger: ledger)
     }
 
     /// Evaluates the 14-night weighted recurrence over an explicit array of 14 oldest-to-newest night lengths.
@@ -737,7 +788,7 @@ public enum SleepDebtModel {
         for week in 1...12 {
             let sim = simulateWindow(endingBack: week * 7, day: day, needMinutes: needMinutes,
                                      usableSleep: usableSleep)
-            if sim.recordedNights >= minNights {
+            if sim.hasEnoughData {
                 pastDebts.append(sim.totalDebt)
             }
         }
@@ -783,7 +834,11 @@ public enum SleepDebtModel {
                 hrvSamples.append(Scores.bodyValue(d.hrvNight))
                 rhrSamples.append(Scores.bodyValue(d.restingHR))
             }
-            guard sim.recordedNights >= minNights else { continue }
+            guard sim.hasEnoughData else {
+                inEpisode = false
+                episodeRecoveryNights = 0
+                continue
+            }
             let debt = sim.totalDebt
             if debt >= 180 {
                 highDays += 1
@@ -813,18 +868,18 @@ public enum SleepDebtModel {
         }
 
         let hrvDeltaPct: Double?
-        if highHRV.count >= 5 && lowHRV.count >= 5 {
+        if highHRV.count >= minRecoveryBucketDays && lowHRV.count >= minRecoveryBucketDays {
             let base = mean(lowHRV)
             hrvDeltaPct = base > 0 ? ((mean(highHRV) - base) / base) * 100.0 : nil
         } else {
             hrvDeltaPct = nil
         }
-        let rhrDeltaBpm: Double? = (highRHR.count >= 5 && lowRHR.count >= 5)
+        let rhrDeltaBpm: Double? = (highRHR.count >= minRecoveryBucketDays && lowRHR.count >= minRecoveryBucketDays)
             ? (mean(highRHR) - mean(lowRHR)) : nil
         let typicalRecovery: Int? = completedEpisodes.count >= 2 ? medianInt(completedEpisodes) : nil
 
         // Primary driver: compare correlation of standardized recovery score with sleep duration vs
-        // closeness to personal median sleep midpoint (timing consistency).
+        // closeness to personal circular mean sleep midpoint (timing consistency).
         let driver = inferPrimaryDriver(durations: durations, midpoints: midpoints,
                                         hrvs: hrvSamples, rhrs: rhrSamples)
 
@@ -847,7 +902,9 @@ public enum SleepDebtModel {
         let hrvSD = validHRVs.count >= 14 ? popSD(validHRVs) : nil
         let rhrMean = validRHRs.count >= 14 ? mean(validRHRs) : nil
         let rhrSD = validRHRs.count >= 14 ? popSD(validRHRs) : nil
-        guard (hrvSD ?? 0) > 0 || (rhrSD ?? 0) > 0, midpoints.count >= 21 else { return .insufficientData }
+        guard (hrvSD ?? 0) > 0 || (rhrSD ?? 0) > 0, midpoints.count >= minDriverNights else {
+            return .insufficientData
+        }
 
         let anchorMid = circularMeanMinute(midpoints.map { Int($0.rounded()) })
         var xsDur: [Double] = []
@@ -863,10 +920,10 @@ public enum SleepDebtModel {
             xsAlign.append(Double(-shift))   // higher = better aligned with usual phase
             ys.append(mean(parts))
         }
-        guard ys.count >= 21 else { return .insufficientData }
+        guard ys.count >= minDriverNights else { return .insufficientData }
         let rDur = max(0, pearson(xsDur, ys) ?? 0)
         let rTim = max(0, pearson(xsAlign, ys) ?? 0)
-        let threshold = 0.15
+        let threshold = minDriverCorrelation
         if rDur < threshold && rTim < threshold { return .insufficientData }
         if rDur >= threshold && rTim >= threshold && abs(rDur - rTim) < 0.08 { return .both }
         return rDur >= rTim ? .duration : .timing
@@ -874,44 +931,141 @@ public enum SleepDebtModel {
 
     // MARK: - 5. Circadian phase (L5/M10 actigraphy + HR nadir + social jetlag)
 
+    /// Finds the circularly tie-centered midpoint of the `windowHours` minimum (`findMin == true`) or
+    /// maximum (`findMin == false`) over 24 per-hour averages, considering only windows whose hours were
+    /// all observed. Contiguous tied runs wrapping past midnight (such as an early sleeper's 21:00..05:00
+    /// quiet block) are centered across the full plateau rather than biased to 00:00..05:00 (`02:30`).
+    private static func centeredWindowMidpoint(hourlyAverages: [Double?], windowHours: Int,
+                                               findMin: Bool) -> (midpoint: Int?, extremeMean: Double)? {
+        guard hourlyAverages.count == 24 else { return nil }
+        var windowMeans = [Double?](repeating: nil, count: 24)
+        var bestMean: Double? = nil
+        for start in 0..<24 {
+            var sum = 0.0
+            var allObserved = true
+            for k in 0..<windowHours {
+                guard let v = hourlyAverages[(start + k) % 24] else {
+                    allObserved = false
+                    break
+                }
+                sum += v
+            }
+            guard allObserved else { continue }
+            let meanVal = sum / Double(windowHours)
+            windowMeans[start] = meanVal
+            if let current = bestMean {
+                if findMin ? (meanVal < current) : (meanVal > current) {
+                    bestMean = meanVal
+                }
+            } else {
+                bestMean = meanVal
+            }
+        }
+        guard let extreme = bestMean else { return nil }
+        let isTied = (0..<24).map { s -> Bool in
+            guard let m = windowMeans[s] else { return false }
+            return abs(m - extreme) <= 1e-9
+        }
+        guard let firstUntied = isTied.firstIndex(of: false) else {
+            // Flat 24-hour profile: all 24 starts tie, so no distinct circadian phase exists.
+            return (midpoint: nil, extremeMean: extreme)
+        }
+        var runs: [(start: Int, length: Int)] = []
+        var runStart: Int? = nil
+        var runLen = 0
+        for step in 0..<24 {
+            let idx = (firstUntied + 1 + step) % 24
+            if isTied[idx] {
+                if runStart == nil { runStart = idx }
+                runLen += 1
+            } else if let rs = runStart {
+                runs.append((rs, runLen))
+                runStart = nil
+                runLen = 0
+            }
+        }
+        if let rs = runStart {
+            runs.append((rs, runLen))
+        }
+        guard let maxLen = runs.map(\.length).max() else {
+            return (midpoint: nil, extremeMean: extreme)
+        }
+        let longest = runs.filter { $0.length == maxLen }
+        let midpoints = longest.map { run in
+            wrapMinute(run.start * 60 + (run.length - 1 + windowHours) * 30)
+        }
+        if midpoints.count == 1 {
+            return (midpoint: midpoints[0], extremeMean: extreme)
+        }
+        // Multiple disjoint equal-length plateaus: take circular mean only if non-antipodal.
+        var sumSin = 0.0, sumCos = 0.0
+        for m in midpoints {
+            let theta = Double(m) / 1440.0 * (2.0 * .pi)
+            sumSin += sin(theta)
+            sumCos += cos(theta)
+        }
+        guard hypot(sumSin, sumCos) > 1e-6 else {
+            return (midpoint: nil, extremeMean: extreme)
+        }
+        return (midpoint: circularMeanMinute(midpoints), extremeMean: extreme)
+    }
+
     private static func computeCircadian(day: RingDay,
                                          input: (Int) -> SleepDebtDayInput,
                                          usableSleep: (Int) -> SleepRecord?) -> CircadianPhase {
-        // Aggregate average hourly step profile across the last 14 days (indices 0..<14).
+        // Aggregate observed hourly step profile across the last 14 days (indices 0..<14).
+        // Require real hourly coverage (>= 18 observed hours and positive movement) on >= 5 days.
         var hourlySum = [Double](repeating: 0, count: 24)
+        var hourlyObsDays = [Int](repeating: 0, count: 24)
         var activeDays = 0
         for back in 0..<windowDays {
-            guard let steps = input(back).hourlySteps, steps.count == 24,
-                  steps.reduce(0, +) > 0 else { continue }
+            guard let steps = input(back).hourlySteps, steps.count == 24 else { continue }
+            var observed = 0
+            var total = 0
+            for h in 0..<24 {
+                if let v = steps[h], v >= 0 {
+                    observed += 1
+                    total += v
+                }
+            }
+            guard observed >= minActigraphyObservedHours, total > 0 else { continue }
             activeDays += 1
-            for h in 0..<24 { hourlySum[h] += Double(max(0, steps[h])) }
+            for h in 0..<24 {
+                if let v = steps[h], v >= 0 {
+                    hourlySum[h] += Double(v)
+                    hourlyObsDays[h] += 1
+                }
+            }
         }
 
         var l5Mid: Int? = nil
         var m10Mid: Int? = nil
         var relAmp: Double? = nil
-        if activeDays >= 5 {
-            let avg = hourlySum.map { $0 / Double(activeDays) }
-            // Circular 5-hour minimum (L5) and 10-hour maximum (M10).
-            var bestL5Start = 0, bestL5Mean = Double.greatestFiniteMagnitude
-            var bestM10Start = 0, bestM10Mean = -1.0
-            for start in 0..<24 {
-                let s5 = (0..<5).reduce(0.0) { $0 + avg[(start + $1) % 24] } / 5.0
-                if s5 < bestL5Mean { bestL5Mean = s5; bestL5Start = start }
-                let s10 = (0..<10).reduce(0.0) { $0 + avg[(start + $1) % 24] } / 10.0
-                if s10 > bestM10Mean { bestM10Mean = s10; bestM10Start = start }
+        if activeDays >= minActigraphyDays {
+            let avg: [Double?] = (0..<24).map { h in
+                hourlyObsDays[h] >= minActigraphyHourDays ? (hourlySum[h] / Double(hourlyObsDays[h])) : nil
             }
-            // Midpoint of 5h block starting at hour h is h + 2.5h = h*60 + 150 min.
-            l5Mid = wrapMinute(bestL5Start * 60 + 150)
-            m10Mid = wrapMinute(bestM10Start * 60 + 300)
-            let denom = bestM10Mean + bestL5Mean
-            if denom > 0 {
-                relAmp = max(0, min(1, (bestM10Mean - bestL5Mean) / denom))
+            let l5 = centeredWindowMidpoint(hourlyAverages: avg, windowHours: 5, findMin: true)
+            let m10 = centeredWindowMidpoint(hourlyAverages: avg, windowHours: 10, findMin: false)
+            if let l5, let m10 {
+                let denom = m10.extremeMean + l5.extremeMean
+                if denom > 0 {
+                    relAmp = max(0, min(1, (m10.extremeMean - l5.extremeMean) / denom))
+                }
+                if m10.extremeMean - l5.extremeMean > 1e-9 {
+                    l5Mid = l5.midpoint
+                    m10Mid = m10.midpoint
+                }
             }
         }
 
-        // Overnight HR nadir circular phase over the last 14 nights.
-        let nadirs = (0..<windowDays).compactMap { input($0).hrNadirMinute }.filter { (0..<1440).contains($0) }
+        // Overnight HR nadir circular phase over the last 14 usable nights.
+        let nadirs = (0..<windowDays).compactMap { back -> Int? in
+            guard usableSleep(back) != nil, let n = input(back).hrNadirMinute, (0..<1440).contains(n) else {
+                return nil
+            }
+            return n
+        }
         let hrNadirMid: Int? = nadirs.count >= 4 ? circularMeanMinute(nadirs) : nil
 
         // Sleep midpoints over 14 nights (fallback anchor) and 28 nights (social jetlag).
@@ -919,15 +1073,20 @@ public enum SleepDebtModel {
         let sleepMidFallback: Int? = recentMidpoints.count >= 4 ? circularMeanMinute(recentMidpoints) : nil
 
         let bioAnchor: Int?
+        let anchorSource: CircadianPhase.AnchorSource?
         switch (l5Mid, hrNadirMid) {
         case let (l5?, hr?):
             bioAnchor = circularMeanMinute([l5, hr])
+            anchorSource = .movementAndHeartRate
         case let (l5?, nil):
             bioAnchor = l5
+            anchorSource = .movement
         case let (nil, hr?):
             bioAnchor = hr
+            anchorSource = .heartRate
         case (nil, nil):
             bioAnchor = sleepMidFallback
+            anchorSource = sleepMidFallback != nil ? .sleepMidpoint : nil
         }
 
         // Roenneberg social jetlag over the last 28 days: |circularMean(weekend) - circularMean(weekday)|.
@@ -961,16 +1120,18 @@ public enum SleepDebtModel {
             hrNadirMidpointMinute: hrNadirMid,
             biologicalMidpointMinute: bioAnchor,
             socialJetlagMinutes: socialJetlag,
-            lastNightShiftMinutes: lastShift
+            lastNightShiftMinutes: lastShift,
+            anchorSource: anchorSource
         )
     }
 
-    // MARK: - 6. Tonight's Sleep Gate & Wake Maintenance Zone
+    // MARK: - 6. Sleep Gate & Wake Maintenance Zone (internal model plan)
 
     private static func computeSleepGate(needMinutes: Int, totalDebtMinutes: Int,
                                          circadian: CircadianPhase,
                                          usableSleep: (Int) -> SleepRecord?) -> SleepGatePlan? {
-        let recentOnsets = (0..<windowDays).compactMap { usableSleep($0)?.start.minuteOfDay }
+        let recentSleeps = (0..<windowDays).compactMap { usableSleep($0) }
+        let recentOnsets = recentSleeps.map(\.start.minuteOfDay)
         let habitualOnset: Int
         if recentOnsets.count >= 4 {
             habitualOnset = roundTo5(circularMeanMinute(recentOnsets))
@@ -979,6 +1140,10 @@ public enum SleepDebtModel {
         } else {
             return nil
         }
+        let recentWakes = recentSleeps.map(\.end.minuteOfDay)
+        let habitualWake: Int = recentWakes.count >= 4
+            ? roundTo5(circularMeanMinute(recentWakes))
+            : roundTo5(wrapMinute(habitualOnset + needMinutes))
 
         // Wake Maintenance Zone (Lavie evening forbidden zone): 3 h to 1 h before habitual sleep onset
         // (`onset - 180m ..< onset - 60m`). Peak evening alerting ends ~1 h before habitual onset.
@@ -998,19 +1163,34 @@ public enum SleepDebtModel {
         let gateStart = roundTo5(wrapMinute(gateCenter - 15))
         let gateEnd = roundTo5(wrapMinute(gateCenter + 15))
 
-        // Early-afternoon nap window only when debt >= 90 min, anchored ~12h after biological midpoint
-        // and kept at least 7h before tonight's sleep gate.
+        // Early-afternoon rest window only when debt >= 90 min, anchored ~12 h after a nocturnal
+        // biological midpoint, strictly inside waking hours (never overlapping habitual or recorded
+        // daytime/night-shift sleep), and ending at least 7 circular hours before tonight's gate.
         var napStart: Int? = nil
         var napEnd: Int? = nil
         if totalDebtMinutes >= 90, let bioMid = circadian.biologicalMidpointMinute {
             let trough = wrapMinute(bioMid + 12 * 60)
-            let latestNapEnd = wrapMinute(gateStart - 7 * 60)
-            let candidateStart = max(12 * 60, min(14 * 60 + 30, trough - 60))
-            let candidateEnd = min(15 * 60 + 30, candidateStart + 120)
-            // Only offer if the window sits well before the gate in daytime clock hours (12:00...16:00).
-            if candidateStart < candidateEnd && (latestNapEnd >= candidateEnd || latestNapEnd < 6 * 60) {
-                napStart = roundTo5(candidateStart)
-                napEnd = roundTo5(candidateEnd)
+            if (12 * 60 ... 16 * 60).contains(trough) {
+                let candidateStart = roundTo5(max(12 * 60, min(14 * 60 + 30, trough - 60)))
+                let candidateEnd = roundTo5(min(15 * 60 + 30, candidateStart + 90))
+                let forwardToGate = wrapMinute(gateStart - candidateEnd)
+                let overlapsHabitualSleep = intervalsOverlap(
+                    wrapMinute(habitualOnset - 60),
+                    wrapMinute(habitualWake + 60),
+                    candidateStart,
+                    candidateEnd
+                )
+                let overlapsRecordedSleep = recentSleeps.contains { s in
+                    intervalsOverlap(s.start.minuteOfDay, s.end.minuteOfDay, candidateStart, candidateEnd)
+                }
+                if candidateStart < candidateEnd,
+                   forwardToGate >= 7 * 60,
+                   forwardToGate <= 12 * 60,
+                   !overlapsHabitualSleep,
+                   !overlapsRecordedSleep {
+                    napStart = candidateStart
+                    napEnd = candidateEnd
+                }
             }
         }
 

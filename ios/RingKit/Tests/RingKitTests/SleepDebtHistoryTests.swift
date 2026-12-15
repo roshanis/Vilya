@@ -59,4 +59,59 @@ final class SleepDebtHistoryTests: XCTestCase {
         XCTAssertEqual(manual.need.automaticNeedMinutes, 480)
         XCTAssertEqual(manual.totalDebtMinutes, 0)
     }
+
+    func testFiveNoonStepDaysWithZeroSleepHRAndHRVStayInsufficientWithoutBodyClock() throws {
+        let history = try RingHistory.inMemory()
+        let db = history.database
+        let endDay = RingDay(iso: "2026-11-30")!
+
+        try db.connection.transaction {
+            for back in 0..<5 {
+                let d = endDay.adding(days: -back)!
+                _ = try db.upsertSeries(kind: "steps", rows: [
+                    SeriesPoint(ts: d.midnight.adding(minutes: 12 * 60)!, value: 500)
+                ])
+            }
+        }
+
+        let profile = try history.sleepDebtProfile(for: endDay)
+        XCTAssertEqual(profile.recordedNights, 0)
+        XCTAssertEqual(profile.coverage, .insufficient)
+        XCTAssertNil(profile.totalDebtMinutes)
+        XCTAssertNil(profile.circadian.l5MidpointMinute)
+        XCTAssertNil(profile.circadian.biologicalMidpointMinute)
+        XCTAssertNil(profile.sleepGate)
+    }
+
+    func testSleepDebtProfileReusesRobustRHRAndRequiresFourValidSamplesOnUsableNightsForNadir() throws {
+        let history = try RingHistory.inMemory()
+        let db = history.database
+        let endDay = RingDay(iso: "2026-11-30")!
+
+        try db.connection.transaction {
+            for back in 0..<6 {
+                let d = endDay.adding(days: -back)!
+                let bed = d.midnight.adding(minutes: -60)!
+                let wake = bed.adding(minutes: 450)!
+                _ = try db.upsertSleep([RingStore.SleepSession(start: bed, end: wake, stages: [
+                    RingStore.SleepStage(start: bed, stage: "light", minutes: 450)
+                ])])
+                // Only 3 HR samples (< 4): robustRestingHR still computes median-of-lowest-3 (52 bpm,
+                // ignoring a single 22 bpm loose-fit dropout), while hrNadirMinute stays nil because < 4 valid samples.
+                _ = try db.upsertSeries(kind: "hr", rows: [
+                    SeriesPoint(ts: bed.adding(minutes: 30)!, value: 22),
+                    SeriesPoint(ts: bed.adding(minutes: 90)!, value: 52),
+                    SeriesPoint(ts: bed.adding(minutes: 150)!, value: 56),
+                ])
+            }
+        }
+
+        let dayMetrics = try history.metrics(for: endDay)
+        XCTAssertEqual(dayMetrics.restingHR, 52.0)
+
+        let profile = try history.sleepDebtProfile(for: endDay)
+        XCTAssertEqual(profile.recordedNights, 6)
+        XCTAssertNil(profile.circadian.hrNadirMidpointMinute)
+        XCTAssertEqual(profile.circadian.anchorSource, .sleepMidpoint)
+    }
 }

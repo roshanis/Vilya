@@ -1,7 +1,7 @@
 import Foundation
 
 // SleepDebtWording: calm, wellness-only wording and local preference keys for the two-week Sleep balance
-// and chronobiology details sheet (docs/SLEEP.md "Two-week Sleep balance and chronobiology").
+// and body-clock details sheet (docs/SLEEP.md "Two-week Sleep balance and chronobiology").
 // Pure Swift in RingDiaryCore so every string is tested for W1 wellness compliance and clarity without UIKit.
 
 /// Local AppStorage keys for optional Sleep Debt display preferences (both default to off / automatic, P4).
@@ -14,33 +14,92 @@ public enum SleepDebtPreferences {
     public static let customChoices: [Int] = stride(from: 420, through: 540, by: 15).map { $0 }
 }
 
+/// Typed outcome when attempting to recompute the two-week Sleep balance profile for a chosen target.
+public enum SleepNeedUpdateOutcome: Equatable, Sendable {
+    case updated
+    case busy
+    case failed
+}
+
 /// Pure state helper for the Sleep need target picker: keeps the displayed selection consistent with
-/// the computed profile and defers persisting/retrying when a live BLE sync temporarily refuses reads.
+/// the computed profile, distinguishes live BLE sync busy from other read failures, sequences in-flight
+/// requests, and triggers retry when `isSyncing` transitions `true -> false` (even if profile data is unchanged).
 public struct SleepNeedPickerState: Equatable, Sendable {
+    public enum Notice: Equatable, Sendable {
+        case syncBusy
+        case failed
+    }
+
     public var displayedMinutes: Int
     public var persistedMinutes: Int
     public var pendingMinutes: Int?
-    public var syncBusy: Bool
+    public var notice: Notice?
+    public private(set) var activeRequestID: Int = 0
+
+    public var syncBusy: Bool { notice == .syncBusy }
+    public var updateFailed: Bool { notice == .failed }
 
     public init(displayedMinutes: Int, persistedMinutes: Int) {
         self.displayedMinutes = displayedMinutes
         self.persistedMinutes = persistedMinutes
         self.pendingMinutes = nil
-        self.syncBusy = false
+        self.notice = nil
     }
 
-    /// Applies the result of attempting to recompute the profile for `requestedMinutes` (`0` = Automatic).
-    public mutating func applyAttempt(requestedMinutes: Int, succeeded: Bool) {
-        if succeeded {
+    /// Starts a new target-update attempt and returns its monotonic request ID so earlier in-flight
+    /// completions can never overwrite a newer choice.
+    public mutating func beginRequest() -> Int {
+        activeRequestID += 1
+        return activeRequestID
+    }
+
+    /// Applies the typed outcome of `requestID` (`0` = Automatic). Returns false if superseded by a newer request.
+    @discardableResult
+    public mutating func applyOutcome(requestID: Int, requestedMinutes: Int,
+                                      outcome: SleepNeedUpdateOutcome) -> Bool {
+        guard requestID == activeRequestID else { return false }
+        switch outcome {
+        case .updated:
             displayedMinutes = requestedMinutes
             persistedMinutes = requestedMinutes
             pendingMinutes = nil
-            syncBusy = false
-        } else {
-            // Roll selection back to the profile actually on screen and queue a retry once sync finishes.
+            notice = nil
+        case .busy:
+            displayedMinutes = persistedMinutes
             pendingMinutes = requestedMinutes
-            syncBusy = true
+            notice = .syncBusy
+        case .failed:
+            displayedMinutes = persistedMinutes
+            pendingMinutes = nil
+            notice = .failed
         }
+        return true
+    }
+
+    /// Called when `isSyncing` changes. When a running sync finishes (`true -> false`), returns any queued
+    /// `pendingMinutes` so the sheet retries immediately even when the sync did not change `initialProfile`.
+    public mutating func retryTargetOnSyncChange(wasSyncing: Bool, isSyncing: Bool) -> Int? {
+        guard wasSyncing, !isSyncing else { return nil }
+        if let pending = pendingMinutes {
+            return pending
+        }
+        if notice == .syncBusy {
+            notice = nil
+        }
+        return nil
+    }
+
+    /// Called when the parent hands down a refreshed profile. Returns a queued target to retry once sync is
+    /// idle; otherwise adopts the refreshed profile's target.
+    public mutating func handleProfileRefresh(customNeedMinutes: Int?, isSyncing: Bool) -> Int? {
+        if let pending = pendingMinutes {
+            return isSyncing ? nil : pending
+        }
+        let active = customNeedMinutes ?? 0
+        displayedMinutes = active
+        persistedMinutes = active
+        notice = nil
+        return nil
     }
 }
 
@@ -51,6 +110,7 @@ public enum SleepDebtWording {
     public static let needPickerTitle = "Sleep need target"
     public static let automaticLabel = "Automatic"
     public static let syncBusyLine = "A sync is running. Your target choice will apply once sync finishes."
+    public static let updateFailedLine = "Couldn't update your target just now. Try choosing it again."
 
     /// Calm, plain band label. Never uses alarm or clinical words.
     public static func bandLabel(_ band: String) -> String {
@@ -61,6 +121,21 @@ public enum SleepDebtWording {
         case "high": return "Larger shortfall"
         default: return "Learning"
         }
+    }
+
+    /// Trailing summary shown on LastNightCard's Sleep balance row, aligned with `headline` so a downward
+    /// automatic target shift never says "Caught up" on the card while saying "At updated target" in the sheet.
+    public static func trailingSummary(totalMinutes: Int?, band: String?, wordsOnly: Bool,
+                                       needShiftMinutes: Int = 0, isManual: Bool = false) -> String? {
+        guard let total = totalMinutes, let band else { return nil }
+        let shiftedZero = (total == 0 && !isManual && needShiftMinutes <= -10)
+        if wordsOnly {
+            return shiftedZero ? "At updated target" : bandLabel(band)
+        }
+        if total == 0 {
+            return shiftedZero ? "At updated target" : "None"
+        }
+        return DashboardWording.shortDuration(total)
     }
 
     /// Headline shown at the top of the details sheet. Honours Words-only mode by omitting exact hours,
@@ -114,24 +189,24 @@ public enum SleepDebtWording {
         return "Measured against an estimated \(needText) from up to 12 weeks of your own nights (kept between 7 h and 9 h). " + windowNote
     }
 
-    /// Acute vs. chronic breakdown sentence.
+    /// Acute vs. chronic breakdown sentence describing only this person's recorded two-week ledger.
     public static func breakdownLine(acuteMinutes: Int, chronicMinutes: Int, recoveryNights: Int,
                                      wordsOnly: Bool) -> String {
         if acuteMinutes == 0 && chronicMinutes == 0 {
-            return "You stayed near or above your target over the last two weeks."
+            return "Your recorded nights stayed near or above your target over the last two weeks."
         }
         if wordsOnly {
             if chronicMinutes >= 60 {
-                return "Part of this shortfall built up across earlier nights. A few steady nights at your usual length bring it down gradually."
+                return "Part of this shortfall carried over from nights 8 to 14, and the rest came from the last 7 nights."
             }
-            return "Most of this shortfall is from the last few nights. Watch the two-week trend rather than one night."
+            return "Most of this shortfall came from your last 7 nights rather than the week before."
         }
         let parts = "Last 7 nights: \(DashboardWording.shortDuration(acuteMinutes)). "
             + "Carried from nights 8 to 14: \(DashboardWording.shortDuration(chronicMinutes))."
         if recoveryNights > 0 {
-            return parts + " At 30 m earlier a night, this clears in roughly \(recoveryNights) \(recoveryNights == 1 ? "night" : "nights")."
+            return parts + " At 30 m above your target a night, this drops under 1 h in roughly \(recoveryNights) \(recoveryNights == 1 ? "night" : "nights")."
         }
-        return parts + " Short weeks are common. Watch the trend, not one night."
+        return parts + " Under 1 h clears as older nights roll past the two-week window."
     }
 
     /// Personal week comparison sentence (shown once >= 8 prior weeks exist).
@@ -149,11 +224,10 @@ public enum SleepDebtWording {
         return "Near your own \(weeksCompared)-week middle of \(DashboardWording.shortDuration(medianMinutes))."
     }
 
-    /// Free-day (weekend) rebound clue when >= 30 min longer on weekends than weekdays.
+    /// Free-day (weekend) difference across this person's own earlier 12-week history (>= 30 min).
     public static func freeDayGapLine(gapMinutes: Int) -> String? {
         guard gapMinutes >= 30 else { return nil }
-        return "On weekends you averaged \(DashboardWording.shortDuration(gapMinutes)) longer in bed than on weekdays, "
-            + "a clue your weekday schedule may run shorter than your natural length."
+        return "Across your earlier nights, weekends averaged \(DashboardWording.shortDuration(gapMinutes)) longer in bed than weekdays."
     }
 
     /// Clock formatting ("23:15") from minute of day (`0..<1440`).
@@ -162,45 +236,40 @@ public enum SleepDebtWording {
         return String(format: "%02d:%02d", m / 60, m % 60)
     }
 
-    /// Sleep Gate & Wake Maintenance Zone explanation.
-    public static func sleepGateLine(gateStart: Int, gateEnd: Int, advanceMinutes: Int,
-                                     wmzStart: Int, wmzEnd: Int) -> String {
-        let window = "\(clock(gateStart)) to \(clock(gateEnd))"
-        let wmz = "\(clock(wmzStart)) to \(clock(wmzEnd))"
-        if advanceMinutes > 0 {
-            return "Tonight's sleep gate: \(window) (\(advanceMinutes) m earlier than your recent average). "
-                + "Advancing gently avoids your wake maintenance window (\(wmz)), when going to bed much earlier often feels harder to fall asleep."
-        }
-        return "Tonight's usual sleep gate: \(window). Your wake maintenance window runs roughly \(wmz)."
-    }
-
-    /// Optional early-afternoon nap window line.
-    public static func napWindowLine(start: Int?, end: Int?) -> String? {
-        guard let start, let end else { return nil }
-        return "Optional short afternoon rest window: \(clock(start)) to \(clock(end)), early enough to leave tonight's sleep pressure intact."
-    }
-
-    /// Circadian phase summary line (L5/HR nadir anchor + social jetlag + last night's shift).
-    public static func circadianLine(bioMidpoint: Int?, socialJetlag: Int?, lastShift: Int?) -> String {
+    /// Body-clock rhythm summary naming ONLY the recorded inputs actually used for `bioMidpoint`
+    /// (movement and overnight heart rate low point, movement alone, heart rate low point alone, or sleep midpoints).
+    public static func circadianLine(bioMidpoint: Int?, usesMovement: Bool = true, usesHeartRate: Bool = true,
+                                     socialJetlag: Int?, lastShift: Int?) -> String {
         var sentences: [String] = []
         if let mid = bioMidpoint {
-            sentences.append("Estimated body-clock mid-sleep around \(clock(mid)) (from your quietest movement hours and overnight heart rate low point).")
+            let sourceText: String
+            switch (usesMovement, usesHeartRate) {
+            case (true, true):
+                sourceText = "from your quietest movement hours and overnight heart rate low point"
+            case (true, false):
+                sourceText = "from your quietest movement hours"
+            case (false, true):
+                sourceText = "from your overnight heart rate low point"
+            case (false, false):
+                sourceText = "from your recorded sleep midpoints"
+            }
+            sentences.append("Estimated mid-sleep rhythm around \(clock(mid)) (\(sourceText)).")
         }
         if let sj = socialJetlag, sj >= 30 {
-            sentences.append("Weekend schedule shifts by about \(DashboardWording.shortDuration(sj)) compared with weekdays.")
+            sentences.append("Your weekend mid-sleep shifted by about \(DashboardWording.shortDuration(sj)) compared with weekdays.")
         }
         if let shift = lastShift {
             let mag = abs(shift)
             if mag < 20 {
-                sentences.append("Last night lined up closely with your usual rhythm.")
+                sentences.append("Last night's midpoint was within 20 m of your recent rhythm.")
             } else if shift > 0 {
-                sentences.append("Last night ran about \(DashboardWording.shortDuration(mag)) later than your usual rhythm.")
+                sentences.append("Last night's midpoint ran about \(DashboardWording.shortDuration(mag)) later than your recent rhythm.")
             } else {
-                sentences.append("Last night ran about \(DashboardWording.shortDuration(mag)) earlier than your usual rhythm.")
+                sentences.append("Last night's midpoint ran about \(DashboardWording.shortDuration(mag)) earlier than your recent rhythm.")
             }
         }
         return sentences.isEmpty
-            ? "Needs more nights with movement and overnight heart rate to estimate your rhythm."
+            ? "Needs at least 5 recent nights to estimate your mid-sleep rhythm."
             : sentences.joined(separator: " ")
     }
 
@@ -224,39 +293,39 @@ public enum SleepDebtWording {
         }
         if !parts.isEmpty { parts[0] += "." }
         if let nights = typicalRecoveryNights {
-            parts.append("In past stretches, your nights typically returned to balance in about \(nights) \(nights == 1 ? "night" : "nights").")
+            parts.append("In past stretches, your balance returned under 1 h in about \(nights) \(nights == 1 ? "night" : "nights") at or above target.")
         }
         switch driver {
         case "duration":
-            parts.append("In your history, total time in bed lined up more closely with overnight recovery than bedtime consistency.")
+            parts.append("Across your last 90 days, total time in bed lined up more closely with overnight HRV and resting heart rate than bedtime consistency.")
         case "timing":
-            parts.append("In your history, steady bedtimes lined up more closely with overnight recovery than total length alone.")
+            parts.append("Across your last 90 days, steady sleep timing lined up more closely with overnight HRV and resting heart rate than total length alone.")
         case "both":
-            parts.append("In your history, both time in bed and steady bedtimes lined up with overnight recovery.")
+            parts.append("Across your last 90 days, both time in bed and steady sleep timing lined up with overnight HRV and resting heart rate.")
         default:
             break
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
-    /// Calm wellness observation when morning check-ins stay positive while multi-night shortfall and
-    /// overnight physiology have shifted. Never diagnoses or names any condition (W1).
+    /// Person-specific wellness observation when morning check-ins stay positive while multi-night shortfall and
+    /// overnight readings shifted. Describes only this user's recorded data, with no general claims or diagnoses (W1).
     public static func adaptationBlindnessLine(positiveCheckIns: Int, recentCheckIns: Int,
                                                hrvDeltaPct: Double?, rhrDeltaBpm: Double?,
                                                nadirDelayMinutes: Int?) -> String {
         var signals: [String] = []
         if let h = hrvDeltaPct, h <= -8.0 {
-            signals.append("overnight HRV ran \(Int(abs(h).rounded()))% below your usual")
+            signals.append("overnight HRV averaged \(Int(abs(h).rounded()))% below your usual")
         }
         if let r = rhrDeltaBpm, r >= 2.0 {
-            signals.append("resting heart rate ran \(String(format: "%.1f", r)) bpm above your usual")
+            signals.append("resting heart rate averaged \(String(format: "%.1f", r)) bpm above your usual")
         }
-        if let d = nadirDelayMinutes, d >= 45 {
-            signals.append("your heart rate low point arrived about \(DashboardWording.shortDuration(d)) later than usual")
+        if let d = nadirDelayMinutes, d >= 60 {
+            signals.append("your heart rate low point arrived about \(DashboardWording.shortDuration(d)) later than your usual")
         }
-        let bodyPart = signals.isEmpty ? "your overnight readings shifted from usual" : signals.joined(separator: " and ")
-        return "You rated \(positiveCheckIns) of your last \(recentCheckIns) mornings Good or Great while your ring recorded a multi-night shortfall and \(bodyPart). "
-            + "During multi-night sleep loss, how rested you feel often levels off before overnight recovery catches up."
+        let bodyPart = signals.isEmpty ? "your overnight readings shifted from your usual" : signals.joined(separator: " and ")
+        return "You rated \(positiveCheckIns) of your last \(recentCheckIns) mornings Good or Great, while your ring recorded a multi-night shortfall and \(bodyPart). "
+            + "Your check-ins and overnight readings moved in different directions over these days."
     }
 
     /// Honest disclaimer footer (always shown at the bottom of the details sheet).
@@ -266,6 +335,7 @@ public enum SleepDebtWording {
 
     /// All fixed wording strings for W1 wellness-wording tests.
     public static let allStaticTexts: [String] = [
-        sheetTitle, buttonTitle, wordsOnlyTitle, needPickerTitle, automaticLabel, syncBusyLine, honestyFooter
+        sheetTitle, buttonTitle, wordsOnlyTitle, needPickerTitle, automaticLabel,
+        syncBusyLine, updateFailedLine, honestyFooter
     ]
 }

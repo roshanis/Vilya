@@ -3,35 +3,47 @@ import RingDiaryCore
 import RingKit
 import SwiftUI
 
-/// Detailed sheet for two-week Sleep balance, personal sleep need, circadian body-clock rhythm,
-/// Wake Maintenance Zone sleep gate, 90-day personal recovery pattern, and check-in vs. readings view
+/// Detailed sheet for two-week Sleep balance, personal sleep need, body-clock rhythm,
+/// unified Tonight's bedtime, 90-day personal recovery pattern, and check-ins vs. readings view
 /// (docs/SLEEP.md "Two-week Sleep balance and chronobiology").
 ///
-/// Display and local preference controls only: never alters Sleep, Readiness, or Activity scores,
-/// never uses alarm colours, and keeps all optional preferences off/automatic by default (P4).
+/// Display and local preference controls only: covered in Privacy mode (promise P2), never alters
+/// Sleep, Readiness, or Activity scores, never uses alarm colours, and keeps all optional preferences
+/// off/automatic by default (promise P4).
 struct SleepDebtDetailSheet: View {
     let initialProfile: SleepDebtProfile
     let isToday: Bool
+    let isSyncing: Bool
     let shortWindowNeedMinutes: Int?
+    let tonightBedtime: TonightBedtime.Line?
     let readsCheckIns: Bool
-    var recompute: ((Int?) async -> SleepDebtProfile?)? = nil
+    var recompute: ((Int?) async -> DashboardModel.SleepDebtUpdateResult)? = nil
 
     @State private var profile: SleepDebtProfile
     @State private var blindness: AdaptationBlindness? = nil
     @State private var recomputing = false
     @State private var pickerState: SleepNeedPickerState
+    @State private var recomputeTask: Task<Void, Never>? = nil
 
+    @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
     @AppStorage(SleepDebtPreferences.customNeedKey) private var customNeedMinutes: Int = 0
     @AppStorage(SleepDebtPreferences.wordsOnlyKey) private var wordsOnly: Bool = false
 
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 172
     @Environment(\.dismiss) private var dismiss
 
-    init(profile: SleepDebtProfile, isToday: Bool = true, shortWindowNeedMinutes: Int? = nil,
-         readsCheckIns: Bool = false, recompute: ((Int?) async -> SleepDebtProfile?)? = nil) {
+    init(profile: SleepDebtProfile,
+         isToday: Bool = true,
+         isSyncing: Bool = false,
+         shortWindowNeedMinutes: Int? = nil,
+         tonightBedtime: TonightBedtime.Line? = nil,
+         readsCheckIns: Bool = false,
+         recompute: ((Int?) async -> DashboardModel.SleepDebtUpdateResult)? = nil) {
         self.initialProfile = profile
         self.isToday = isToday
+        self.isSyncing = isSyncing
         self.shortWindowNeedMinutes = shortWindowNeedMinutes
+        self.tonightBedtime = tonightBedtime
         self.readsCheckIns = readsCheckIns
         self.recompute = recompute
         self._profile = State(initialValue: profile)
@@ -56,6 +68,7 @@ struct SleepDebtDetailSheet: View {
                     }
                     honestyNote
                 }
+                .privacyCover(privacyMode)
                 .padding(.vertical, Space.l)
             }
             .dashPage()
@@ -75,19 +88,33 @@ struct SleepDebtDetailSheet: View {
         .onAppear {
             evaluateBlindness()
         }
-        .onChange(of: initialProfile) { _, refreshed in
-            if let pending = pickerState.pendingMinutes {
-                applyNeedSelection(pending)
+        .onDisappear {
+            recomputeTask?.cancel()
+        }
+        .onChange(of: privacyMode) { _, hidden in
+            if hidden {
+                blindness = nil
             } else {
+                evaluateBlindness()
+            }
+        }
+        .onChange(of: isSyncing) { wasSyncing, nowSyncing in
+            if let pending = pickerState.retryTargetOnSyncChange(wasSyncing: wasSyncing, isSyncing: nowSyncing) {
+                applyNeedSelection(pending)
+            }
+        }
+        .onChange(of: initialProfile) { _, refreshed in
+            if let pending = pickerState.handleProfileRefresh(customNeedMinutes: refreshed.need.customNeedMinutes,
+                                                              isSyncing: isSyncing) {
+                applyNeedSelection(pending)
+            } else if pickerState.pendingMinutes == nil {
                 profile = refreshed
-                let active = refreshed.need.customNeedMinutes ?? 0
-                pickerState = SleepNeedPickerState(displayedMinutes: active, persistedMinutes: active)
                 evaluateBlindness()
             }
         }
     }
 
-    // MARK: - Target selection (stays consistent with displayed profile on sync busy)
+    // MARK: - Target selection (sequenced requests, sync-completion retry, typed error state)
 
     private var pickerBinding: Binding<Int> {
         Binding(
@@ -100,23 +127,39 @@ struct SleepDebtDetailSheet: View {
     }
 
     private func applyNeedSelection(_ requested: Int) {
+        recomputeTask?.cancel()
+        let reqID = pickerState.beginRequest()
         guard let recompute else {
-            pickerState.applyAttempt(requestedMinutes: requested, succeeded: true)
+            pickerState.applyOutcome(requestID: reqID, requestedMinutes: requested, outcome: .updated)
             customNeedMinutes = pickerState.persistedMinutes
+            recomputing = false
             return
         }
         let overrideMinutes = requested > 0 ? requested : nil
         recomputing = true
-        Task {
-            if let updated = await recompute(overrideMinutes) {
+        recomputeTask = Task {
+            let result = await recompute(overrideMinutes)
+            guard !Task.isCancelled else { return }
+            switch result {
+            case .updated(let updated):
+                guard pickerState.applyOutcome(requestID: reqID, requestedMinutes: requested, outcome: .updated) else {
+                    return
+                }
                 profile = updated
-                pickerState.applyAttempt(requestedMinutes: requested, succeeded: true)
                 customNeedMinutes = pickerState.persistedMinutes
                 evaluateBlindness()
-            } else {
-                pickerState.applyAttempt(requestedMinutes: requested, succeeded: false)
+                recomputing = false
+            case .busy:
+                guard pickerState.applyOutcome(requestID: reqID, requestedMinutes: requested, outcome: .busy) else {
+                    return
+                }
+                recomputing = false
+            case .failed:
+                guard pickerState.applyOutcome(requestID: reqID, requestedMinutes: requested, outcome: .failed) else {
+                    return
+                }
+                recomputing = false
             }
-            recomputing = false
         }
     }
 
@@ -261,6 +304,8 @@ struct SleepDebtDetailSheet: View {
 
                 if pickerState.syncBusy {
                     ChartCaption(SleepDebtWording.syncBusyLine)
+                } else if pickerState.updateFailed {
+                    ChartCaption(SleepDebtWording.updateFailedLine)
                 }
 
                 Hairline()
@@ -276,36 +321,23 @@ struct SleepDebtDetailSheet: View {
     }
 
     private var bodyClockCard: some View {
-        DashCard(title: isToday ? "Body clock and tonight's gate" : "Body clock") {
+        let hasBedtime = isToday && tonightBedtime != nil
+        return DashCard(title: hasBedtime ? "Body clock and tonight's bedtime" : "Body clock") {
             VStack(alignment: .leading, spacing: Space.m) {
                 Text(SleepDebtWording.circadianLine(
                     bioMidpoint: profile.circadian.biologicalMidpointMinute,
+                    usesMovement: profile.circadian.l5MidpointMinute != nil,
+                    usesHeartRate: profile.circadian.hrNadirMidpointMinute != nil,
                     socialJetlag: profile.circadian.socialJetlagMinutes,
                     lastShift: profile.circadian.lastNightShiftMinutes))
                     .font(DashFont.body)
                     .foregroundStyle(Ink.primary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if isToday, let gate = profile.sleepGate {
+                if isToday, let bedtime = tonightBedtime {
                     Hairline()
-                    Text(SleepDebtWording.sleepGateLine(
-                        gateStart: gate.gateStartMinute,
-                        gateEnd: gate.gateEndMinute,
-                        advanceMinutes: gate.advanceMinutes,
-                        wmzStart: gate.forbiddenZoneStartMinute,
-                        wmzEnd: gate.forbiddenZoneEndMinute))
-                        .font(DashFont.body)
-                        .foregroundStyle(Ink.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if let napLine = SleepDebtWording.napWindowLine(
-                        start: gate.napWindowStartMinute,
-                        end: gate.napWindowEndMinute) {
-                        Text(napLine)
-                            .font(DashFont.body)
-                            .foregroundStyle(Ink.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    ValueRow(TonightBedtime.title, value: bedtime.value)
+                    ChartCaption(bedtime.caption)
                 }
             }
         }
@@ -370,7 +402,7 @@ struct SleepDebtDetailSheet: View {
     }
 
     private func evaluateBlindness() {
-        guard readsCheckIns, let log = MorningCheckInStore.read().shownLog else {
+        guard !privacyMode, readsCheckIns, let log = MorningCheckInStore.read().shownLog else {
             blindness = nil
             return
         }

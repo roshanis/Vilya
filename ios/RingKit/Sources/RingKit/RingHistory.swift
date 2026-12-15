@@ -313,15 +313,39 @@ public final class RingHistory {
         let hrvSeries = raw["hrv"] ?? []
         let stepSeries = raw["steps"] ?? []
 
-        // Hourly step buckets for the last 14 days (for L5/M10 nonparametric circadian rhythm).
+        // Observed hourly step buckets for the last 14 days (for L5/M10 nonparametric actigraphy).
+        // Colmi 0x43 activity replies emit rows only for 15-minute slots with movement (docs/PROTOCOL.md §6.1),
+        // so hours where the ring was worn without movement (recorded by HR, HRV, or a usable sleep session)
+        // start at 0 steps, while off-wrist / unobserved hours stay nil (never zero-filled).
         let circadianStart = day.adding(days: -(SleepDebtModel.windowDays - 1)) ?? startDay
-        var hourlyStepsByDay: [RingDay: [Int]] = [:]
+        var hourlyStepsByDay: [RingDay: [Int?]] = [:]
+        func markObservedHour(day d: RingDay, hour h: Int) {
+            guard d >= circadianStart, d <= day, (0..<24).contains(h) else { return }
+            var hours = hourlyStepsByDay[d] ?? [Int?](repeating: nil, count: 24)
+            if hours[h] == nil { hours[h] = 0 }
+            hourlyStepsByDay[d] = hours
+        }
+        for (_, record) in nights where record.lengthMinutes >= SleepDebtModel.shortestNight
+            && record.lengthMinutes <= SleepDebtModel.longestNight && record.start < record.end {
+            var cursor = record.start.adding(minutes: -record.start.minute) ?? record.start
+            while cursor < record.end {
+                markObservedHour(day: cursor.ringDay, hour: cursor.hour)
+                guard let next = cursor.adding(minutes: 60), next > cursor else { break }
+                cursor = next
+            }
+        }
+        for p in hrSeries where p.value.isFinite && p.value > 0 {
+            markObservedHour(day: p.ts.ringDay, hour: p.ts.hour)
+        }
+        for p in hrvSeries where p.value.isFinite && p.value > 0 {
+            markObservedHour(day: p.ts.ringDay, hour: p.ts.hour)
+        }
         for p in stepSeries {
             let d = p.ts.ringDay
-            guard d >= circadianStart, d <= day, p.value.isFinite, p.value >= 0 else { continue }
-            var hours = hourlyStepsByDay[d] ?? [Int](repeating: 0, count: 24)
             let h = p.ts.hour
-            if (0..<24).contains(h) { hours[h] += Int(p.value.rounded()) }
+            guard d >= circadianStart, d <= day, (0..<24).contains(h), p.value.isFinite, p.value >= 0 else { continue }
+            var hours = hourlyStepsByDay[d] ?? [Int?](repeating: nil, count: 24)
+            hours[h] = (hours[h] ?? 0) + Int(p.value.rounded())
             hourlyStepsByDay[d] = hours
         }
 
@@ -343,22 +367,20 @@ public final class RingHistory {
 
         return SleepDebtModel.compute(day: day, customNeedMinutes: customNeedMinutes) { d in
             let night = nights[d]
+            let isUsableNight = night.map {
+                $0.lengthMinutes >= SleepDebtModel.shortestNight && $0.lengthMinutes <= SleepDebtModel.longestNight
+            } ?? false
             let winStart = night?.start ?? d.midnight
             let winEnd = night?.end ?? (d.midnight.adding(minutes: 7 * 60) ?? d.midnight)
 
             let hrSlice = slice(hrSeries, from: winStart, to: winEnd)
-            let validHR = hrSlice.filter { $0.value.isFinite && $0.value >= 30 && $0.value <= 180 }
-            let restingHR: Double?
-            if validHR.isEmpty {
-                restingHR = nil
-            } else {
-                let sorted = validHR.map(\.value).sorted()
-                let lowest = Array(sorted.prefix(3))
-                restingHR = lowest.count == 3 ? lowest[1] : lowest.reduce(0, +) / Double(lowest.count)
-            }
-            // HR nadir minute: first time inside a real sleep record reaching the lowest valid HR.
+            let restingHR = DayMetrics.robustRestingHR(hrSlice.map(\.value))
+            // HR nadir minute: first time inside a usable sleep record (3h...16h) with >= 4 valid
+            // overnight HR samples reaching the lowest valid HR (30...180 bpm).
+            let validNadirHR = hrSlice.filter { $0.value.isFinite && $0.value >= 30 && $0.value <= 180 }
             let nadirMinute: Int?
-            if night != nil, let lowest = validHR.min(by: { $0.value < $1.value }) {
+            if isUsableNight, validNadirHR.count >= 4,
+               let lowest = validNadirHR.min(by: { $0.value < $1.value }) {
                 nadirMinute = lowest.ts.minuteOfDay
             } else {
                 nadirMinute = nil

@@ -498,12 +498,14 @@ actor PhoneRingStore {
     }
 
     /// Recomputes the two-week Sleep balance profile for `iso` using a chosen custom sleep need
-    /// (`nil` = Automatic) and clears cached pages so every day reflects the updated target.
+    /// (`nil` = Automatic), persists the updated preference before clearing cached pages so every
+    /// subsequent day read sees the new target, and returns the updated profile.
     /// Read-only. Refused (`busy`) while a sync runs, like `weekReview` and `reportMetrics`.
     func sleepDebtProfile(for iso: String, customNeedMinutes: Int?) throws -> SleepDebtProfile? {
         guard !syncing else { throw StoreError.busy }
         guard let day = RingDay(iso: iso) else { return nil }
         let profile = try history.sleepDebtProfile(for: day, customNeedMinutes: customNeedMinutes)
+        UserDefaults.standard.set(profile.need.customNeedMinutes ?? 0, forKey: SleepDebtPreferences.customNeedKey)
         pageCache = [:]
         return profile
     }

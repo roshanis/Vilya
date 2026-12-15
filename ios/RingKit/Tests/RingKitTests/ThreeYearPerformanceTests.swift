@@ -308,4 +308,21 @@ final class ThreeYearPerformanceTests: XCTestCase {
         assertFast(seconds, under: 5.0,
                    "Reparse of synthetic batches took \(String(format: "%.3f", seconds))s")
     }
+
+    func testSleepDebtProfileOnThreeYearHistoryStaysFast() throws {
+        let history = try RingHistory(path: Self.dbPath)
+        var profile: SleepDebtProfile?
+        let seconds = try elapsedSeconds {
+            profile = try history.sleepDebtProfile(for: Self.endDay)
+        }
+        let computed = try XCTUnwrap(profile)
+        XCTAssertEqual(computed.recordedNights, 14)
+        XCTAssertEqual(computed.coverage, .good)
+        XCTAssertEqual(computed.ledger.count, 14)
+        XCTAssertEqual(computed.need.priorNightsCount, 84)
+        XCTAssertNotNil(computed.circadian.l5MidpointMinute)
+        XCTAssertNotNil(computed.circadian.hrNadirMidpointMinute)
+        assertFast(seconds, under: 2.0,
+                   "SleepDebtProfile on 3-year DB took \(String(format: "%.3f", seconds))s")
+    }
 }
