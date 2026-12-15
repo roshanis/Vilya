@@ -71,6 +71,12 @@ struct TrendsScreen: View {
                             .pickerStyle(.segmented)
                             content(index)
                                 .redacted(reason: privacyMode ? .placeholder : [])
+                        } else if dash.failed {
+                            DashCard(title: "Trends") {
+                                EmptyState(TodayView.readFailed, symbol: "chart.line.uptrend.xyaxis")
+                            }
+                        } else if ring.phoneHasData || ring.isSyncing || dash.busy {
+                            LoadingCards(text: dash.busy ? "Your ring is syncing…" : "Reading your ring data…")
                         } else {
                             DashCard(title: "Trends") {
                                 EmptyState("No trends yet. They fill in as the ring records more days.",

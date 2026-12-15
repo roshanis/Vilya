@@ -73,3 +73,17 @@ def test_privacy_mode_keeps_the_folded_value_from_voiceover_and_large_text_stack
     assert ".accessibilityLabel(CardFolding.spoken(key: key, summary: spokenSummary))" in fold
     assert "summary: summary))" not in fold
     assert "typeSize.isAccessibilitySize" in fold
+
+
+def test_whole_folded_card_and_show_less_are_at_least_44pt_touch_targets():
+    fold = _code(APP / "FoldCard.swift")
+    assert "minHeight: 44" in fold and "minHeight: 32" not in fold
+    # .dashCard() sits inside the Button label so tapping the padded card area toggles the fold.
+    assert fold.index(".dashCard()") < fold.index(".buttonStyle(.plain)\n            .sensoryFeedback")
+    assert ".sensoryFeedback(.impact(" in fold
+
+
+def test_trends_shows_loading_cards_while_reading_existing_phone_data():
+    trends = _code(APP / "TrendsScreen.swift")
+    assert 'LoadingCards(text: dash.busy ? "Your ring is syncing…" : "Reading your ring data…")' in trends
+    assert "else if dash.failed {" in trends

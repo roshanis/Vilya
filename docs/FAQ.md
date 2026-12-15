@@ -6,7 +6,7 @@ Plain-English answers about Vilya (Roshi Ring): estimated storage growth over ti
 
 ## How big will my data grow on the iPhone?
 
-Over **10 full years** of daily wear at default logging settings, the live database on your iPhone is estimated to stay around **90 to 120 MB** (smaller than a 30-second 4K iPhone video, and under 0.1% of a 128 GB phone).
+Over **10 full years** of daily wear at default logging settings, the live database on your iPhone is estimated to stay around **180 to 290 MB** today (about **~18 to 29 MB/year**, typical ~24 MB/year, before raw-reply deduplication; smaller than a 1-minute 4K iPhone video, and under 0.3% of a 128 GB phone).
 
 **Synthetic 1-year measurements (`store.py` / `reference/demo_data.py`):**
 - **Full-slot synthetic year (30-minute HR):** filling every slot of every sensor (`504` sample rows/day: `96 × 3` 15-minute steps/calories/distance rows, `48` each for HR, HRV, stress, and skin temperature, plus `24` hourly SpO2 rows; `183,960` sample rows/year, plus 365 sleep sessions) gives a **5.83 MB** database after `VACUUM` (**0.57 MB** gzipped). Repeated syncs upsert the same `(kind, ts)` key rather than duplicating rows.
@@ -18,10 +18,10 @@ Separating decoded readings from raw packet storage (which depends on how often 
 | What is stored | Estimated / year | Estimated / 10 years | Notes |
 |---|---:|---:|---|
 | **Decoded readings (`samples`)** | ~5.8 MB | ~58 MB | Up to **504 rows/day** (183,960/year) with every slot filled at 30-minute HR. Stored in a `WITHOUT ROWID` table on `(kind, ts)`, so SQLite keeps no duplicate primary-key index and repeated syncs upsert in place. |
-| **Raw Bluetooth replies (`raw_packets`)** | ~3 to 5 MB | ~30 to 50 MB | Separate from `samples`; grows with sync frequency. Exact ring replies saved as compact binary `BLOB`s before decoding (~170 packets/day at 2 to 4 syncs/day). |
+| **Raw Bluetooth replies (`raw_packets`)** | ~12 to 22 MB | ~120 to 220 MB | Separate from `samples`; grows with sync frequency. Exact ring replies saved as compact binary `BLOB`s before decoding. Because each morning's 7-day pull currently stores repeated days unchanged, measured growth is **~18 to 29 MB/year total** (~24 MB/year on a typical day) until repeat deduplication ships. |
 | **Sleep, battery, sync logs, tags & check-ins** | ~1 MB | ~10 MB | Sleep sessions and stages (~4 MB/10 yr), plus small local JSON files and the Apple Health export ledger. |
 | **Rolling / overwritten caches** | < 50 KB | < 50 KB | `score-revisions.json` keeps only the last 14 days; `today.json` and the widget cache overwrite in place. |
-| **Estimated total live storage on iPhone** | **~9 to 12 MB** | **~90 to 120 MB** | Switching heart-rate logging from 30 min (48/day) to 5 min (288/day) adds 240 rows/day (**744 rows/day** total, ~8.0 MB/year for `samples`). |
+| **Estimated total live storage on iPhone** | **~18 to 29 MB** (typical ~24 MB) | **~180 to 290 MB** | Switching heart-rate logging from 30 min (48/day) to 5 min (288/day) adds 240 rows/day (**744 rows/day** total, ~8.0 MB/year for `samples`). Deduplicating repeated raw replies is planned to bring total growth down toward ~10 MB/year. |
 
 SQLite stays fast even after 10 years because Today and Trends read indexed date ranges via `(kind, ts)` instead of scanning every row.
 

@@ -47,10 +47,11 @@ struct FoldCard<Content: View>: View {
                     }
                     .font(DashFont.caption)
                     .foregroundStyle(Ink.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.45), trigger: stored)
                 .accessibilityLabel("\(CardFolding.showLess), \(CardFolding.title(key))")
             }
         } else {
@@ -88,10 +89,11 @@ struct FoldCard<Content: View>: View {
                         }
                     }
                 }
-                .contentShape(Rectangle())
+                .dashCard()
+                .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             }
             .buttonStyle(.plain)
-            .dashCard()
+            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.45), trigger: stored)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(CardFolding.spoken(key: key, summary: spokenSummary))
             .accessibilityHint(CardFolding.openHint)

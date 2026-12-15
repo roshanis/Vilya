@@ -136,9 +136,9 @@ struct RingScreen: View {
                                 Image(systemName: "clock").foregroundStyle(Ink.secondary)
                             }
                         }
-                        Text("Roshi Ring reads your ring over Bluetooth and works out your scores on this phone. The only thing it changes on the ring is its clock, once a day, after reading your data. It also shows the summary your Mac writes after each morning sync. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
+                        Text("Roshi Ring reads your ring over Bluetooth and works out your scores on this phone. It sets the ring's clock once a day after reading your data, and turns on or updates your sensor logging settings in the Ring tab. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
                         Text("Scores are simple documented estimates, not any ring maker's own. Sleep stages come from the ring.")
-                        Text("Never delete this app: deleting it deletes what is inside. With a free Apple ID it stops opening after 7 days until your Mac installs it again, which keeps everything.")
+                        Text("Never delete this app without a backup: deleting it deletes what is inside. Reinstalling or updating through TestFlight or Xcode with the same signing identity keeps everything.")
                         Text(Wording.notMedical)
                     } header: {
                         Text("About").foregroundStyle(Ink.secondary)
