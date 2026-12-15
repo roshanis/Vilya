@@ -45,10 +45,14 @@ and to every pull request, however small:
 
 A pull request without these is sent back or reworked before it merges.
 
-## On-device AI
+## Design principles
 
-Apply the [on-device AI principles](docs/ARCHITECTURE.md#on-device-ai-principles)
-when designing, implementing or reviewing AI features in the app.
+Apply the [core design principles](docs/ARCHITECTURE.md#core-design-principles)
+to every feature. When designing or reviewing a change, check whether it
+uses anxiety to bring people back, creates dependency, encourages compulsive
+checking or pressures people to stay longer. Reject designs that do any of these.
+
+For AI features, also apply the [on-device AI principles](docs/ARCHITECTURE.md#on-device-ai-principles).
 
 ## Promises
 

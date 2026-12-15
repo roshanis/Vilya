@@ -44,10 +44,11 @@ The iPhone app is the product and works without a Mac. The Python side is kept a
 3. **Append-only during sync and import.** `store.py` and `RingDatabase` wrap syncs and imports in a no-delete guard (`withNoDeletes`) so raw replies and prior readings cannot be deleted accidentally.
 4. **No network requests in the iPhone app.** Automated tests verify that the iOS app makes no network requests. Data leaves the phone only through explicit, opt-in Apple OS boundaries: a user-chosen backups folder (such as iCloud Drive), Apple Health, or a manual iOS share sheet action (Report for your doctor / Share plain data).
 5. **Single source of truth via golden files.** Python is the executable reference for packet decoding, database rules, history import, scores, body drift, dashboard day metrics, and plain morning-note wording. Swift modules mirror those rules and are checked against generated JSON fixtures on every CI run.
+6. **Protect human autonomy and psychological well-being.** Vilya must never exploit anxiety, create dependency, encourage compulsive checking or manipulate users into spending more time in the app.
 
 ### On-device AI principles
 
-These rules apply to every AI feature in Vilya.
+These rules apply to every AI feature in the Vilya iPhone app.
 
 1. **All ring data stays on the device.** AI processes readings and derived data locally. Nothing goes to a remote model.
 2. **No external AI API keys.** The app never uses one or asks you to supply one.
@@ -56,6 +57,9 @@ These rules apply to every AI feature in Vilya.
 5. **No medical diagnoses.** All wording follows the [general wellness rules](PROMISES.md#wording).
 6. **Fall back automatically.** If Apple Intelligence is unavailable, disabled or fails, Vilya uses its built-in rules. For the morning note, you get the plain version.
 7. **Show the dashboard without waiting for AI.** Today displays the available data and plain note immediately. AI wording can arrive later.
+8. **Protect [human autonomy and psychological well-being](#core-design-principles).** A morning note must never use worry or suspense to get someone to check again.
+
+The iPhone app never runs `reference/note_ai.py`, a Mac reference module that can send phrases to Claude. The unused request builder in `ClaudeNote.swift` is a candidate for removal. Connecting it to an external API would violate these principles.
 
 See [Privacy](PRIVACY.md) for the separate choices you control about backups, Apple Health and sharing.
 

@@ -17,11 +17,13 @@ No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stor
 
 ---
 
-## Guiding principle
+## Guiding principles
+
+> **Protect human autonomy and psychological well-being. Vilya must never exploit anxiety, create dependency, encourage compulsive checking or manipulate users into spending more time in the app.**
+
+**AI is optional.** Apple Intelligence wording for the morning note is off by default. The [on-device AI principles](docs/ARCHITECTURE.md#on-device-ai-principles) keep scoring independent of AI and let you open Today without waiting for a model.
 
 **Vilya compares each person with their own history.** That applies to resting heart rate, HRV, skin temperature, and sleep patterns. A number is read against your own usual, never against an average of other people.
-
-**AI is optional.** The [on-device AI principles](docs/ARCHITECTURE.md#on-device-ai-principles) keep scoring independent of AI and let you open Today without waiting for a model.
 
 | Signal | How it compares today ([docs/SCORES.md](docs/SCORES.md)) |
 |---|---|
