@@ -36,18 +36,6 @@ extension RingSyncModel {
         PhoneRingStore.loggingProfile(for: loggingPrefs)
     }
 
-    /// Saves updated sensor logging preferences (HR interval, SpO2, stress) and marks the ring as needing
-    /// confirmation on the next sync or when the user taps "Apply settings to ring".
-    func setLoggingPreferences(_ next: RingLoggingPreferences) {
-        guard next != loggingPrefs else { return }
-        loggingPrefs = next
-        if let data = try? JSONEncoder().encode(next) {
-            defaults.set(data, forKey: Key.loggingPrefs)
-        }
-        loggingIsOn = false
-        defaults.set(false, forKey: Key.loggingIsOn)
-    }
-
     /// "Turn on overnight logging" / "Apply settings to ring" (Ring tab): one sync that writes the ring's
     /// logging settings where they differ from `desiredLoggingProfile` and reads each one back.
     func turnOnLogging() {
@@ -185,7 +173,7 @@ extension RingSyncModel {
         }
     }
 
-    func show(_ progress: SyncProgress) {
+    private func show(_ progress: SyncProgress) {
         if syncFraction != nil {
             syncFraction = progress.fractionComplete
             syncStageLabel = Self.stageKind(for: progress.stage).label
@@ -219,14 +207,14 @@ extension RingSyncModel {
     /// the app is suspended. `cancelConnectionNow` returns only once the link has asked the system to drop
     /// the connection (or, when Bluetooth is not on, kept the request for when it is), so it happens before
     /// `endBackgroundTask`.
-    func backgroundTimeRanOut() {
+    private func backgroundTimeRanOut() {
         store?.running.cancel()
         syncTask?.cancel()
         link?.cancelConnectionNow()
         endBackgroundTask()
     }
 
-    func endBackgroundTask() {
+    private func endBackgroundTask() {
         guard backgroundTaskID != .invalid else { return }
         UIApplication.shared.endBackgroundTask(backgroundTaskID)
         backgroundTaskID = .invalid
@@ -235,7 +223,7 @@ extension RingSyncModel {
     /// `nightBefore` is what the phone held of last night when the sync started, and `rereadNight`
     /// whether the sync set out to read the night again (`runSync`). `openedEarly`: an early read on
     /// opening the app (`PhoneSyncLog.recording`).
-    func finish(_ result: SyncResult?, scope: PullScope, stepsOnly: Bool, openedEarly: Bool,
+    private func finish(_ result: SyncResult?, scope: PullScope, stepsOnly: Bool, openedEarly: Bool,
                         startedAt: Date, nightBefore: NightOnPhone, rereadNight: Bool, loggingAsked: Bool = false) {
         // Background time of its own for the summary read below and the widget's entry it writes, begun while
         // the sync's own time is still held (the defer ends that one). It ends once the Task below is done.

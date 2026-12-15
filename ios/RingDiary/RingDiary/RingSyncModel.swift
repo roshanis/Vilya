@@ -114,16 +114,16 @@ final class RingSyncModel: ObservableObject {
     @Published var importSummary: ImportSummary? = nil
     /// Result of the last phone-backup restore in Ring tab > Your backups.
     @Published var restoreSummary: ImportSummary? = nil
-    @Published var phoneSummary: TodaySummary? = nil
-    @Published var phoneHasToday = false
+    @Published private(set) var phoneSummary: TodaySummary? = nil
+    @Published private(set) var phoneHasToday = false
     /// The phone holds ring data of its own (then Today shows the phone's dashboard by default). Kept in
     /// the app's storage and read at launch, so the first frame already shows This phone: the database is
     /// read off the main thread after the first frame (and, without WAL, can't be asked while a sync
     /// runs), and the stale Mac summary (or Setup) must never flash first.
-    @Published var phoneHasData = false
+    @Published private(set) var phoneHasData = false
     /// Goes up each time the phone's summary is read again (after a sync or an import), so the
     /// dashboard reloads.
-    @Published var phoneDataVersion = 0
+    @Published private(set) var phoneDataVersion = 0
     @Published var remindersOn: Bool
     /// The Monday notification of the weekly summary is on (Ring tab > Mornings > Weekly summary). Off until
     /// the person turns it on.
@@ -148,10 +148,10 @@ final class RingSyncModel: ObservableObject {
     @Published var loggingSummary: String?
     @Published var loggingIsOn: Bool?
     /// User-configurable sensor logging profile (defaults to 30-min HR + SpO2 + stress + HRV + temperature).
-    @Published var loggingPrefs: RingLoggingPreferences
+    @Published private(set) var loggingPrefs: RingLoggingPreferences
 
     /// Sample mode for Simulator screenshots (RING_DIARY_DEMO_FILE): made-up values, no Bluetooth.
-    var isDemo = false
+    private(set) var isDemo = false
     /// Sample mode with a synthetic phone database (RING_DIARY_DEMO_DB), read like the real one.
     private var demoDatabase = false
 
@@ -162,8 +162,8 @@ final class RingSyncModel: ObservableObject {
     /// Ring tab > Your backups (`PhoneBackupModel`): a copy of the phone's data in a folder its owner chose,
     /// only when they choose the folder or tap Back up now.
     let backups: PhoneBackupModel
-    var store: PhoneRingStore?
-    var link: CoreBluetoothLink?
+    private(set) var store: PhoneRingStore?
+    private(set) var link: CoreBluetoothLink?
     var log: PhoneSyncLog
     /// What the phone holds of last night, as of the last look at its data: `refreshPhoneSummary` (after
     /// every sync and import and whenever the app comes to the front), and the look every whole sync
@@ -177,7 +177,7 @@ final class RingSyncModel: ObservableObject {
     /// The last read of the phone's summary that worked (`refreshPhoneSummary`), for the home screen widget's
     /// file; nil until one has worked since launch.
     private(set) var lastPhoneSnapshot: PhoneRingStore.Snapshot?
-    var started = false
+    private var started = false
     /// The first start's work (the summary read, the pairing check and the sync plan), which a background
     /// refresh waits for after a launch.
     private var startTask: Task<Void, Never>?
@@ -404,8 +404,6 @@ final class RingSyncModel: ObservableObject {
     /// The background time asked for while a session runs, only so the let-go can finish. Kept apart from a
     /// sync's `backgroundTaskID`.
     var nearbyBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    /// Today's day and how many sessions started on it ("day", "count"), for the daily limit.
-    static let nearbySessionsKey = "nearby.sessions"
 
 #if RING_GESTURE_TEST
     /// The gesture test that is running (GestureTestPage.swift), or nil.
@@ -513,6 +511,18 @@ final class RingSyncModel: ObservableObject {
 
     /// A sync runs, or a Sync now waits for a page to let the ring go.
     var isSyncing: Bool { syncFraction != nil || syncNowAsked }
+
+    /// Saves updated sensor logging preferences (HR interval, SpO2, stress) and marks the ring as needing
+    /// confirmation on the next sync or when the user taps "Apply settings to ring".
+    func setLoggingPreferences(_ next: RingLoggingPreferences) {
+        guard next != loggingPrefs else { return }
+        loggingPrefs = next
+        if let data = try? JSONEncoder().encode(next) {
+            defaults.set(data, forKey: Key.loggingPrefs)
+        }
+        loggingIsOn = false
+        defaults.set(false, forKey: Key.loggingIsOn)
+    }
 
     // MARK: the weekly summary
 

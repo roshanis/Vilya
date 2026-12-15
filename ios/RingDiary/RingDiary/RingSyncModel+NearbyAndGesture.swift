@@ -23,7 +23,7 @@ extension RingSyncModel {
     /// when the switch is false already, so what follows can never run twice. Then the first that applies:
     /// a Sync now asked for meanwhile; with the app in front, what opening the app would do; otherwise the
     /// automatic sync planned again (the session cancelled the arm timer and the pending connect).
-    func endExclusiveUse() {
+    private func endExclusiveUse() {
         guard exclusiveLinkUse else { return }
         exclusiveLinkUse = false
         if syncNowAsked {
@@ -43,8 +43,11 @@ extension RingSyncModel {
     // RingDiaryCore's `NearbyMeter`. Its one helper type, `NearbyReadingNumbers`, sits in a block with the
     // same marks at the end of this file (a type of its own, outside the main actor).
 
+    /// Today's day and how many sessions started on it ("day", "count"), for the daily limit.
+    private static let nearbySessionsKey = "nearby.sessions"
+
     /// Whether a test page's run holds the ring (the gesture test, in test builds only).
-    var aTestIsRunning: Bool {
+    private var aTestIsRunning: Bool {
 #if RING_GESTURE_TEST
         return gestureTest != nil
 #else
