@@ -322,4 +322,15 @@ public enum WidgetWrite {
     public static func retryOnForeground(_ outcome: Outcome) -> Bool {
         outcome == .removed || outcome == .failed
     }
+
+    /// Whether the Ring tab warns, under the Privacy mode switch, that the widget may still show the old scores:
+    /// only when the hidden entry could neither be written nor the old one removed. A later publish clears it
+    /// once the hidden entry is confirmed (`unchanged` against a hidden entry, `written`) or the old one is
+    /// gone (`removed`). The app's own covers stay on whatever this says.
+    public static func widgetMayShowOldScores(_ outcome: Outcome) -> Bool { outcome == .failed }
+
+    /// The warning's words (no number in them).
+    public static let oldScoresWarning =
+        "The widget could not be updated, so it may still show your earlier scores. "
+        + "The app will try again when you next open it. You can also remove the widget from the Home Screen."
 }

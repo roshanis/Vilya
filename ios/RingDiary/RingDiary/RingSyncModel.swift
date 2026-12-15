@@ -1176,15 +1176,22 @@ final class RingSyncModel: ObservableObject {
     /// Called when Privacy mode is switched (Ring tab > Display), so the widget follows it at once (P2).
     func privacyModeChanged() { publishWidget() }
 
+    /// Privacy mode is on but the widget's entry could neither be replaced nor removed
+    /// (`WidgetWrite.widgetMayShowOldScores`): the Ring tab shows a warning under the switch until a later
+    /// publish confirms the hidden entry or the removal (P2).
+    @Published private(set) var widgetMayShowOldScores = false
+
     private func publishWidget() {
         guard !isDemo else { return }
         let snap = lastPhoneSnapshot
-        WidgetPublisher.publish(WidgetSnapshot.make(
+        let hidden = UserDefaults.standard.bool(forKey: DisplayPreferences.privacyModeKey)
+        let outcome = WidgetPublisher.publish(WidgetSnapshot.make(
             summary: snap?.summary, todayReadinessNights: snap?.todayReadinessNights, nightEnd: snap?.night.end,
             read: snap != nil, ringChosen: pinStore.load() != nil, wakeMinute: wakeMinute, lastSync: lastSync?.at,
             lastFullSync: log.lastFullSync, appExpires: Self.appExpiryDate, previous: WidgetPublisher.current(),
             now: Date(), calendar: .current,
-            readingsHidden: UserDefaults.standard.bool(forKey: DisplayPreferences.privacyModeKey)))
+            readingsHidden: hidden))
+        widgetMayShowOldScores = hidden && WidgetWrite.widgetMayShowOldScores(outcome)
     }
 
     /// The phone's database, for the dashboard's reads (they run on the store's own actor).
