@@ -144,7 +144,7 @@ struct RingScreen: View {
                                 Image(systemName: "clock").foregroundStyle(Ink.secondary)
                             }
                         }
-                        Text("Raavu reads your ring over Bluetooth and works out your scores on this phone. The only thing it changes on the ring is its clock, once a day, after reading your data. It also shows the summary your Mac writes after each morning sync. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
+                        Text("Raavu reads your ring over Bluetooth and works out your scores on this phone. It changes two things on the ring: its clock, once a day, after reading your data, and the ring's logging settings (how often it records heart rate, and whether it records blood oxygen and stress), when overnight logging is off or you change them here. It also shows the summary your Mac writes after each morning sync. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
                         Text("Scores are simple documented estimates, not any ring maker's own. Sleep stages come from the ring.")
                         Text("Never delete this app: deleting it deletes what is inside. With a free Apple ID it stops opening after 7 days until your Mac installs it again, which keeps everything.")
                         Text(Wording.notMedical)
