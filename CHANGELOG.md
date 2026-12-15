@@ -7,6 +7,7 @@ All notable changes to this project are recorded in this file. The layout follow
 ## 0.3.0 - 2026-12-15
 
 The third tagged release, and the first sent to TestFlight from the script below. App version 0.3.0 (`MARKETING_VERSION`).
+
 ### Fixed
 
 - Add regression coverage for disabling Steps while the phone checks unlock status, retrying the interrupted export and ensuring Remove cannot send data.
