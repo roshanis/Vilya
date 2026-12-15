@@ -5,33 +5,21 @@ negative or silly numbers, odd sleep records. The list combines the first 12 pro
 proposals of Antigravity (PR 70) and Codex (PR 71) and adds promises for features neither covered;
 the repository owner approved it on 2026-12-13.
 
-Each promise is checked by tests, except those on the "Waiting for their tests" line below: random made-up months (thousands of them) and fixed examples on
-both sides of every threshold, with the numbers written into the tests rather than read from the
-code. The phone's own promises are checked by Swift tests with answers worked out by hand.
+Use [the scoring rules](SCORES.md) and the test map below together. Tests check examples,
+boundaries and generated histories. Matching an ID to a test name shows where to look. It
+cannot establish that a screen renders correctly, that spoken text matches it, or that a
+provider completed an operation. Run the [device checks](#device-checks) separately.
 
-If a change breaks a promise, a test fails and the change cannot merge as it is. Changing a promise
-on purpose needs the repository owner's OK, and this page must change in the same pull request
-(see AGENTS.md, "Promises").
-
-How the scores themselves are worked out is in [SCORES.md](SCORES.md).
-
-Waiting for their tests: N10, V1-V5, W1. (The next pull requests add them; V1 to V5 need the app on
-screen.)
+If a change breaks a tested promise, the test fails and the change cannot merge as it is.
+Changing a promise on purpose requires the repository owner's approval in a comment and an
+update to this page and its tests in the same pull request (see AGENTS.md).
 
 Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a test marked as an expected failure, or a
 note here until it has one):
 
-- **P1**: switching off "Export steps" (or "Export sleep") stops the next transfer to Apple Health,
-  but a transfer already running finishes sending that kind's days (being fixed in Codex's PR 123).
-- **D3**: a backup is checked before it is saved, but the next one is skipped when the folder holds
-  a file of the same name and size as the last good copy, without reading that file again; a file
-  damaged in the folder at the same size would count as good.
 - **R3**: the list of nearby rings refuses two that match your pin, but the live search connects to
   the first signal carrying your ring's address (only a device pretending to be your ring could
   use this).
-- **S10**: for the first 3 to 20 nights, before the normal range is ready, HRV is compared in plain
-  milliseconds (5 ms below usual costs the same at 25 ms as at 80 ms), so the same 20 % drop scores
-  70 for one person and 37 for another.
 
 ## The scores (Sleep, Activity, Readiness)
 
@@ -148,10 +136,31 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 |---|---|---|
 | S1 to S8, S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
 | S8 (the chart), S11 to S13 | `tests/test_promises_fixed.py` (S12: the nudge caps Readiness's line) | `PromiseDisplayTests` (RingDiaryCore), `PromiseScoreTests.test_S12_…` (the nudge caps Readiness's line) |
+| N10 | — | `DriftNoticeTests` (waking hours, date changes, failed submissions and capped runs) |
 | R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
 | D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4 incl. the read-back, D5 incl. a restore's copies, D7 wording), `PromiseExportTests` (D6, incl. 0 and below left empty) |
-| P1, P3, P4 | `tests/test_promises_safety.py` | |
+| P1, P3, P4 | `tests/test_promises_safety.py` and `test_repo_privacy.py` (P3 text patterns and exact binary assets) | `HealthExporterTests.test_P1_…` (production writer, mid-run changes, correction retries and explicit removal) |
 | P2 | `tests/test_privacy_mode_switch.py` (Today, Trends and the report preview draw the cover, not the readings) | `PromiseDisplayTests.test_P2_…` (the cover has no number; the widget's entry holds no score; a refused write removes the old scores) |
+| V1, V2, V4, V5 | Display wiring tests | `PromiseDisplayTests` (comparison words, skip during loading and day changes, all nine card keys) |
+| V3 | `test_ambient_look.py` (four tints, two appearances, 101 opacity samples) | Check rendered text separately |
+| W1 | Note and nudge wording tests | `HealthWordingTests`, `DoctorReportWordingTests`, `WeekReviewTests`, `PromiseScoreTests` (including fallback text) |
+
+## Device checks
+
+Use a clean test installation and synthetic data. Record the build, OS version and result for each check.
+
+1. Compare the same day's scores, stored readings and last sync before and after changing Plain/Ambient,
+   folding cards and enabling check-in first. No underlying value or sync should change.
+2. Turn on grayscale and the largest accessibility text size. Read each legend, point, comparison and
+   evening recap without colour. With VoiceOver, open and close all nine cards and reach the same details.
+3. In both appearances, measure rendered secondary text over each mood, including disabled and increased
+   contrast states. Confirm at least 4.5 to 1 wherever text conveys information.
+4. Skip while check-ins load. Confirm the scores remain visible after loading. Advance the test day with
+   the app open and check that a new prompt offers Skip. A failed check-in read must reveal the scores.
+5. Cover Today and Trends with privacy mode. Inspect the app switcher, spoken actions, widget gallery,
+   Lock Screen and existing widgets during refresh. Check transitions and stale timelines for readings.
+6. Reject a note rewrite and preview missing-data, report and notification fallbacks. Check the visible
+   and spoken words against W1. The automated vocabulary checks can miss new wording.
 
 ## Internal checks (not promises)
 

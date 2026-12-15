@@ -308,15 +308,15 @@ def test_partial_and_unclear_nights_are_not_baseline(tmp_path):
 
 # ---------------------------------------------------------------- test 7: steps
 
-def test_steps_none_and_zero_are_not_recorded(tmp_path):
+def test_missing_steps_and_an_explicit_zero_are_distinct(tmp_path):
     db = _db(tmp_path)
     add_night(db, DAY_B, "23:00", 435)
     assert nf.compute(db, DAY_B)["facts"]["steps_yesterday"] == "not recorded"
     add_steps(db, DAY_B - timedelta(days=1), 0)
     b = nf.compute(db, DAY_B)
-    assert b["facts"]["steps_yesterday"] == "not recorded"
-    assert "steps_yesterday" not in b["values"]
-    assert "steps yesterday" not in nf.payload_text(b["facts"])
+    assert b["facts"]["steps_yesterday"] == "recorded"
+    assert b["values"]["steps_yesterday"] == "0 steps"
+    assert "steps yesterday" in nf.payload_text(b["facts"])
 
 
 def test_six_step_days_give_no_comparison(tmp_path):
@@ -325,12 +325,16 @@ def test_six_step_days_give_no_comparison(tmp_path):
     add_night(db, DAY_B, "23:00", 435)
     for i in range(2, 8):
         add_steps(db, DAY_B - timedelta(days=i), 8000)
-    add_steps(db, DAY_B - timedelta(days=9), 0)              # zero days do not count
     add_steps(db, DAY_B - timedelta(days=16), 8000)          # outside today-2 ... today-15
     add_steps(db, DAY_B - timedelta(days=1), 2000)
     f = nf.compute(db, DAY_B)["facts"]
     assert f["steps_yesterday"] == "recorded"
     assert f["steps_yesterday_vs_usual"] is None
+    add_steps(db, DAY_B - timedelta(days=9), 0)
+    assert nf.compute(db, DAY_B)["facts"]["steps_yesterday_vs_usual"] == "fewer"
+    for i in range(2, 16):
+        add_steps(db, DAY_B - timedelta(days=i), 0)
+    assert nf.compute(db, DAY_B)["facts"]["steps_yesterday_vs_usual"] is None
 
 
 @pytest.mark.parametrize("steps,word", [(5920, "fewer"), (6000, "about the same"), (10000, "about the same"),

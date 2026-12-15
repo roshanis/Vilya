@@ -68,7 +68,11 @@ If you turn on Ring tab > Apple Health, Raavu writes the ring's nights (in bed a
 
 Once in Health, the data is handled by Health under your own settings. Other apps you allow to read sleep or steps in Health can read it. If Health is set to sync with iCloud, Health copies it to your iCloud account; Apple says Health data is encrypted in iCloud and on the way (support.apple.com/en-us/108779). Apple also says summaries of data that apps save to Health can appear as suggestions in the Journal app.
 
-Turning the switch off stops new writes and keeps what is in Health. "Remove what Raavu sent to Health" deletes all of it and turns sending off, as long as Health still allows the app to write that kind of data. You can always delete it in the Health app yourself. Each phone has its own switch: the second person's phone sends nothing until they turn it on there and allow it.
+If you turn off one category while the phone is checking whether it is unlocked, the app checks the switch again before saving. A later export can finish interrupted changes if you turn the category on again. The separate removal action cannot send samples.
+
+Turning the switch off stops new writes and keeps what is in Health. You can also turn off **Export sleep** or **Export steps** separately. During an export, the app checks these switches before each batch it saves or deletes. A request already sent to Health can finish. The other kind can continue. If you turn a kind back on, the next export checks the last 30 days again.
+
+"Remove what Raavu sent to Health" deletes all of it and turns sending off, as long as Health still allows the app to write that kind of data. You can always delete it in the Health app yourself. Each phone has its own switch: the second person's phone sends nothing until they turn it on there and allow it.
 
 ### Report for your doctor (only when you share it)
 
@@ -83,6 +87,16 @@ The phone always writes the morning note on Today from fixed rules. If you turn 
 ## The ring itself
 
 The ring has no pairing security. While it is not connected to your Mac or phone, anyone within Bluetooth range with suitable software can connect to it and read the history it stores (about 7 days). This is a property of the ring, with any app, and this project cannot change it.
+
+## Repository checks
+
+Use synthetic examples only. The tracked-file scan reports the path and the type of match without
+printing the matched text. It checks UTF-8 text for known patterns. It cannot tell whether a set
+of plausible numbers was made up. Review the source of every fixture.
+
+The two current PNGs are pinned by path and SHA-256 in `tests/test_repo_privacy.py`.
+New or changed binary files fail the check. Review the visible content and metadata for personal
+information, remove unnecessary metadata, and record the new digest alongside the asset if needed.
 
 ## Before you share files or open an issue
 

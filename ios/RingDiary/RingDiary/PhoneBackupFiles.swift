@@ -118,6 +118,17 @@ final class PhoneBackupFolderOnDisk: PhoneBackupFolderAccess {
         if let error = coordinationError ?? failure { throw error }
     }
 
+    func digest(of name: String) throws -> String {
+        var digest: String?
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: file(name), options: [], error: &error) { url in
+            digest = try? PhoneBackupSave.fileDigest(at: url)
+        }
+        if let error { throw error }
+        guard let digest else { throw Failed() }
+        return digest
+    }
+
     func size(of name: String) throws -> Int64 {
         guard let size = try file(name).resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw Failed() }
         return Int64(size)

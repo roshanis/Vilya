@@ -26,19 +26,26 @@ public enum DriftNotice {
     /// The notification's identifier for wake day `day` ("2026-12-13").
     public static func id(day: String) -> String { idPrefix + day }
 
+    /// Only a count below the cap reveals the actual start. Once a later run is known,
+    /// forget the previous run's receipt even if permission is denied or submission fails.
+    public static func previousRunEnded(day: String, nights: Int?, lastNotifiedDay: String?) -> Bool {
+        guard let nights, (3..<maxCountedNights).contains(nights),
+              let today = IsoDay.days(day), let last = lastNotifiedDay.flatMap({ IsoDay.days($0) }) else {
+            return false
+        }
+        return last < today - (nights - 1)
+    }
+
     /// Whether to post the notification now. `day` is today's wake day, `nights` the nudge's nights in a row
     /// ending with last night (nil when there is no nudge), `lastNotifiedDay` the wake day of the last one sent,
     /// `minuteOfDay` the phone's local time and `wakeMinute` the Ring tab's wake time.
     public static func shouldNotify(on: Bool, day: String, nights: Int?, lastNotifiedDay: String?,
-                                    minuteOfDay: Int, wakeMinute: Int) -> Bool {
-        guard on, let nights, nights >= 1, let today = IsoDay.days(day) else { return false }
+                                    minuteOfDay: Int, wakeMinute: Int, snapshotDay: String?) -> Bool {
+        guard on, day == snapshotDay, IsoDay.days(day) != nil,
+              let nights, (3...maxCountedNights).contains(nights) else { return false }
         guard minuteOfDay >= wakeMinute, minuteOfDay < lastMinute else { return false }
-        guard let last = lastNotifiedDay.flatMap({ IsoDay.days($0) }) else { return true }
-        // A run at the counted maximum may have begun before the count says, so it is the run already notified.
-        if nights >= maxCountedNights { return false }
-        // Once per run: the run of nights that ends today began `nights - 1` days ago.
-        let runStart = today - (nights - 1)
-        return last < runStart
+        guard lastNotifiedDay.flatMap({ IsoDay.days($0) }) != nil else { return true }
+        return previousRunEnded(day: day, nights: nights, lastNotifiedDay: lastNotifiedDay)
     }
 
     /// One notice at a time, and the day is saved only once iOS has taken the notice. `begin` says whether to

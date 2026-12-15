@@ -18,6 +18,14 @@ final class PhoneBackupsTests: XCTestCase {
 
     // MARK: - The state
 
+    func test_D3_fileDigestSurvivesRestartAndLegacyRecordsStillLoad() throws {
+        let old = Data(#"{"written":[{"folder":"f","day":"2026-11-19","bytes":42}]}"#.utf8)
+        var state = PhoneBackupState.decode(old)
+        XCTAssertNil(try XCTUnwrap(state.written.first).fileSHA256)
+        state.written[0].fileSHA256 = "sealed"
+        XCTAssertEqual(PhoneBackupState.decode(state.encoded()), state)
+    }
+
     func testStateDecodesFromEmptyJSON() {
         XCTAssertEqual(PhoneBackupState.decode(Data("{}".utf8)), PhoneBackupState())
         XCTAssertEqual(PhoneBackupState.decode(nil), PhoneBackupState())
