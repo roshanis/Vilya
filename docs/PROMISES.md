@@ -21,9 +21,6 @@ screen.)
 Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a test marked as an expected failure, or a
 note here until it has one):
 
-- **D3**: a backup is checked before it is saved, but the next one is skipped when the folder holds
-  a file of the same name and size as the last good copy, without reading that file again; a file
-  damaged in the folder at the same size would count as good.
 - **R3**: the list of nearby rings refuses two that match your pin, but the live search connects to
   the first signal carrying your ring's address (only a device pretending to be your ring could
   use this).
