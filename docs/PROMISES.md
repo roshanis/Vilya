@@ -22,7 +22,7 @@ Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a tes
 note here until it has one):
 
 - **P1**: switching off "Export steps" (or "Export sleep") stops the next transfer to Apple Health,
-  but a transfer already running finishes sending that kind's days (fixed in Codex's PR 110).
+  but a transfer already running finishes sending that kind's days (being fixed in Codex's PR 123).
 - **D3**: a backup is checked before it is saved, but the next one is skipped when the folder holds
   a file of the same name and size as the last good copy, without reading that file again; a file
   damaged in the folder at the same size would count as good.
