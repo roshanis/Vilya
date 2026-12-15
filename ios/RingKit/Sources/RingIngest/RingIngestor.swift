@@ -63,9 +63,23 @@ public struct RingIngestor {
     /// ring clock: it is not stored (the raw reply still is). As ingest.FUTURE_LIMIT.
     public static let futureLimitMinutes = WallMinute.perDay
 
+    /// A reading or night dated more than this many minutes before the reply arrived cannot come from
+    /// the ring's ~7-day memory (e.g. a dead-battery clock reset to 2000-01-01 or a corrupt 255-day
+    /// offset): it is not stored, while the raw reply is kept verbatim in raw_packets. As ingest.PAST_LIMIT.
+    public static let pastLimitMinutes = 8 * WallMinute.perDay
+
     /// `rows` without the ones dated more than `futureLimitMinutes` after `at`.
     public static func notFuture<Row>(_ rows: [Row], at: WallMinute, when: (Row) -> WallMinute) -> [Row] {
         rows.filter { when($0).minutes(since: at) <= futureLimitMinutes }
+    }
+
+    /// `rows` inside the ring's plausible clock window relative to `at`: at most `pastLimitMinutes`
+    /// before `at` and at most `futureLimitMinutes` after `at`.
+    public static func inClockWindow<Row>(_ rows: [Row], at: WallMinute, when: (Row) -> WallMinute) -> [Row] {
+        rows.filter {
+            let delta = when($0).minutes(since: at)
+            return delta >= -pastLimitMinutes && delta <= futureLimitMinutes
+        }
     }
 
     /// The live path: stores the reply batch verbatim first (its own transaction, so the raw reply is
@@ -88,18 +102,18 @@ public struct RingIngestor {
                        keepFrame: ([UInt8]) -> Bool = { _ in true }) throws -> [String: Int] {
         switch RingLabel.kind(of: label) {
         case "steps":
-            return ["steps": try store.upsertSteps(Self.notFuture(decoder.steps(packets), at: at) { $0.start })]
+            return ["steps": try store.upsertSteps(Self.inClockWindow(decoder.steps(packets), at: at) { $0.start })]
         case "hr":
             let d = try day(label)
-            let rows = Self.notFuture(decoder.heartRateLog(packets, day: d), at: at) { $0.ts }
+            let rows = Self.inClockWindow(decoder.heartRateLog(packets, day: d), at: at) { $0.ts }
             return ["hr": try store.upsertSeries(kind: "hr", rows: rows)]
         case "hrv":
             let d = try day(label)
-            let rows = Self.notFuture(decoder.hrv(packets, day: d), at: at) { $0.ts }
+            let rows = Self.inClockWindow(decoder.hrv(packets, day: d), at: at) { $0.ts }
             return ["hrv": try store.upsertSeries(kind: "hrv", rows: rows)]
         case "stress":
             let d = try day(label)
-            let rows = Self.notFuture(decoder.stress(packets, day: d), at: at) { $0.ts }
+            let rows = Self.inClockWindow(decoder.stress(packets, day: d), at: at) { $0.ts }
             return ["stress": try store.upsertSeries(kind: "stress", rows: rows)]
         case "big":
             var out: [String: Int] = [:]
@@ -111,15 +125,15 @@ public struct RingIngestor {
                 }
                 switch frame[1] {   // route by the frame's own type byte
                 case Self.frameSpO2:
-                    let rows = Self.notFuture(decoder.spo2(frame: frame, now: now), at: at) { $0.ts }
+                    let rows = Self.inClockWindow(decoder.spo2(frame: frame, now: now), at: at) { $0.ts }
                     let n = try store.upsertSeries(kind: "spo2", rows: rows)
                     out["spo2", default: 0] += n
                 case Self.frameTemperature:
-                    let rows = Self.notFuture(decoder.temperature(frame: frame, now: now), at: at) { $0.ts }
+                    let rows = Self.inClockWindow(decoder.temperature(frame: frame, now: now), at: at) { $0.ts }
                     let n = try store.upsertSeries(kind: "temp", rows: rows)
                     out["temp", default: 0] += n
                 case Self.frameSleep:
-                    let n = try store.upsertSleep(Self.notFuture(decoder.sleep(frame: frame, now: now), at: at) { $0.start })
+                    let n = try store.upsertSleep(Self.inClockWindow(decoder.sleep(frame: frame, now: now), at: at) { $0.start })
                     out["sleep_sessions", default: 0] += n
                 default:
                     break

@@ -49,6 +49,36 @@ final class RealDecoderTests: XCTestCase {
                                               at: at) { $0 }, [at, at.adding(minutes: 1440)!])
     }
 
+    func testPastReadingsOlderThanEightDaysAreDroppedAndRawRepliesKept() throws {
+        let store = try RingDatabase.inMemory()
+        let ingestor = RingIngestor(store: store)
+        // 2026-06-14T08:00 (valid), 2000-01-01T08:00 (dead-battery clock reset), and 2026-06-06T07:45 (exact 8d boundary).
+        let steps = [uart(0x43, 0xF0, 1, 0),
+                     uart(0x43, 0x26, 0x06, 0x14, 32, 0, 3, 7, 0, 0x2C, 0x01, 0xFA, 0x00),
+                     uart(0x43, 0x00, 0x01, 0x01, 32, 1, 3, 7, 0, 0x2C, 0x01, 0xFA, 0x00),
+                     uart(0x43, 0x26, 0x06, 0x06, 31, 2, 3, 7, 0, 0x2C, 0x01, 0xFA, 0x00)]
+        XCTAssertEqual(try ingestor.record(label: "steps:0", packets: steps, at: at).rows, ["steps": 2])
+        let stored = try store.connection.query("SELECT ts FROM samples WHERE kind = 'steps' ORDER BY ts")
+        XCTAssertEqual(stored, [[.text("2026-06-06T07:45")], [.text("2026-06-14T08:00")]])
+        // A corrupt SpO2 frame dated 255 days before sync is dropped while raw_packets keeps the frame.
+        var spo2Payload: [UInt8] = [0xFF] + [UInt8](repeating: 0, count: 48)
+        spo2Payload[1] = 97; spo2Payload[2] = 98
+        let spo2 = frame(0x2A, spo2Payload)
+        XCTAssertEqual(try ingestor.record(label: "big:spo2", packets: [spo2], at: at).rows, ["spo2": 0])
+        XCTAssertEqual(try store.connection.query("SELECT ts FROM samples WHERE kind = 'spo2'").count, 0)
+        // Re-parse applies the same window and never removes raw packets.
+        _ = try ingestor.reparse()
+        XCTAssertEqual(try store.connection.query("SELECT ts FROM samples WHERE kind = 'steps' ORDER BY ts"), stored)
+        XCTAssertEqual(try store.connection.query("SELECT id FROM raw_packets").count, steps.count + 1)
+        // Exact boundary checks for inClockWindow: -8d and +1d stay; -8d-1m and +1d+1m drop.
+        let exactPast = at.adding(minutes: -RingIngestor.pastLimitMinutes)!
+        let tooOld = exactPast.adding(minutes: -1)!
+        let exactFuture = at.adding(minutes: RingIngestor.futureLimitMinutes)!
+        let tooNew = exactFuture.adding(minutes: 1)!
+        XCTAssertEqual(RingIngestor.inClockWindow([tooOld, exactPast, at, exactFuture, tooNew], at: at) { $0 },
+                       [exactPast, at, exactFuture])
+    }
+
     func testDefaultIngestorUsesTheRealDecoders() throws {
         let store = try RingDatabase.inMemory()
         let ingestor = RingIngestor(store: store)

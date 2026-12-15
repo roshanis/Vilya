@@ -2,6 +2,7 @@
 // Source of truth: the iPhone plan's "Sync design" (order of each sync, how much per sync, replies end
 // on protocol markers with timeouts only as a safety net) and docs/PROTOCOL.md §4–§7.
 import RingGuard
+import RingKit
 import RingProtocol
 import RingTime
 
@@ -31,6 +32,16 @@ public enum SyncScope: Sendable, Equatable {
         switch self {
         case .steps: return true
         case .full, .todayOnly, .todayAndYesterday: return false
+        }
+    }
+
+    /// Short telemetry label for `sync_runs.notes`.
+    public var label: String {
+        switch self {
+        case .full: return "full"
+        case .todayOnly: return "today"
+        case .todayAndYesterday: return "today_and_yesterday"
+        case .steps(let yesterday): return yesterday ? "steps_and_yesterday" : "steps"
         }
     }
 }
@@ -63,11 +74,15 @@ public struct SyncOptions: Sendable, Equatable {
     /// reads the rest and is not marked partial for it, and a ring that is silent on the sleep request
     /// is not sent the SpO2 request.
     public var rereadNight: Bool
+    /// Optional trigger label recorded in `sync_runs.notes` telemetry when provided.
+    public var trigger: SyncTrigger?
+    /// Optional local UTC offset in minutes recorded in `sync_runs.notes` telemetry when provided.
+    public var tzOffsetMinutes: Int?
 
     public init(scope: SyncScope = .full, liveOpen: Bool = false, readSettings: Bool = true,
                 settingsProfile: SettingsProfile? = nil, setClock: Bool = true,
                 clockLanguage: ClockLanguage = .english, readBattery: Bool = true,
-                rereadNight: Bool = false) {
+                rereadNight: Bool = false, trigger: SyncTrigger? = nil, tzOffsetMinutes: Int? = nil) {
         self.scope = scope
         self.liveOpen = liveOpen
         self.readSettings = readSettings
@@ -76,13 +91,17 @@ public struct SyncOptions: Sendable, Equatable {
         self.clockLanguage = clockLanguage
         self.readBattery = readBattery
         self.rereadNight = rereadNight
+        self.trigger = trigger
+        self.tzOffsetMinutes = tzOffsetMinutes
     }
 
     /// A sync that reads today's steps and nothing else (`SyncScope.steps`): no live stops, no battery,
     /// no settings, no clock. Only activity `43` with days_ago 0 (and 1 when `yesterday`) is sent.
-    public static func stepsOnly(yesterday: Bool) -> SyncOptions {
+    public static func stepsOnly(yesterday: Bool, trigger: SyncTrigger? = nil,
+                                 tzOffsetMinutes: Int? = nil) -> SyncOptions {
         SyncOptions(scope: .steps(yesterday: yesterday), liveOpen: false, readSettings: false,
-                    settingsProfile: nil, setClock: false, readBattery: false)
+                    settingsProfile: nil, setClock: false, readBattery: false,
+                    trigger: trigger, tzOffsetMinutes: tzOffsetMinutes)
     }
 }
 

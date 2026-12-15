@@ -575,6 +575,23 @@ final class AsyncSyncSessionTests: XCTestCase {
         XCTAssertEqual(try history.database.connection.query("SELECT status FROM sync_runs"), [[.text("failed")]])
     }
 
+    func testSyncTelemetryRecordsDurationTriggerScopePacketsAndTimezoneOffset() async throws {
+        let h = try SyncHarness(build: .readOnly)
+        let options = SyncOptions(scope: .todayOnly, readSettings: false, setClock: false,
+                                  trigger: .background, tzOffsetMinutes: -360)
+        let result = await h.run(options)
+        XCTAssertEqual(result.outcome, .complete)
+        let runs = try h.runs()
+        XCTAssertEqual(runs.count, 1)
+        XCTAssertEqual(runs[0].status, "ok")
+        let telemetry = try XCTUnwrap(SyncRunTelemetry.decode(notesJSON: runs[0].notes))
+        XCTAssertEqual(telemetry.trigger, .background)
+        XCTAssertEqual(telemetry.scope, "today")
+        XCTAssertEqual(telemetry.tzOffsetMinutes, -360)
+        XCTAssertGreaterThan(telemetry.packets, 0)
+        XCTAssertGreaterThanOrEqual(telemetry.durationMs, 0)
+    }
+
     func testNestedNoDeletesCallsKeepTheOuterGuard() async throws {
         let database = try RingDatabase.inMemory()
         try await database.withNoDeletesAsync {

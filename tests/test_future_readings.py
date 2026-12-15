@@ -65,3 +65,24 @@ def test_a_reparse_drops_them_too(db):
     assert stored_steps(db) == ["2025-06-19T01:00"]
     # The raw reply is kept as it came.
     assert db.execute("SELECT COUNT(*) FROM raw_packets").fetchone()[0] == len(packets)
+
+
+def test_in_clock_window_drops_readings_older_than_past_limit():
+    rows = [
+        (AT - ingest.PAST_LIMIT - timedelta(minutes=1), 1),
+        (AT - ingest.PAST_LIMIT, 2),
+        (AT, 3),
+        (AT + ingest.FUTURE_LIMIT, 4),
+        (AT + ingest.FUTURE_LIMIT + timedelta(minutes=1), 5),
+    ]
+    assert ingest.in_clock_window(rows, AT) == rows[1:4]
+
+
+def test_steps_from_dead_battery_reset_year_2000_are_not_stored(db):
+    packets = steps_reply((0, 1, 1), (25, 6, 19), (25, 6, 20))
+    store.add_raw(db, AT, "steps:0", packets)
+    assert ingest.ingest(db, "steps:0", packets, AT) == {"steps": 2}
+    assert stored_steps(db) == ["2025-06-19T01:00", "2025-06-20T01:00"]
+    ingest.reparse(db)
+    assert stored_steps(db) == ["2025-06-19T01:00", "2025-06-20T01:00"]
+    assert db.execute("SELECT COUNT(*) FROM raw_packets").fetchone()[0] == len(packets)

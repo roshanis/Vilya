@@ -19,14 +19,23 @@ import store
 
 DERIVED_KINDS = ("steps", "calories", "distance", "hr", "hrv", "stress", "spo2", "temp")
 
-# A reading dated later than this after the reply arrived came from a wrong ring clock.
+# A reading dated later than FUTURE_LIMIT after, or older than PAST_LIMIT before, the reply
+# arrived came from a wrong ring clock (e.g. a dead-battery reset to 2000-01-01 or corrupt offset).
 FUTURE_LIMIT = timedelta(days=1)
+PAST_LIMIT = timedelta(days=8)
 
 
 def not_future(rows, at: datetime, when=lambda row: row[0]) -> list:
     """`rows` without the ones dated more than FUTURE_LIMIT after `at`."""
     limit = at + FUTURE_LIMIT
     return [r for r in rows if when(r) <= limit]
+
+
+def in_clock_window(rows, at: datetime, when=lambda row: row[0]) -> list:
+    """`rows` within [at - PAST_LIMIT, at + FUTURE_LIMIT]."""
+    low = at - PAST_LIMIT
+    high = at + FUTURE_LIMIT
+    return [r for r in rows if low <= when(r) <= high]
 
 
 def day_for(days_ago: int, at: datetime) -> datetime:
@@ -44,24 +53,24 @@ def ingest(db, label: str, packets, at: datetime) -> dict:
     kind = label.split(":", 1)[0]
     pk = [bytes(p) for p in packets]
     if kind == "steps":
-        return {"steps": store.upsert_steps(db, not_future(P.parse_steps(pk), at))}
+        return {"steps": store.upsert_steps(db, in_clock_window(P.parse_steps(pk), at))}
     if kind == "hr":
-        return {"hr": store.upsert_series(db, "hr", not_future(P.parse_hr_log(pk, _date(label)), at))}
+        return {"hr": store.upsert_series(db, "hr", in_clock_window(P.parse_hr_log(pk, _date(label)), at))}
     if kind == "hrv":
-        return {"hrv": store.upsert_series(db, "hrv", not_future(P.parse_hrv(pk, _date(label)), at))}
+        return {"hrv": store.upsert_series(db, "hrv", in_clock_window(P.parse_hrv(pk, _date(label)), at))}
     if kind == "stress":
-        return {"stress": store.upsert_series(db, "stress", not_future(P.parse_stress(pk, _date(label)), at))}
+        return {"stress": store.upsert_series(db, "stress", in_clock_window(P.parse_stress(pk, _date(label)), at))}
     if kind == "big":
         out = {}
         for f in P.reassemble_bigdata(pk):  # route by the frame's own type byte
             if f[1] == 0x2A:
-                rows = not_future(P.parse_spo2(f, at), at)
+                rows = in_clock_window(P.parse_spo2(f, at), at)
                 out["spo2"] = out.get("spo2", 0) + store.upsert_series(db, "spo2", rows)
             elif f[1] == 0x25:
-                rows = not_future(P.parse_temperature(f, at), at)
+                rows = in_clock_window(P.parse_temperature(f, at), at)
                 out["temp"] = out.get("temp", 0) + store.upsert_series(db, "temp", rows)
             elif f[1] == 0x27:
-                nights = not_future(P.parse_sleep(f, at), at, when=lambda night: night["start"])
+                nights = in_clock_window(P.parse_sleep(f, at), at, when=lambda night: night["start"])
                 out["sleep_sessions"] = out.get("sleep_sessions", 0) + store.upsert_sleep(db, nights)
         return out
     return {}
