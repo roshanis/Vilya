@@ -59,6 +59,12 @@ codesign --force --sign - "$APP"
 
 xcrun simctl boot "$UDID" || true
 xcrun simctl bootstatus "$UDID" -b
+# simctl refuses some short times ("3:00" fails with "Invalid, non-ISO date/time string"), so the
+# moment shots pass a full ISO time for today in this Mac's time zone.
+bar_time() {
+  local h="${1%%:*}" m="${1#*:}"
+  printf '%sT%02d:%s:00%s' "$(date +%F)" "$((10#$h))" "$m" "$(date +%z | sed 's/\(..\)$/:\1/')"
+}
 # 08:15: the app's sample mode pretends it is 08:15 too (DashboardDates.fixedNow), so the "now" line and
 # "In progress" agree with the clock in the status bar.
 xcrun simctl status_bar "$UDID" override --time "8:15" --batteryState charged --batteryLevel 100 \
@@ -116,7 +122,7 @@ if [ -n "${MOMENTS:-}" ]; then
   for look in dark light; do
     xcrun simctl ui "$UDID" appearance "$look"
     for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
-      xcrun simctl status_bar "$UDID" override --time "${pair#*=}"
+      xcrun simctl status_bar "$UDID" override --time "$(bar_time "${pair#*=}")"
       DEMO="$DATA/sample-today.json" DEMO_DB="$DATA/sample-ring.db" shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
     done
   done
@@ -181,7 +187,7 @@ for look in light dark; do
   shot "11b-checkin-first-$look" checkin-first   # "Check in before the score": numbers covered until an answer or Skip
   # Today at the four moments of the day (TodayMoment): what comes first follows the clock.
   for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
-    xcrun simctl status_bar "$UDID" override --time "${pair#*=}"
+    xcrun simctl status_bar "$UDID" override --time "$(bar_time "${pair#*=}")"
     shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
   done
   xcrun simctl status_bar "$UDID" override --time "8:15"
