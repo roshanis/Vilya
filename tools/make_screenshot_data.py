@@ -27,7 +27,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "mac"))
+sys.path.insert(0, str(ROOT / "reference"))
 
 import build_dashboard as B  # noqa: E402
 import demo_data  # noqa: E402

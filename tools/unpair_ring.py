@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mac"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "reference"))
 from bleak import BleakScanner  # noqa: E402
 from CoreBluetooth import CBUUID  # noqa: E402
 from ring_pin import RingNotPinned, load_pin, pick_unpair_target  # noqa: E402

@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "mac"))
+sys.path.insert(0, str(ROOT / "reference"))
 import ingest  # noqa: E402
 import store  # noqa: E402
 

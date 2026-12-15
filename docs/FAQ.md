@@ -8,10 +8,10 @@ Plain-English answers about Vilya (Roshi Ring): estimated storage growth over ti
 
 Over **10 full years** of daily wear at default logging settings, the live database on your iPhone is estimated to stay around **90 to 120 MB** (smaller than a 30-second 4K iPhone video, and under 0.1% of a 128 GB phone).
 
-**Synthetic 1-year measurements (`store.py` / `mac/demo_data.py`):**
+**Synthetic 1-year measurements (`store.py` / `reference/demo_data.py`):**
 - **Full-slot synthetic year (30-minute HR):** filling every slot of every sensor (`504` sample rows/day: `96 × 3` 15-minute steps/calories/distance rows, `48` each for HR, HRV, stress, and skin temperature, plus `24` hourly SpO2 rows; `183,960` sample rows/year, plus 365 sleep sessions) gives a **5.83 MB** database after `VACUUM` (**0.57 MB** gzipped). Repeated syncs upsert the same `(kind, ts)` key rather than duplicating rows.
 - **Full-slot synthetic year (5-minute HR):** adds `240` HR rows/day (`744` sample rows/day, `271,560` rows/year, ~48% more sample rows) and gives **8.01 MB** after `VACUUM` (**0.79 MB** gzipped).
-- **Demo generator (`mac/demo_data.py`, 365 days):** `99,938` sample rows, `365` sleep sessions, and `7,052` stages gives **3.69 MB** after `VACUUM` (**0.61 MB** gzipped); adding `62,050` synthetic binary `BLOB` rows to `raw_packets` (~170 packets/day) brings it to **7.79 MB** (**0.88 MB** gzipped).
+- **Demo generator (`reference/demo_data.py`, 365 days):** `99,938` sample rows, `365` sleep sessions, and `7,052` stages gives **3.69 MB** after `VACUUM` (**0.61 MB** gzipped); adding `62,050` synthetic binary `BLOB` rows to `raw_packets` (~170 packets/day) brings it to **7.79 MB** (**0.88 MB** gzipped).
 
 Separating decoded readings from raw packet storage (which depends on how often you sync), the table below gives working **estimates** for steady daily use at default intervals:
 
@@ -47,7 +47,7 @@ Managing or deleting older snapshots in the Files app is your own choice; keep t
 
 ## Why does Vilya keep raw Bluetooth packets?
 
-The ring itself only holds about **7 days** of history. Saving every raw reply unchanged in `raw_packets` before decoding means that if a future app update improves sleep-stage parsing or adds support for a previously unknown sensor code, Vilya can re-decode your entire history offline (`RingHistory.reparse()` on iPhone or `mac/ring_sync.py --reparse` on the spare Mac sync) with no Bluetooth needed.
+The ring itself only holds about **7 days** of history. Saving every raw reply unchanged in `raw_packets` before decoding means that if a future app update improves sleep-stage parsing or adds support for a previously unknown sensor code, Vilya can re-decode your entire history offline (`RingHistory.reparse()` on iPhone or `reference/ring_sync.py --reparse` on the spare Mac sync) with no Bluetooth needed.
 
 ---
 
@@ -66,7 +66,7 @@ Full file-by-file details live in [docs/PRIVACY.md](PRIVACY.md).
 
 ## Do I need a Mac to use Vilya?
 
-No for daily use. The iPhone app handles Bluetooth sync, scoring, widgets, Apple Health export, encrypted backups, and doctor/plain-data exports completely on its own. Building the iPhone app from source currently requires Xcode on a Mac. The Python code in `mac/` stays in the repository as the executable reference copy that Swift is tested against, plus a frozen spare manual sync (`./vilya pin`, `./vilya sync`).
+No for daily use. The iPhone app handles Bluetooth sync, scoring, widgets, Apple Health export, encrypted backups, and doctor/plain-data exports completely on its own. Building the iPhone app from source currently requires Xcode on a Mac. The Python code in `reference/` stays in the repository as the executable reference copy that Swift is tested against, plus a frozen spare manual sync (`./vilya pin`, `./vilya sync`).
 
 ---
 
