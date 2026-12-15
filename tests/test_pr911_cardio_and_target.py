@@ -3,13 +3,13 @@
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-CARDS = REPO / "ios" / "RingDiary" / "RingDiary" / "DashboardCards.swift"
+APP = REPO / "ios" / "RingDiary" / "RingDiary"
 CARDIO = REPO / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore" / "CardioStrain.swift"
 SCORES_DOC = REPO / "docs" / "SCORES.md"
 
 
 def test_activity_card_passes_body_signals_and_keeps_the_10000_steps_bar():
-    src = CARDS.read_text(encoding="utf-8")
+    src = "\n".join(p.read_text(encoding="utf-8") for p in sorted(APP.glob("*.swift")))
     assert "flagged: page.bodySignals || !page.readiness.flagged.isEmpty" in src
     assert "earlyWarning: page.drift != nil" in src  # promise S12
     assert "let target = dailyTarget" in src

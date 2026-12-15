@@ -6,6 +6,7 @@ from pathlib import Path
 from test_folded_cards import APP, CORE, HERE, _body, _code
 
 TODAY = _code(APP / "TodayView.swift")
+ALL_APP = "\n".join(_code(p) for p in sorted(APP.glob("*.swift")))
 CARDS = _body(TODAY, "func dayCards(")
 
 
@@ -44,7 +45,7 @@ def test_the_check_in_comes_first_and_everything_else_is_covered_not_removed():
 
 
 def test_skip_is_always_offered_while_waiting_and_counts_for_the_day():
-    card = _body(TODAY, "struct MorningCheckInCard")
+    card = _body(ALL_APP, "struct MorningCheckInCard")
     waiting = card[card.index("if waiting {"):]
     assert "Button(CheckInFirst.skip) { onSkip() }" in waiting
     assert "onSkip: { checkInSkippedDay = page.iso }" in CARDS

@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Changed
+
+- iPhone app (refactor, no behaviour change): split `DashboardCards.swift` (2,523 lines) into 7 focused view files (`DashboardCards.swift`, `LastNightCard.swift`, `VitalsCards.swift`, `ActivityAndDayCards.swift`, `DailyTagsCard.swift`, `TrendCards.swift`, `BatteryHistoryCard.swift`) and split `TodayView.swift` (1,266 lines) into 3 focused view files (`TodayView.swift`, `TodayMacSummaryViews.swift`, `TodaySubcards.swift`). Updated the Swift-source invariant tests to scan the split view files instead of hardcoding moved filenames. No ring commands, storage, UI behaviour, or scores changed.
+
 ## 0.3.0 - 2026-12-15
 
 The third tagged release, and the first sent to TestFlight from the script below. App version 0.3.0 (`MARKETING_VERSION`).

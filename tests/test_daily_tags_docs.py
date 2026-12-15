@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore"
 TAGS = CORE / "DailyTags.swift"
 APP = ROOT / "ios" / "RingDiary" / "RingDiary"
-CARDS = APP / "DashboardCards.swift"
+CARDS = next(p for p in sorted(APP.glob("*.swift")) if "struct DailyTagsCard" in p.read_text(encoding="utf-8"))
 
 
 def _flat(text):
@@ -55,8 +55,9 @@ def _labels():
 
 
 def _card():
-    """DayTagStore, DailyTagsCard, TagButton and TagFlow: DashboardCards.swift from "// MARK: - Daily tags" to the
+    """DayTagStore, DailyTagsCard, TagButton and TagFlow: DailyTagsCard.swift from "// MARK: - Daily tags" to the
     next card."""
+    assert CARDS.name == "DailyTagsCard.swift"
     text = CARDS.read_text()
     start = text.index("// MARK: - Daily tags")
     return text[start:text.index("/// One series through time", start)]
@@ -211,7 +212,7 @@ def test_the_card_saves_only_through_the_file_and_never_in_sample_mode():
 def test_the_daily_tags_texts_follow_the_wording_rules():
     literal = re.compile(r'"(?:[^"\\\n]|\\.)*"')
     count = 0
-    for name, text in (("DailyTags.swift", TAGS.read_text()), ("DashboardCards.swift", _card())):
+    for name, text in (("DailyTags.swift", TAGS.read_text()), (CARDS.name, _card())):
         assert "—" not in text, f"{name}: an em-dash"
         for lit in literal.findall(text):
             count += 1

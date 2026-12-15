@@ -3,16 +3,16 @@
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+APP = REPO / "ios" / "RingDiary" / "RingDiary"
 INSIGHTS = REPO / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore" / "WellnessInsights.swift"
-TRENDS = REPO / "ios" / "RingDiary" / "RingDiary" / "TrendsScreen.swift"
-CARDS = REPO / "ios" / "RingDiary" / "RingDiary" / "DashboardCards.swift"
-STORE = REPO / "ios" / "RingDiary" / "RingDiary" / "PhoneRingStore.swift"
+TRENDS = APP / "TrendsScreen.swift"
+STORE = APP / "PhoneRingStore.swift"
 
 
 def test_wellness_insights_engine_and_ui_wiring():
     engine = INSIGHTS.read_text(encoding="utf-8")
     trends = TRENDS.read_text(encoding="utf-8")
-    cards = CARDS.read_text(encoding="utf-8")
+    cards = "\n".join(p.read_text(encoding="utf-8") for p in sorted(APP.glob("*.swift")))
     store = STORE.read_text(encoding="utf-8")
 
     assert "enum DataCoverageCalendar" in engine

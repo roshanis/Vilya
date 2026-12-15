@@ -227,9 +227,26 @@ def test_the_dashboard_charts_use_the_rings_clock():
     data = _swift(APP_DIR / "DashboardData.swift")
     assert "PhoneRingStore.date(" not in data
     assert "Calendar.current" not in data
-    # The chart and axis code: the cards, the shared axes in the design system, and Trends.
+    # The chart and axis code: every app view file importing Charts, plus the shared axes in DesignSystem.
+    chart_files = sorted(
+        {
+            p.name
+            for p in APP_DIR.glob("*.swift")
+            if re.search(r"^import\s+Charts\b", _swift(p), re.M)
+        }
+        | {"DesignSystem.swift"}
+    )
+    moved_chart_files = {
+        "ActivityAndDayCards.swift",
+        "BatteryHistoryCard.swift",
+        "DailyTagsCard.swift",
+        "LastNightCard.swift",
+        "TodaySubcards.swift",
+        "TrendCards.swift",
+    }
+    assert moved_chart_files <= set(chart_files), moved_chart_files - set(chart_files)
     strides = 0
-    for name in ("DashboardCards.swift", "DesignSystem.swift", "TrendsScreen.swift"):
+    for name in chart_files:
         code = _swift(APP_DIR / name)
         assert "Calendar.current" not in code, name
         assert ".dateTime" not in code, name
@@ -244,7 +261,9 @@ def test_through_the_day_shows_the_days_own_readings():
     # The same rows as the Mac's dayChart: only readings dated on the chosen day.
     data = _swift(APP_DIR / "DashboardData.swift")
     assert "$0.time.ringDay == day" in data
-    cards = _swift(APP_DIR / "DashboardCards.swift")
+    day_card_files = [_swift(p) for p in sorted(APP_DIR.glob("*.swift")) if "struct ThroughTheDayCard" in _swift(p)]
+    assert len(day_card_files) == 1
+    cards = day_card_files[0]
     assert "18:00 the evening before" not in cards
     assert "No daytime readings for this day." in cards
 

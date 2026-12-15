@@ -1016,15 +1016,14 @@ def test_no_app_text_glues_a_number_to_its_unit_of_time():
 def test_worded_texts_are_shown_with_the_gap():
     # The note and the score lines arrive worded with the shared form ("7h 54m"), from RingKit or from the Mac.
     # Every place that shows one passes it through `Wording.spacedDurations`; nothing stored is changed.
-    cards = (APP / "DashboardCards.swift").read_text(encoding="utf-8")
-    today = (APP / "TodayView.swift").read_text(encoding="utf-8")
+    all_app = "\n".join(p.read_text(encoding="utf-8") for p in sorted(APP.glob("*.swift")))
     data = (APP / "DashboardData.swift").read_text(encoding="utf-8")
-    assert ".accessibilityLabel(Wording.spacedDurations(note.text))" in cards
-    assert "let text = Wording.spacedDurations(note.text)\n        let parts = DashboardWording.firstSentence(text)" in cards
-    assert "Text(Wording.spacedDurations(note.text))" in today      # the note on its own card
-    assert "Text(Wording.spacedDurations(r))" in today              # the Mac summary's score cards
+    assert ".accessibilityLabel(Wording.spacedDurations(note.text))" in all_app
+    assert "let text = Wording.spacedDurations(note.text)\n        let parts = DashboardWording.firstSentence(text)" in all_app
+    assert "Text(Wording.spacedDurations(note.text))" in all_app    # the note on its own card
+    assert "Text(Wording.spacedDurations(r))" in all_app            # the Mac summary's score cards
     assert "self.insight = Wording.spacedDurations(insight)" in data    # the phone's own score cards
-    assert cards.count("Text(block.insight)") == 1
+    assert all_app.count("Text(block.insight)") == 1
     # What a `.text` is read from, file by file. A note's text is read as `note.text` and in no other way, so the
     # rule below sees every read of one: `note?.text`, `note!.text`, `n.text` or `$0.text` fails here, and so does a
     # new owner of a `.text` until it is named here, with a look at what it holds. The other owners hold texts the
@@ -1033,9 +1032,10 @@ def test_worded_texts_are_shown_with_the_gap():
     assert owner.findall('Text(note?.text ?? ""); Text(note!.text); Text(n.text); notes.map { Text($0.text) }') == [
         "note?", "note!", "n", "$0"]
     assert owner.findall('Text(Wording.spacedDurations(page.note.text)); .text("a"); case .text(let s):') == ["note"]
-    owners = {"DashboardCards.swift": {"note", "line", "c"}, "DesignSystem.swift": {"self"},
-              "HealthSection.swift": {"line", "\\"}, "RingSyncModel.swift": {"note", "problem"},
-              "TodayView.swift": {"note", "activityLabel"},
+    owners = {"DashboardCards.swift": {"note"}, "LastNightCard.swift": {"line"}, "VitalsCards.swift": {"c"},
+              "DesignSystem.swift": {"self"}, "HealthSection.swift": {"line", "\\"},
+              "RingSyncModel.swift": {"note", "problem"}, "TodayView.swift": {"activityLabel"},
+              "TodayMacSummaryViews.swift": {"note"},
               "DoctorReportPage.swift": {"doc"}}   # the "doc.text" picture name, not a text
     screens = []
     for folder in (APP, WIDGET_DIR, SHARED_DIR):
@@ -1664,8 +1664,10 @@ def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
 def test_last_night_says_when_its_stages_could_not_be_read():
     # #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
     # with some unknown minutes adds the line under the stage totals, and the chart draws only readable spans.
-    cards = _code(APP / "DashboardCards.swift")
+    all_app = "\n".join(_code(p) for p in sorted(APP.glob("*.swift")))
+    cards = _body(all_app, "struct LastNightCard: View")
     assert "case .unreadable = SleepStagesState.of(totals: night.totals)" in cards
     assert cards.count("SleepStagesState.of(totals: night.totals).line") == 2
     assert "ForEach(Self.drawnSpans(night.spans))" in cards and "ForEach(night.spans)" not in cards
     assert "SleepStagesState.connectors(spans.map(\\.stage))" in cards
+    assert "SleepStagesState.drawnEnd(" in cards

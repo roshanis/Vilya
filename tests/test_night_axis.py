@@ -12,7 +12,8 @@ NIGHT_AXIS = (CORE / "NightAxis.swift").read_text()
 # The design system: its tokens (Shared/Palette.swift, also compiled into the widget) and the rest.
 DESIGN = ((HERE / "ios" / "RingDiary" / "Shared" / "Palette.swift").read_text()
           + (APP / "DesignSystem.swift").read_text())
-CARDS = (APP / "DashboardCards.swift").read_text()
+ALL_APP = "\n".join(p.read_text(encoding="utf-8") for p in sorted(APP.glob("*.swift")))
+CARDS = next(p for p in sorted(APP.glob("*.swift")) if "struct LastNightCard" in p.read_text(encoding="utf-8")).read_text(encoding="utf-8")
 DOC = (HERE / "docs" / "APP-DESIGN.md").read_text()
 FLAT = " ".join(DOC.split())    # the doc on one line, so a sentence is found however it is wrapped
 
@@ -54,7 +55,7 @@ def doc_comment(text, name):
 def test_both_night_charts_and_no_other_pass_a_label_room():
     calls = [(p.name, m) for p in sorted(APP.glob("*.swift"))
              for m in re.finditer(r"(?<!func )\bnightClockAxis\(([^)]*\([^)]*\)[^)]*|[^)]*)\)", code(p.read_text()))]
-    assert [name for name, _ in calls] == ["DashboardCards.swift", "DashboardCards.swift"]
+    assert len(calls) == 2 and len({name for name, _ in calls}) == 1, [name for name, _ in calls]
     for _, m in calls:
         assert "every: 2" in m.group(0) and "labelRoom:" in m.group(0), m.group(0)
     cards = code(CARDS)
@@ -72,7 +73,7 @@ def test_both_night_charts_and_no_other_pass_a_label_room():
                      r"CGFloat\(NightAxis\.labelWidth\)", cards)
     assert "static let axis = Font.caption2.monospacedDigit()" in DESIGN
     # The Through the day charts keep the plain clock axis.
-    assert "clockAxis(every: 6)" in cards
+    assert "clockAxis(every: 6)" in code(ALL_APP)
 
 
 def test_night_clock_axis_draws_lines_and_labels_from_night_axis():

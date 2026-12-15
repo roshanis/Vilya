@@ -5,12 +5,15 @@ HERE = Path(__file__).resolve().parent.parent
 APP = HERE / "ios" / "RingDiary" / "RingDiary"
 
 
+TODAY_FILES = ("TodayView.swift", "TodayMacSummaryViews.swift", "TodaySubcards.swift")
+
+
 def _read(name: str) -> str:
     return (APP / name).read_text(encoding="utf-8")
 
 
 def test_no_eye_button_on_today_or_trends():
-    for name in ("TodayView.swift", "TrendsScreen.swift"):
+    for name in (*TODAY_FILES, "TrendsScreen.swift"):
         text = _read(name)
         # Only the button is banned: a label that is not a control may still use the symbol.
         assert 'privacyMode ? "eye.slash" : "eye"' not in text, name
@@ -37,7 +40,7 @@ def test_the_switch_is_the_only_control():
 def test_both_pages_still_cover_their_numbers():
     """Promise P2: the readings are replaced by the cover (not drawn at all), not only redacted, so charts,
     colours, explainers and VoiceOver labels go with them."""
-    today = _read("TodayView.swift")
+    today = "\n".join(_read(name) for name in TODAY_FILES)
     trends = _read("TrendsScreen.swift")
     for text in (today, trends):
         assert "@AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false" in text
@@ -58,7 +61,7 @@ def test_docs_say_where_the_switch_is():
 
 def test_the_dimmed_previous_day_is_covered_too():
     """While the next day is read, the previous day stays dimmed in place: Privacy mode covers it as well."""
-    today = _read("TodayView.swift")
+    today = "\n".join(_read(name) for name in TODAY_FILES)
     assert ("dayCards(previous, today: index.today, proxy: proxy, live: false)\n"
             "                    .privacyCover(privacyMode)") in today
 
