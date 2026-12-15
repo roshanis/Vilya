@@ -879,7 +879,7 @@ struct LastNightCard: View {
             if let night = page.night, !night.spans.isEmpty,
                case .unreadable = SleepStagesState.of(totals: night.totals),
                let line = SleepStagesState.of(totals: night.totals).line {
-                // Only stage codes the app can't read (vilya #22): the session's times stay in the title row,
+                // Only stage codes the app can't read (#22): the session's times stay in the title row,
                 // but no chart, no "Asleep" and no score, so nothing unknown is shown as sleep or as awake.
                 EmptyState(line, symbol: "questionmark.circle")
             } else if let night = page.night, !night.spans.isEmpty {

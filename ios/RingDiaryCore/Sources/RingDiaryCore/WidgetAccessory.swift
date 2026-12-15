@@ -131,7 +131,7 @@ public enum WidgetAccessory {
     /// The one-line face's text for a state without scores; empty for scores.
     public static func inlineMessage(_ state: WidgetState, locale: Locale) -> String {
         switch state {
-        case .openApp: return "Open Roshi Ring"
+        case .openApp: return "Open Raavu"
         case .noRing: return "No scores yet"
         case .scores: return ""
         case .waitingForMorning(let wakeClock): return "Scores after " + wakeClock
@@ -144,7 +144,7 @@ public enum WidgetAccessory {
 
     /// What VoiceOver says for a face, as one element. The placeholder: `WidgetWording.spokenPlaceholder`. The
     /// rectangular and one-line faces: `WidgetWording.spoken`, the same as the home screen faces. The round
-    /// face, which shows Readiness only: "Roshi Ring.", the header, Readiness, then the expiry line if any; for
+    /// face, which shows Readiness only: "Raavu.", the header, Readiness, then the expiry line if any; for
     /// a state without scores, `WidgetWording.spoken`.
     public static func spoken(_ face: Face, _ state: WidgetState?, _ expiry: WidgetExpiry?,
                               calendar: Calendar, locale: Locale) -> String {

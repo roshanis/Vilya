@@ -347,6 +347,8 @@ final class PhoneBackupSaveTests: XCTestCase {
         let repaired = try save(written: [first.written]).get()
         XCTAssertFalse(repaired.skippedUnchanged)
         XCTAssertEqual(try bytes(file), good)
+        // The damaged file is kept beside it, not thrown away.
+        XCTAssertEqual(try bytes(try XCTUnwrap(repaired.setAsideName)), damaged)
         XCTAssertTrue(try save(written: [repaired.written]).get().skippedUnchanged)
         var legacy = first.written
         legacy.fileSHA256 = nil
@@ -386,6 +388,53 @@ final class PhoneBackupSaveTests: XCTestCase {
         XCTAssertEqual(try bytes("ring-phone-2026-11-19.db.gz"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
         XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.gz.tmp",
                                         "replace ring-phone-2026-11-19.db.gz .ring-phone-2026-11-19.db.gz.tmp"])
+    }
+
+    func test_D3_aDifferentFileOfTheSameNameAndSizeIsKeptNotReplaced() throws {
+        try adoptAsMine()
+        let file = "ring-phone-2026-11-19.db.gz"
+        // This install wrote today's copy and recorded its digest.
+        try put(file, "an earlier copy of today")
+        let digest = try folder.digest(of: file)
+        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 24, contentSHA256: "c", fileSHA256: digest)
+        // Something else put a different file there: same name, same 24 bytes.
+        try put(file, "someone else's same size")
+        let saved = try save(written: [mine]).get()
+        XCTAssertFalse(saved.replacedOwnCopy)
+        XCTAssertEqual(saved.setAsideName, "ring-phone-2026-11-19.set-aside-1.db.gz")
+        // The other file is whole under the set-aside name, and today's name holds the fresh copy.
+        XCTAssertEqual(try bytes("ring-phone-2026-11-19.set-aside-1.db.gz"), Data("someone else's same size".utf8))
+        XCTAssertEqual(try bytes(file), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        XCTAssertFalse(folder.changes.contains { $0.hasPrefix("replace ") })
+        // A set-aside file is not a backup name: never listed as one, never this install's copy.
+        XCTAssertEqual(PhoneBackupName.backups(in: Array(try names())).map(\.fileName), [file])
+    }
+
+    func test_D3_anUnreadableFileOfTodayIsLeftAlone() throws {
+        try adoptAsMine()
+        let file = "ring-phone-2026-11-19.db.gz"
+        try put(file, "an earlier copy of today")
+        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 24, contentSHA256: "c",
+                               fileSHA256: try folder.digest(of: file))
+        let before = try contents()
+        folder.failReadBack = true
+        XCTAssertEqual(save(written: [mine]), .failure(.notSaved))
+        XCTAssertEqual(try contents(), before)
+        XCTAssertEqual(folder.changes, [])
+    }
+
+    func test_D3_withEverySetAsideNameTakenNothingIsWritten() throws {
+        try adoptAsMine()
+        let file = "ring-phone-2026-11-19.db.gz"
+        try put(file, "an earlier copy of today")
+        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 24, contentSHA256: "c",
+                               fileSHA256: try folder.digest(of: file))
+        try put(file, "someone else's same size")
+        for name in PhoneBackupName(day: today).setAsideNames { try put(name, "kept earlier") }
+        let before = try contents()
+        XCTAssertEqual(save(written: [mine]), .failure(.todayTaken))
+        XCTAssertEqual(try contents(), before)
+        XCTAssertEqual(folder.changes, [])
     }
 
     func testAnotherInstallsFileForTodayIsLeftAlone() throws {

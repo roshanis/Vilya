@@ -4,10 +4,10 @@ import RingHealth
 import UIKit
 
 /// Sending the ring's sleep and steps to Apple Health (docs/IPHONE.md, "Apple Health"): the switch, the note
-/// about steps, Apple's permission sheet, when a run starts, the last run's report and "Remove what Roshi
-/// Ring sent to Health". The card is HealthSection.
+/// about steps, Apple's permission sheet, when a run starts, the last run's report and "Remove what Raavu
+/// sent to Health". The card is HealthSection.
 ///
-/// A run starts only while Roshi Ring is on screen and the phone is unlocked (`HealthExportPolicy.mayRun`,
+/// A run starts only while Raavu is on screen and the phone is unlocked (`HealthExportPolicy.mayRun`,
 /// asked with `UIApplication.shared.applicationState` and `isProtectedDataAvailable`). The app asks iOS for
 /// no background time for it, and the writer refuses to call Health once the app has left the screen or the
 /// phone has locked, and checks the main and per-kind switches before each save and delete

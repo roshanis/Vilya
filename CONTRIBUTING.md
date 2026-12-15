@@ -1,4 +1,4 @@
-# Contributing to Roshi Ring
+# Contributing to Raavu
 
 Thank you for wanting to help. This is a small hobby project about a cheap
 smart ring and the health readings it stores, so it has a few rules that

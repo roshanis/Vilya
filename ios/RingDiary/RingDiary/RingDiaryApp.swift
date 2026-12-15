@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Roshi Ring (docs/IPHONE.md). Step 1: shows the scores and morning note that the Mac worked out,
+/// Raavu (docs/IPHONE.md). Step 1: shows the scores and morning note that the Mac worked out,
 /// read from today.json in the iCloud Drive folder "Colmi Ring Backups". Step 2: reads the ring itself
-/// over Bluetooth (its only write is the ring's clock, once a day), and works out the scores on the phone (RingSyncModel). It makes no
+/// over Bluetooth (its only writes are the ring's clock, once a day, and the ring's logging settings), and works out the scores on the phone (RingSyncModel). It makes no
 /// network requests of its own.
 @main
 struct RingDiaryApp: App {

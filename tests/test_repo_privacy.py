@@ -51,7 +51,7 @@ def tracked_files():
 BINARY_ASSETS = {
     "docs/img/dashboard-demo.png": "462981a313362c4788103b7410cf92b2f73bc76a0c9ed58d082185e271669720",
     "ios/RingDiary/RingDiary/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png":
-        "68d34583be26aeedb7b33b9c7af44958206bcebd08200118b6bd63e4dbe8493d",
+        "11082421d22031bb3f2169fa86b2d8f55e6b946aa4ed7078f4f20f25652be707",
 }
 
 

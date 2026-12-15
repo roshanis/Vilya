@@ -1,4 +1,4 @@
-"""The Mac's settings file (settings.local.json) and ./vilya settings: the ring's logging profile and
+"""The Mac's settings file (settings.local.json) and ./raavu settings: the ring's logging profile and
 the iCloud Drive copy of the backups, changed without editing code."""
 import asyncio
 import json
@@ -14,7 +14,7 @@ import pytest
 import read_connected
 import ring_sync as S
 import settings
-import vilya
+import raavu
 from ring_standin import RingStandIn
 
 HERE = Path(__file__).resolve().parent.parent
@@ -47,13 +47,13 @@ def test_without_a_file_the_defaults_are_used(cfg):
     assert "defaults" in settings.show()
 
 
-# ---------- ./vilya settings NAME VALUE ----------
+# ---------- ./raavu settings NAME VALUE ----------
 def test_heart_rate_minutes_on_and_off(cfg):
-    assert vilya.main(["settings", "heart-rate", "15"]) == 0
+    assert raavu.main(["settings", "heart-rate", "15"]) == 0
     assert settings.logging_profile()["heart_rate"] == {"enabled": True, "interval_min": 15}
-    assert vilya.main(["settings", "heart-rate", "off"]) == 0
+    assert raavu.main(["settings", "heart-rate", "off"]) == 0
     assert settings.logging_profile()["heart_rate"] == {"enabled": False, "interval_min": 15}
-    assert vilya.main(["settings", "heart-rate", "on"]) == 0
+    assert raavu.main(["settings", "heart-rate", "on"]) == 0
     assert settings.logging_profile()["heart_rate"] == {"enabled": True, "interval_min": 15}
 
 
@@ -91,7 +91,7 @@ def test_reset_goes_back_to_the_defaults(cfg):
 def test_reset_of_a_damaged_file_goes_back_to_the_defaults(cfg, capsys):
     cfg.write_text("{not json")
     assert settings.main(["spo2", "off"]) == settings.BROKEN
-    assert "./vilya settings reset" in capsys.readouterr().err  # a damaged file is where reset is offered
+    assert "./raavu settings reset" in capsys.readouterr().err  # a damaged file is where reset is offered
     assert settings.main(["reset"]) == 0
     assert settings.logging_profile() == settings.DEFAULT_LOGGING
 
@@ -107,15 +107,15 @@ def test_an_old_file_with_the_icloud_switch_still_works(cfg):
 def test_show_lists_every_setting(cfg, capsys):
     settings.main(["heart-rate", "20"])
     capsys.readouterr()
-    assert vilya.main(["settings"]) == 0
+    assert raavu.main(["settings"]) == 0
     out = capsys.readouterr().out
     assert "every 20 minutes" in out and "icloud" not in out and "settings.local.json" in out
     for typed in ("heart-rate", "spo2", "stress", "hrv", "temperature"):
         assert typed in out
 
 
-def test_settings_is_listed_in_vilya_help(capsys):
-    vilya.main(["--help"])
+def test_settings_is_listed_in_raavu_help(capsys):
+    raavu.main(["--help"])
     assert "settings" in capsys.readouterr().out
 
 
@@ -207,7 +207,7 @@ def test_backup_stays_on_the_mac(tmp_path):
 
 @needs_zsh
 def test_manual_sync_pulls_history_then_backs_up_and_nothing_else(tmp_path):
-    """Codex review on PR 59: the kept ./vilya sync works without the removed dashboard and cloud steps."""
+    """Codex review on PR 59: the kept ./raavu sync works without the removed dashboard and cloud steps."""
     proj, cloud, env = _project(tmp_path)
     r = _run(proj, env, "ring_sync.sh")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -220,7 +220,7 @@ def test_manual_sync_pulls_history_then_backs_up_and_nothing_else(tmp_path):
 
 @needs_zsh
 def test_a_failed_save_after_a_good_sync_fails_the_sync(tmp_path):
-    """Codex review on PR 64: ./vilya sync must not report success when the backup could not be saved."""
+    """Codex review on PR 64: ./raavu sync must not report success when the backup could not be saved."""
     proj, cloud, env = _project(tmp_path)
     (tmp_path / "stub-bin" / "mv").write_text("#!/bin/sh\nexit 9\n")
     (tmp_path / "stub-bin" / "mv").chmod(0o755)
