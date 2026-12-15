@@ -78,12 +78,27 @@ def test_privacy_mode_keeps_the_folded_value_from_voiceover_and_large_text_stack
 def test_whole_folded_card_and_show_less_are_at_least_44pt_touch_targets():
     fold = _code(APP / "FoldCard.swift")
     assert "minHeight: 44" in fold and "minHeight: 32" not in fold
-    # .dashCard() sits inside the Button label so tapping the padded card area toggles the fold.
-    assert fold.index(".dashCard()") < fold.index(".buttonStyle(.plain)\n            .sensoryFeedback")
-    assert ".sensoryFeedback(.impact(" in fold
+    # .dashCard() sits inside the folded Button label so tapping the padded card area toggles the fold.
+    folded_button = _body(fold[fold.index("CardFolding.isOpen(key, stored: stored)"):], "} else")
+    assert folded_button.index(".dashCard()") < folded_button.index(".buttonStyle(.plain)")
+    # Haptic feedback uses a per-card @State counter on a stable outer container, never shared `stored`.
+    assert "@State private var feedbackCount = 0" in fold
+    assert "feedbackCount &+= 1" in _body(fold, "private func toggle()")
+    assert fold.count(".sensoryFeedback(") == 1
+    assert ".sensoryFeedback(.impact(flexibility: .soft, intensity: 0.45), trigger: feedbackCount)" in fold
+    assert "trigger: stored" not in fold
+    outer = _body(fold, "VStack(spacing: 0)")
+    assert ".sensoryFeedback(" not in outer
+    assert fold.index("VStack(spacing: 0)") < fold.index(".sensoryFeedback(")
 
 
 def test_trends_shows_loading_cards_while_reading_existing_phone_data():
     trends = _code(APP / "TrendsScreen.swift")
-    assert 'LoadingCards(text: dash.busy ? "Your ring is syncing…" : "Reading your ring data…")' in trends
-    assert "else if dash.failed {" in trends
+    assert (
+        'LoadingCards(text: (dash.busy || ring.isSyncing) ? "Your ring is syncing…" : "Reading your ring data…")'
+        in trends
+    )
+    fail_branch = "else if dash.failed || ring.syncProblem == .cannotOpenData {"
+    load_branch = "else if ring.phoneHasData || ring.isSyncing || dash.busy {"
+    assert fail_branch in trends and load_branch in trends
+    assert trends.index(fail_branch) < trends.index(load_branch)

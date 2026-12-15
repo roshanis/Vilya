@@ -144,9 +144,9 @@ struct RingScreen: View {
                                 Image(systemName: "clock").foregroundStyle(Ink.secondary)
                             }
                         }
-                        Text("Raavu reads your ring over Bluetooth and works out your scores on this phone. It sets the ring's clock once a day after reading your data, and turns on or updates your sensor logging settings in the Ring tab. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
+                        Text("Raavu reads your ring over Bluetooth and works out your scores on this phone. It sets the ring's clock after reading your data and keeps your chosen sensor logging settings on the ring; it can also show the summary from a Mac folder. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
                         Text("Scores are simple documented estimates, not any ring maker's own. Sleep stages come from the ring.")
-                        Text("Never delete this app without a backup: deleting it deletes what is inside. Reinstalling or updating through TestFlight or Xcode with the same signing identity keeps everything.")
+                        Text("Deleting this app deletes everything stored inside it: folder backups save your ring history (ring.db, locked with a key in iCloud Keychain), not tags, check-ins, experiments or settings. Updating in place through TestFlight keeps your data; a free-Apple-ID build from Xcode stops opening after 7 days until Xcode installs it again over the existing app.")
                         Text(Wording.notMedical)
                     } header: {
                         Text("About").foregroundStyle(Ink.secondary)

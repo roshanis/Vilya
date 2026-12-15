@@ -130,10 +130,9 @@ def test_info_plist_has_the_bluetooth_and_background_keys():
     assert 'refreshTaskID = "ringdiary.morning-sync"' in (APP / "RingSyncModel.swift").read_text()
     # Only these keys, and the launch screen's colour (tests/test_app_colours.py): anything else belongs in
     # the project's INFOPLIST_KEY settings.
-    assert set(info) == {"ITSAppUsesNonExemptEncryption", "NSBluetoothAlwaysUsageDescription", "UIBackgroundModes",
+    assert set(info) == {"NSBluetoothAlwaysUsageDescription", "UIBackgroundModes",
                          "BGTaskSchedulerPermittedIdentifiers", "UILaunchScreen",
                          "NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription"}
-    assert info["ITSAppUsesNonExemptEncryption"] is False
     # Both Health usage texts are set (HealthKit stops an app that asks without them), word for word.
     assert info["NSHealthShareUsageDescription"] == "Raavu doesn't read anything from Health."
     assert info["NSHealthUpdateUsageDescription"] == (

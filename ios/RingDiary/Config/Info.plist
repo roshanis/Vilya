@@ -6,8 +6,6 @@
 	<array>
 		<string>ringdiary.morning-sync</string>
 	</array>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Raavu reads your ring's data over Bluetooth to work out your scores on this phone.</string>
 	<key>NSHealthShareUsageDescription</key>

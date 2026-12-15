@@ -6,22 +6,22 @@ Plain-English answers about Raavu: estimated storage growth over time, backups a
 
 ## How big will my data grow on the iPhone?
 
-Over **10 full years** of daily wear at default logging settings, the live database on your iPhone is estimated to stay around **180 to 290 MB** today (about **~18 to 29 MB/year**, typical ~24 MB/year, before raw-reply deduplication; smaller than a 1-minute 4K iPhone video, and under 0.3% of a 128 GB phone).
+Over **10 full years** of daily wear at default logging settings, the live database on your iPhone is estimated from synthetic protocol simulations to stay around **180 to 250 MB** (about **~18 to 25 MB/year**; smaller than a 1-minute 4K iPhone video, and under 0.2% of a 128 GB phone).
 
 **Synthetic 1-year measurements (`store.py` / `reference/demo_data.py`):**
 - **Full-slot synthetic year (30-minute HR):** filling every slot of every sensor (`504` sample rows/day: `96 × 3` 15-minute steps/calories/distance rows, `48` each for HR, HRV, stress, and skin temperature, plus `24` hourly SpO2 rows; `183,960` sample rows/year, plus 365 sleep sessions) gives a **5.83 MB** database after `VACUUM` (**0.57 MB** gzipped). Repeated syncs upsert the same `(kind, ts)` key rather than duplicating rows.
 - **Full-slot synthetic year (5-minute HR):** adds `240` HR rows/day (`744` sample rows/day, `271,560` rows/year, ~48% more sample rows) and gives **8.01 MB** after `VACUUM` (**0.79 MB** gzipped).
-- **Demo generator (`reference/demo_data.py`, 365 days):** `99,938` sample rows, `365` sleep sessions, and `7,052` stages gives **3.69 MB** after `VACUUM` (**0.61 MB** gzipped); adding `62,050` synthetic binary `BLOB` rows to `raw_packets` (~170 packets/day) brings it to **7.79 MB** (**0.88 MB** gzipped).
+- **Demo generator (`reference/demo_data.py`, 365 days):** `99,938` sample rows, `365` sleep sessions, and `7,052` stages gives **3.69 MB** after `VACUUM` (**0.61 MB** gzipped). Simulating a year of daily 7-day morning `.full` pulls plus 0 to 2 daytime `.todayOnly` and `.steps` syncs adds `210,970` to `294,190` synthetic binary `BLOB` rows to `raw_packets` (~578 to 806 packets/day at ~65 B/row including `idx_raw_batch`), bringing the 1-year synthetic database to **17.16 to 22.46 MB** after `VACUUM` (**3.03 to 3.84 MB** gzipped).
 
-Separating decoded readings from raw packet storage (which depends on how often you sync), the table below gives working **estimates** for steady daily use at default intervals:
+Separating decoded readings from raw packet storage (which depends on how often you sync), the table below gives synthetic **estimates** for steady daily use at default intervals:
 
 | What is stored | Estimated / year | Estimated / 10 years | Notes |
 |---|---:|---:|---|
-| **Decoded readings (`samples`)** | ~5.8 MB | ~58 MB | Up to **504 rows/day** (183,960/year) with every slot filled at 30-minute HR. Stored in a `WITHOUT ROWID` table on `(kind, ts)`, so SQLite keeps no duplicate primary-key index and repeated syncs upsert in place. |
-| **Raw Bluetooth replies (`raw_packets`)** | ~12 to 22 MB | ~120 to 220 MB | Separate from `samples`; grows with sync frequency. Exact ring replies saved as compact binary `BLOB`s before decoding. Because each morning's 7-day pull currently stores repeated days unchanged, measured growth is **~18 to 29 MB/year total** (~24 MB/year on a typical day) until repeat deduplication ships. |
+| **Decoded readings (`samples`)** | ~3.7 to 5.8 MB | ~37 to 58 MB | Up to **504 rows/day** (183,960/year) with every slot filled at 30-minute HR (`3.69 MB` on the 365-day `demo_data.py` simulation). Stored in a `WITHOUT ROWID` table on `(kind, ts)`, so SQLite keeps no duplicate primary-key index and repeated syncs upsert in place. |
+| **Raw Bluetooth replies (`raw_packets`)** | ~13.5 to 19 MB | ~135 to 190 MB | Separate from `samples`; grows with sync frequency. Every reply batch is saved verbatim as binary `BLOB`s before decoding (~65 B/row on disk including timestamp, label, batch number, and `idx_raw_batch`). One morning 7-day `.full` pull writes ~580 packet rows (re-reading the ring's 7-day window), and daytime `.todayOnly`/`.steps` syncs add ~100 to 230 rows/day. Raw-packet deduplication is not done: every raw reply is kept (`Promise D1`). |
 | **Sleep, battery, sync logs, tags & check-ins** | ~1 MB | ~10 MB | Sleep sessions and stages (~4 MB/10 yr), plus small local JSON files and the Apple Health export ledger. |
 | **Rolling / overwritten caches** | < 50 KB | < 50 KB | `score-revisions.json` keeps only the last 14 days; `today.json` and the widget cache overwrite in place. |
-| **Estimated total live storage on iPhone** | **~18 to 29 MB** (typical ~24 MB) | **~180 to 290 MB** | Switching heart-rate logging from 30 min (48/day) to 5 min (288/day) adds 240 rows/day (**744 rows/day** total, ~8.0 MB/year for `samples`). Deduplicating repeated raw replies is planned to bring total growth down toward ~10 MB/year. |
+| **Estimated total live storage on iPhone** | **~18 to 25 MB** | **~180 to 250 MB** | Switching heart-rate logging from 30 min (48/day) to 5 min (288/day) adds 240 rows/day (**744 rows/day** total, ~8.0 MB/year for `samples`). Every raw reply is retained without deduplication so `reparse()` can replay history offline exactly as received. |
 
 SQLite stays fast even after 10 years because Today and Trends read indexed date ranges via `(kind, ts)` instead of scanning every row.
 
@@ -32,14 +32,14 @@ SQLite stays fast even after 10 years because Today and Trends read indexed date
 App folder backups are **separate from the live database** and **separate from Apple's own iPhone iCloud Backup** (which includes app data automatically if you have iCloud Backup turned on in iOS Settings). App folder backups are **off unless you choose a folder** (Ring tab > **Your backups**).
 
 - **How each backup is made:** on iPhone, Raavu copies `ring.db` using SQLite's online backup API (`sqlite3_backup_init`), checks the copy, compresses it with gzip (~5 to 6x smaller), verifies the archive, and seals it on-device with AES-256-GCM before writing `ring-phone-YYYY-MM-DD.db.gz` into your chosen folder. (The spare Mac script `scripts/backup_db.sh` compacts with `VACUUM INTO` instead.)
-- **Estimated size per file:** at the end of Year 1, a single locked backup is roughly **0.9 to 1.5 MB** (~9 to 15 MB at Year 10).
+- **Estimated size per file:** at the end of Year 1, a single locked backup is roughly **3 to 4 MB** (~30 to 40 MB at Year 10), matching the ~5 to 6x gzip ratio on the 1-year synthetic database with 7-day raw-packet pulls.
 - **When backups run:** on iPhone, a backup is written when you first choose a folder and whenever you tap **Back up now** (never automatically in the background, and unchanged days are skipped).
 - **Recovery caveats (read before deleting old copies):**
   1. **Requires its encryption key:** a locked `ring-phone-YYYY-MM-DD.db.gz` file opens only with its matching 256-bit key stored in your **iCloud Keychain**. If iCloud Keychain is turned off on your iPhone, the key stays on that phone only; losing the phone leaves locked copies unreadable.
   2. **Covers `ring.db` only:** each backup contains your ring database (raw replies, decoded readings, sleep sessions, battery history, and sync runs). It does **not** include your separate local JSON files (`day-tags.json`, `morning-checkins.json`, `experiments.json`) or app settings.
 - **No automatic pruning:** Raavu **never deletes old backup files automatically**. Because each file is a full copy of `ring.db` whose size grows with your history, total folder size depends on how often you tap **Back up now**:
-  - **Weekly backups (~52/year):** estimated ~25 to 40 MB in Year 1, ~0.7 to 1.0 GB over 5 years.
-  - **Daily backups (365/year):** estimated ~170 to 280 MB in Year 1, ~4.5 to 7 GB over 5 years (which can outgrow Apple's free 5 GB iCloud tier).
+  - **Weekly backups (~52/year):** estimated ~80 to 105 MB in Year 1, ~2.0 to 2.6 GB over 5 years.
+  - **Daily backups (365/year):** estimated ~550 to 730 MB in Year 1, ~14 to 18 GB over 5 years (which can outgrow Apple's free 5 GB iCloud tier).
 
 Managing or deleting older snapshots in the Files app is your own choice; keep the key and scope caveats above in mind before removing copies.
 
