@@ -11,8 +11,8 @@ import pytest
 import note_ai
 
 REPO = Path(__file__).resolve().parent.parent
-NOTE_MODULES = ["mac/note_facts.py", "mac/note_ai.py"]
-NEW_FILES = NOTE_MODULES + ["mac/note_prompt.txt", "tests/fake_claude.py", "tests/test_note_facts.py",
+NOTE_MODULES = ["reference/note_facts.py", "reference/note_ai.py"]
+NEW_FILES = NOTE_MODULES + ["reference/note_prompt.txt", "tests/fake_claude.py", "tests/test_note_facts.py",
                             "tests/test_note_checks.py", "tests/test_note_ai_call.py",
                             "tests/test_note_dashboard.py",
                             "tests/test_note_repo_rules.py",
@@ -65,7 +65,7 @@ NOT_IN_THE_REPOSITORY = {"ios/RingDiary/Config/Local.xcconfig"}
 
 
 def test_no_model_name_or_tier_alias_anywhere():
-    targets = (NOTE_MODULES + ["mac/note_prompt.txt"] + [str(p.relative_to(REPO)) for p in documents()]
+    targets = (NOTE_MODULES + ["reference/note_prompt.txt"] + [str(p.relative_to(REPO)) for p in documents()]
                + [str(p.relative_to(REPO)) for p in sorted((REPO / "tests").glob("*.py"))]
                + [str(p.relative_to(REPO)) for pattern in PHONE_AND_TOOLS for p in sorted(REPO.glob(pattern))
                   if ".build" not in p.parts and str(p.relative_to(REPO)) not in NOT_IN_THE_REPOSITORY])
@@ -98,4 +98,4 @@ def test_no_borrowed_code_wording():
 # ---------------------------------------------------------------- 59
 
 def test_prompt_has_no_digit():
-    assert re.search(r"\d", read("mac/note_prompt.txt")) is None
+    assert re.search(r"\d", read("reference/note_prompt.txt")) is None

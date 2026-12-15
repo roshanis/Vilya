@@ -6,7 +6,7 @@ The Mac's automatic morning sync, its iCloud Drive copy, its dashboard page, its
 
 ## What is stored, and where
 
-Paths are relative to the project folder unless they start with `~`. Every file in the project folder listed here is in `.gitignore`, so git does not pick it up. The programs in the last column are in `mac/` (the Python files) and `scripts/` (the `.sh` files); what they write stays in the project folder itself, one level above them.
+Paths are relative to the project folder unless they start with `~`. Every file in the project folder listed here is in `.gitignore`, so git does not pick it up. The programs in the last column are in `reference/` (the Python files) and `scripts/` (the `.sh` files); what they write stays in the project folder itself, one level above them.
 
 | What | Where | Written by |
 |---|---|---|
