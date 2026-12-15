@@ -23,7 +23,7 @@ No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stor
 
 | Signal | How it compares today ([docs/SCORES.md](docs/SCORES.md)) |
 |---|---|
-| **Resting heart rate & HRV** | Your last 7 nights against your own usual range built from the 28 nights before them (using median-of-lowest-3 overnight HR to ignore loose-fit dropouts). |
+| **Resting heart rate & HRV** | While learning, HRV uses the percentage change from your own 14-day average. Once ready, both signals use your last 7 nights against your own usual range built from the 28 nights before them (using median-of-lowest-3 overnight HR to ignore loose-fit dropouts). |
 | **Skin temperature** | Last night against your own 14-day average, using your own 28-night variability (between 0.15 °C and 0.50 °C, excluding outlier nights) once 14 nights exist. |
 | **Sleep patterns** | Sleep timing in the Sleep score compares against your own 28-night circular midpoint once 14 steady nights exist. Sleep need, sleep debt, regularity, weekly summary, daily tags, personal experiments, and early-warning body drift all compare your nights against your other nights. |
 | **Still migrating** | The Sleep score still uses fixed targets for duration (7 to 9 hours asleep) and stage shares (deep and REM), and Activity uses 10,000 steps; moving them to your own history is on the roadmap. |

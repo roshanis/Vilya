@@ -132,7 +132,7 @@ def test_S5_hand_worked_examples():
     assert scores.sleep_score(_night(datetime(2026, 11, 30, 0, 0), 480))["score"] == 70
     # Activity: 5,000 steps = 50 (60 %), 8 active hours = 80 (40 %): 30 + 32 = 62.
     assert scores.activity_score({"steps": 5000, "active_hours": 8})["score"] == 62
-    # Readiness: resting HR at usual = 85, HRV 5 ms below usual = 70, equal weights: 77.5 -> 78.
+    # Readiness: resting HR at usual = 85, HRV 12.5% below usual = 70, equal weights: 77.5 -> 78.
     base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": None, "nights": 3}
     r = scores.readiness_score({"resting_hr": 55.0, "hrv_night": 35.0}, base, None, None)
     assert r["parts"] == {"resting_hr": 85, "hrv": 70} and r["score"] == 78
@@ -200,6 +200,15 @@ def test_S8_unknown_minutes_never_count_in_a_mixed_night():
     mixed = {**clean, "stages": clean["stages"] + [(bed + timedelta(minutes=240), "0x05", 120)]}
     assert scores.sleep_score(mixed)["parts"]["total"] == scores.sleep_score(clean)["parts"]["total"]
     assert scores.sleep_score(_night(bed, 420, "stage_9"))["score"] is None
+
+
+@pytest.mark.parametrize("usual", [25.0, 80.0])
+def test_S10_learning_hrv_uses_percentage_change(usual):
+    for factor, expected in [(0.1, 0), (0.8, 61), (0.85, 67), (1, 85), (1.125, 100), (1.5, 100)]:
+        read = days_before(3, "hrv_night", usual, extra={"hrv_night": usual * factor})
+        result = scores.daily(read, DAY)["readiness"]
+        assert result["ranges"]["hrv"]["method"] == "14_day"
+        assert result["parts"] == {"hrv": expected} and result["score"] == expected
 
 
 def test_S10_compared_only_with_you():

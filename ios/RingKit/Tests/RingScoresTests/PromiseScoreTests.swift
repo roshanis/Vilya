@@ -103,9 +103,23 @@ final class PromiseScoreTests: XCTestCase {
         }
     }
 
+    func test_S10_learningHRVUsesTheSamePercentageAtDifferentBaselines() {
+        for usual in [25.0, 80.0] {
+            for (factor, expected) in [(0.1, 0), (0.8, 61), (0.85, 67), (1.0, 85), (1.125, 100), (1.5, 100)] {
+                let result = Scores.daily(day: day) { d in
+                    guard d >= self.day.adding(days: -3)! else { return DayMetrics(date: d) }
+                    return DayMetrics(date: d, hrvNight: d == self.day ? usual * factor : usual)
+                }.readiness
+                XCTAssertEqual(result.ranges?.hrv.method, .fourteenDay)
+                XCTAssertEqual(result.part("hrv"), expected)
+                XCTAssertEqual(result.score, expected)
+            }
+        }
+    }
+
     func test_S5_handWorkedExamples() {
         // Activity: 50 at 60% plus 80 at 40%. Readiness: only two 25-weight parts,
-        // 85 for unchanged heart rate and 70 for HRV down by five. 77.5 rounds to 78.
+        // 85 for unchanged heart rate and 70 for HRV down 12.5%. 77.5 rounds to 78.
         let r = Scores.daily(day: day) { d in
             guard d >= self.day.adding(days: -3)! else { return DayMetrics(date: d) }
             return DayMetrics(date: d, steps: d == self.day ? 5000 : nil, activeHours: 8,
