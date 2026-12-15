@@ -20,6 +20,33 @@ final class PromiseScoreTests: XCTestCase {
         }
     }
 
+    func test_S3_S13_recordedZeroSurvivesTheDashboardAndNote() {
+        let read = { (d: RingDay) -> DayMetrics in
+            let back = self.day.days(since: d)
+            return DayMetrics(date: d, steps: (1...8).contains(back) ? (back - 1) * 1000 : nil)
+        }
+        let history = DashboardDay.days(through: day, count: 10, metricsFor: read)
+        let prior = history.dropLast().compactMap { $0.scores.activity.score }
+        XCTAssertEqual(prior.sorted(), [0, 10, 20, 30, 40, 50, 60, 70])
+        XCTAssertEqual(Py.median(prior), 35)
+        let note = MorningNote.compute(today: day, metricsFor: read)
+        XCTAssertEqual(note.facts.stepsYesterday, "recorded")
+        XCTAssertEqual(note.values.stepsYesterday, "0 steps")
+        XCTAssertNil(history.last?.scores.readiness.part("activity_balance"))
+    }
+
+    func test_S4_progressCountsTheMostCompleteSingleSignal() {
+        let hrv = DayMetrics(date: day, hrvNight: 40)
+        let temp = DayMetrics(date: day, tempNight: 35)
+        let hr = DayMetrics(date: day, restingHR: 55)
+        for (prior, count) in [([hrv, hrv], 2), ([temp, temp, temp], 3), ([hrv, hr, temp], 1)] {
+            let result = Scores.readinessScore(today: hr, baseline: Scores.baseline(prior),
+                                               sleep: 70, previousSteps: nil)
+            XCTAssertEqual(result.nights, count)
+            XCTAssertEqual(result.calibrating, count < 3)
+        }
+    }
+
     func test_S1_S2_S3_boundsRepeatabilityAndMissingParts() {
         for steps in [nil, -1, 0, 1000, 10000, 400000] as [Int?] {
             for hours in [nil, 0, 1, 10, 24] as [Int?] {
@@ -76,9 +103,23 @@ final class PromiseScoreTests: XCTestCase {
         }
     }
 
+    func test_S10_learningHRVUsesTheSamePercentageAtDifferentBaselines() {
+        for usual in [25.0, 80.0] {
+            for (factor, expected) in [(0.1, 0), (0.8, 61), (0.85, 67), (1.0, 85), (1.125, 100), (1.5, 100)] {
+                let result = Scores.daily(day: day) { d in
+                    guard d >= self.day.adding(days: -3)! else { return DayMetrics(date: d) }
+                    return DayMetrics(date: d, hrvNight: d == self.day ? usual * factor : usual)
+                }.readiness
+                XCTAssertEqual(result.ranges?.hrv.method, .fourteenDay)
+                XCTAssertEqual(result.part("hrv"), expected)
+                XCTAssertEqual(result.score, expected)
+            }
+        }
+    }
+
     func test_S5_handWorkedExamples() {
         // Activity: 50 at 60% plus 80 at 40%. Readiness: only two 25-weight parts,
-        // 85 for unchanged heart rate and 70 for HRV down by five. 77.5 rounds to 78.
+        // 85 for unchanged heart rate and 70 for HRV down 12.5%. 77.5 rounds to 78.
         let r = Scores.daily(day: day) { d in
             guard d >= self.day.adding(days: -3)! else { return DayMetrics(date: d) }
             return DayMetrics(date: d, steps: d == self.day ? 5000 : nil, activeHours: 8,
@@ -136,6 +177,29 @@ final class PromiseScoreTests: XCTestCase {
         XCTAssertEqual(mixed["unreadable"], 45)
         let record = SleepRecord(start: start, end: start.adding(minutes: 45)!, stages: [unknown])
         XCTAssertNil(Scores.sleepScore(record).score)
+    }
+
+    func test_S8_sleepInsightDistinguishesAnUnreadableSessionFromMissingSleep() {
+        let start = day.midnight
+        func dashboard(_ record: SleepRecord?) -> DashboardDay {
+            DashboardDay.compute(day: day) { d in DayMetrics(date: d, sleep: d == self.day ? record : nil) }
+        }
+        let unknown = SleepStage(start: start.adding(minutes: 360)!, stage: "0x05", minutes: 120)
+        let end = start.adding(minutes: 480)!
+        let partial = dashboard(SleepRecord(start: start, end: end, stages: [
+            SleepStage(start: start, stage: "light", minutes: 210),
+            SleepStage(start: start.adding(minutes: 210)!, stage: "deep", minutes: 75),
+            SleepStage(start: start.adding(minutes: 285)!, stage: "rem", minutes: 75), unknown
+        ]))
+        // 360 / 480 is 75%, a quarter of the way from 70% to 90%.
+        XCTAssertEqual(partial.scores.sleep.part("efficiency"), 25)
+        XCTAssertTrue(partial.insights.sleep.contains("low sleep efficiency"))
+        XCTAssertTrue(partial.insights.sleep.contains("full time in bed, including unreadable minutes"))
+        XCTAssertFalse(partial.insights.sleep.contains("awake"))
+        let unread = dashboard(SleepRecord(start: unknown.start, end: end, stages: [unknown]))
+        XCTAssertNil(unread.scores.sleep.score)
+        XCTAssertTrue(unread.insights.sleep.contains("unreadable"))
+        XCTAssertTrue(dashboard(nil).insights.sleep.hasPrefix("No sleep recorded."))
     }
 
     func test_N1_N2_N4_N5_N6_countHistoryBreaksAndWording() {

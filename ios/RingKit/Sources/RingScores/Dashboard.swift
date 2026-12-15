@@ -110,10 +110,11 @@ public struct DashboardDay: Equatable, Sendable {
         return out
     }
 
-    /// `any(v not in (None, 0) for k, v in metrics.items() if k != "date") or hypnogram`.
+    /// A recorded step count of zero is still a scored day. Missing slots have no count.
     public static func hasData(_ s: DailyScores) -> Bool {
         let m = s.metrics
-        let ints: [Int?] = [m.steps, m.distanceM, m.activeHours]
+        if let steps = m.steps, steps >= 0 { return true }
+        let ints: [Int?] = [m.distanceM, m.activeHours]
         let doubles: [Double?] = [m.restingHR, m.hrvNight, m.tempNight, m.spo2Night, m.stressDay]
         return ints.contains { $0 != nil && $0 != 0 } || doubles.contains { $0 != nil && $0 != 0 }
             || !s.hypnogram.isEmpty

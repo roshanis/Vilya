@@ -5,7 +5,7 @@ final class DriftNoticeTests: XCTestCase {
     private func ok(on: Bool = true, day: String = "2026-12-13", nights: Int? = 3, last: String? = nil,
                     minute: Int = 9 * 60, wake: Int = 7 * 60 + 30) -> Bool {
         DriftNotice.shouldNotify(on: on, day: day, nights: nights, lastNotifiedDay: last,
-                                 minuteOfDay: minute, wakeMinute: wake)
+                                 minuteOfDay: minute, wakeMinute: wake, snapshotDay: day)
     }
 
     func testOffByDefaultAndOnlyWithANudge() {
@@ -85,6 +85,38 @@ final class DriftNoticeTests: XCTestCase {
         XCTAssertTrue(ok(day: "2026-12-13", nights: 3, last: nil))
         XCTAssertTrue(s.begin(day: "2026-12-13"))
         XCTAssertEqual(s.finish(added: true), "2026-12-13")
+    }
+
+    func test_N10_failedSubmissionOnNightThirteenCanRetryAtTheCap() {
+        let day = "2026-12-13"
+        var last: String? = "2026-10-24"
+        XCTAssertTrue(DriftNotice.previousRunEnded(day: day, nights: 13, lastNotifiedDay: last))
+        if DriftNotice.previousRunEnded(day: day, nights: 13, lastNotifiedDay: last) { last = nil }
+        var sending = DriftNotice.Sending()
+        XCTAssertTrue(ok(day: day, nights: 13, last: last))
+        XCTAssertTrue(sending.begin(day: day))
+        XCTAssertNil(sending.finish(added: false))
+        XCTAssertTrue(ok(day: "2026-12-14", nights: 14, last: last))
+        XCTAssertTrue(sending.begin(day: "2026-12-14"))
+        last = sending.finish(added: true)
+        XCTAssertFalse(ok(day: "2026-12-15", nights: 14, last: last))
+        for count in [nil, 0, 2, 14, 15] as [Int?] {
+            XCTAssertFalse(DriftNotice.previousRunEnded(day: day, nights: count, lastNotifiedDay: "2026-10-24"))
+        }
+        XCTAssertFalse(DriftNotice.previousRunEnded(day: day, nights: 13, lastNotifiedDay: "2026-12-01"))
+    }
+
+    func test_N10_recheckClockAndSnapshotWhenPermissionReturns() {
+        func due(_ day: String, _ minute: Int, wake: Int = 420, nights: Int? = 3) -> Bool {
+            DriftNotice.shouldNotify(on: true, day: day, nights: nights, lastNotifiedDay: nil,
+                                     minuteOfDay: minute, wakeMinute: wake, snapshotDay: "2026-12-13")
+        }
+        XCTAssertTrue(due("2026-12-13", 20 * 60 + 59))
+        XCTAssertFalse(due("2026-12-13", 21 * 60))
+        XCTAssertFalse(due("2026-12-14", 9 * 60))
+        XCTAssertFalse(due("2026-12-13", 9 * 60, wake: 10 * 60))
+        XCTAssertFalse(due("2026-12-13", 9 * 60, nights: nil))
+        XCTAssertFalse(due("2026-12-13", 9 * 60, nights: 2))
     }
 
     func testTwoReadsAtOnceSendOneNotice() {

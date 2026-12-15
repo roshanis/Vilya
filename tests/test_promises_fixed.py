@@ -43,6 +43,12 @@ def days_before(n_with, key, value, total=34, extra=None):
 
 # ------------------------------------------------------------------ S4 at its thresholds
 
+def test_S4_learning_progress_does_not_pool_signals():
+    assert scores.baseline([{"hrv_night": 40}] * 2)["nights"] == 2
+    assert scores.baseline([{"temp_night": 35}] * 3)["nights"] == 3
+    assert scores.baseline([{"temp_night": 35}, {"hrv_night": 40}, {"resting_hr": 55}])["nights"] == 1
+
+
 @pytest.mark.parametrize("key", ["resting_hr", "hrv_night", "temp_night"])
 def test_S4_learning_ends_at_3_prior_nights_not_before(key):
     value = {"resting_hr": 55.0, "hrv_night": 45.0, "temp_night": 35.2}[key]
@@ -126,7 +132,7 @@ def test_S5_hand_worked_examples():
     assert scores.sleep_score(_night(datetime(2026, 11, 30, 0, 0), 480))["score"] == 70
     # Activity: 5,000 steps = 50 (60 %), 8 active hours = 80 (40 %): 30 + 32 = 62.
     assert scores.activity_score({"steps": 5000, "active_hours": 8})["score"] == 62
-    # Readiness: resting HR at usual = 85, HRV 5 ms below usual = 70, equal weights: 77.5 -> 78.
+    # Readiness: resting HR at usual = 85, HRV 12.5% below usual = 70, equal weights: 77.5 -> 78.
     base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": None, "nights": 3}
     r = scores.readiness_score({"resting_hr": 55.0, "hrv_night": 35.0}, base, None, None)
     assert r["parts"] == {"resting_hr": 85, "hrv": 70} and r["score"] == 78
@@ -194,6 +200,32 @@ def test_S8_unknown_minutes_never_count_in_a_mixed_night():
     mixed = {**clean, "stages": clean["stages"] + [(bed + timedelta(minutes=240), "0x05", 120)]}
     assert scores.sleep_score(mixed)["parts"]["total"] == scores.sleep_score(clean)["parts"]["total"]
     assert scores.sleep_score(_night(bed, 420, "stage_9"))["score"] is None
+
+
+def test_S8_explain_the_full_sleep_window_without_calling_unreadable_time_awake():
+    bed = datetime(2026, 11, 30)
+    def insight(raw):
+        daily = scores.daily(days_before(0, "steps", None, extra={"sleep": raw}), DAY)
+        return scores.insights({**daily, "sleep_raw": raw})["sleep"]
+
+    partial = {"start": bed, "end": bed + timedelta(minutes=480),
+               "stages": [(bed + timedelta(minutes=m), s, n) for m, s, n in
+                          [(0, "light", 210), (210, "deep", 75), (285, "rem", 75), (360, "0x05", 120)]]}
+    assert scores.sleep_score(partial)["parts"]["efficiency"] == 25
+    line = insight(partial)
+    assert "low sleep efficiency" in line and "awake" not in line
+    assert "full time in bed, including unreadable minutes" in line
+    assert "unreadable" in insight(_night(bed, 480, "0x05"))
+    assert insight(None).startswith("No sleep recorded.")
+
+
+@pytest.mark.parametrize("usual", [25.0, 80.0])
+def test_S10_learning_hrv_uses_percentage_change(usual):
+    for factor, expected in [(0.1, 0), (0.8, 61), (0.85, 67), (1, 85), (1.125, 100), (1.5, 100)]:
+        read = days_before(3, "hrv_night", usual, extra={"hrv_night": usual * factor})
+        result = scores.daily(read, DAY)["readiness"]
+        assert result["ranges"]["hrv"]["method"] == "14_day"
+        assert result["parts"] == {"hrv": expected} and result["score"] == expected
 
 
 def test_S10_compared_only_with_you():
@@ -420,6 +452,7 @@ def test_promises_doc_lists_every_promise_tested():
     waiting = _ids(waiting_line.split(":", 1)[1]) if waiting_line else set()
     tested = set()
     paths = sorted((ROOT / "tests").glob("test_promises*.py"))
+    paths.extend(ROOT / "tests" / name for name in ("test_ambient_look.py", "test_repo_privacy.py"))
     paths += sorted((ROOT / "ios").glob("*/Tests/*/*.swift"))
     for path in paths:
         for name in re.findall(r"(?:def|func) test_(\w+)", path.read_text(encoding="utf-8")):

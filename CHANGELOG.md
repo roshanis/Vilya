@@ -7,6 +7,25 @@ All notable changes to this project are recorded in this file. The layout follow
 ## 0.3.0 - 2026-12-15
 
 The third tagged release, and the first sent to TestFlight from the script below. App version 0.3.0 (`MARKETING_VERSION`).
+### Fixed
+
+- Add regression coverage for disabling Steps while the phone checks unlock status, retrying the interrupted export and ensuring Remove cannot send data.
+
+- Flag new or changed binary files in the repository privacy check and omit matched text from failure messages.
+
+- Expand checks for Today’s display preferences, contrast, card access and wellness wording. Document which results still need a running iPhone.
+
+- Preserve notice retries across the 14-night count limit after an observed break. Recheck today’s nudge, the switch and waking hours immediately before asking iOS to deliver the notice.
+
+- The Sleep card explains how unreadable minutes affect efficiency and distinguishes an unreadable session from a missing one. Sleep scores are unchanged.
+
+- During learning, a 20% drop in HRV earns 61 points at any usual level. Recalculating earlier days can change Readiness. The established range calculation stays the same.
+
+- An explicit zero-step day now counts in Activity history and the morning note. Readiness progress counts the best-covered single signal. The summary reader refuses scores outside 0 to 100.
+
+- Phone backups now verify the temporary file before replacement and read back the last file before skipping an unchanged backup. Older records without a file digest get a fresh verified copy.
+
+- Turning off Sleep or Steps during an Apple Health export now stops further saves and routine deletions for that kind. The other kind can still finish. Explicit removal still works when sending is off.
 
 ### Added
 

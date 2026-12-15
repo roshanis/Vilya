@@ -3,10 +3,10 @@
 Each score is a weighted mean of component scores; components whose inputs are
 missing are dropped and the remaining weights renormalised.
 
-Version 2 (docs/SCORES.md): Readiness's HRV and resting heart rate contributors compare the
+Version 2.1 (docs/SCORES.md): Readiness's HRV and resting heart rate contributors compare the
 7-night average with the person's normal range (the mean of the 28 nights before that week,
-plus or minus half a standard deviation), and fall back to the version 1 rule (last night
-against the 14-day baseline) until there is enough data. Everything else is version 1.
+plus or minus half a standard deviation), and compare last night with the 14-day baseline
+until there is enough data. Learning HRV uses percentage change from that baseline.
 """
 import math
 from datetime import timedelta
@@ -165,16 +165,9 @@ def activity_score(m: dict) -> dict:
 def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: int | None,
                     ranges: dict | None = None, temp_tol: float | None = None) -> dict:
     """`ranges` is {"hrv": normal_range("hrv", ...), "resting_hr": normal_range("resting_hr", ...)}
-    or None (version 1 only). A kind whose range is established (below, within or above) scores
-    its range points; otherwise its version 1 value is used, unchanged. `temp_tol` is the personal
-    full-marks skin-temperature half-width from `temp_tolerance`, or None to use TEMP_TOL_DEFAULT."""
-    def rel(key, good_dir, span):
-        v, b = body_value(today.get(key)), body_value(baseline.get(key))
-        if v is None or b is None:
-            return None
-        delta = (v - b) * good_dir  # positive = better than baseline
-        return _clamp(85 + delta / span * 15)
-
+    or None. A kind with an established range uses its range points. A learning or absent
+    range uses the 14-day comparison. `temp_tol` is the personal full-marks skin-temperature
+    half-width from `temp_tolerance`, or None to use TEMP_TOL_DEFAULT."""
     temp = None
     if body_value(today.get("temp_night")) is not None and body_value(baseline.get("temp_night")) is not None:
         tol = TEMP_TOL_DEFAULT if temp_tol is None else temp_tol
@@ -187,9 +180,12 @@ def readiness_score(today: dict, baseline: dict, sleep: int | None, prev_steps: 
         else:
             deviation = (0.6 - ratio) if ratio < 0.6 else (ratio - 1.5)
             balance = _clamp(100 - deviation * 60)
-    v1 = {"resting_hr": rel("resting_hr", -1, 3),     # 3 bpm below baseline -> 100
-          "hrv": rel("hrv_night", +1, 5)}              # 5 ms above baseline -> 100
-    part = dict(v1)
+    hr, usual_hr = body_value(today.get("resting_hr")), body_value(baseline.get("resting_hr"))
+    hrv, usual_hrv = body_value(today.get("hrv_night")), body_value(baseline.get("hrv_night"))
+    part = {
+        "resting_hr": _clamp(85 + (usual_hr - hr) / 3 * 15) if hr and usual_hr else None,
+        "hrv": _clamp(85 + (hrv / usual_hrv - 1) * 120) if hrv and usual_hrv else None,
+    }
     if ranges is not None:
         for k in ("hrv", "resting_hr"):
             st = ranges[k]["state"]
@@ -375,7 +371,8 @@ def baseline(history: list[dict]) -> dict:
               and (h[k] >= 0 if k == "steps" else body_value(h[k]) is not None)]
         need = STEPS_MIN_BASELINE_DAYS if k == "steps" else MIN_BASELINE_NIGHTS
         out[k] = sum(xs) / len(xs) if len(xs) >= need else None
-    out["nights"] = sum(1 for h in history if body_value(h.get("resting_hr")) is not None)
+    out["nights"] = max(sum(body_value(h.get(k)) is not None for h in history)
+                        for k in ("resting_hr", "hrv_night", "temp_night"))
     return out
 
 
@@ -436,19 +433,22 @@ def insights(day: dict, body_signals: bool = False) -> dict:
     first sentence like a flagged range."""
     out = {}
     sl, raw = day["sleep"], day.get("sleep_raw")
+    mins = {}
+    for _, s, m in (raw or {}).get("stages", []):
+        if m > 0:  # as in sleep_score (S3)
+            mins[s] = mins.get(s, 0) + m
+    unreadable = any(s not in ("light", "deep", "rem", "awake") for s in mins)
     if sl["score"] is None or not raw:
-        out["sleep"] = "No sleep recorded. Wear the ring overnight and sync in the morning."
+        out["sleep"] = ("The ring recorded a session, but some stages were unreadable and no sleep could be confirmed."
+                        if unreadable else "No sleep recorded. Wear the ring overnight and sync in the morning.")
     else:
-        mins = {}
-        for _, s, m in raw["stages"]:
-            if m > 0:  # as in sleep_score (S3)
-                mins[s] = mins.get(s, 0) + m
         asleep = sum(mins.get(k, 0) for k in ("light", "deep", "rem"))
         weak = sorted(sl["parts"].items(), key=lambda kv: kv[1])[:2]
         total_why = (f"long night ({_hm(asleep)} vs 7\u20139h target)" if asleep > 540
                      else f"short night ({_hm(asleep)} vs 7h+ target)")
         why = {"total": total_why, "rem": f"low REM ({mins.get('rem', 0)} min)",
-               "deep": f"little deep sleep ({mins.get('deep', 0)} min)", "efficiency": "lots of time awake in bed",
+               "deep": f"little deep sleep ({mins.get('deep', 0)} min)",
+               "efficiency": "low sleep efficiency" if unreadable else "lots of time awake in bed",
                "restfulness": "restless night", "timing": "late or irregular bedtime"}
         lows = [why[k] for k, v in weak if v < 80]
         # Never after a night over 9 hours, whichever part is low: REM counts as a share of the time asleep,
@@ -457,6 +457,8 @@ def insights(day: dict, body_signals: bool = False) -> dict:
         out["sleep"] = (f"{_hm(asleep)} asleep. " + ("Held back by " + " and ".join(lows) + "." if lows
                         else "Solid on every contributor.") +
                         (" Aim for an earlier bedtime tonight." if earlier else ""))
+        if unreadable:
+            out["sleep"] += " Efficiency uses the full time in bed, including unreadable minutes."
     r = day["readiness"]
     if r["score"] is None:
         out["readiness"] = "No readiness yet: needs a night of sleep data."
