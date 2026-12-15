@@ -88,11 +88,12 @@ struct ActivityCard: View {
                                           history: history)
     }
 
-    /// Daily step and load target aligned with Readiness, normal-range flags, and body signals (D9).
+    /// Daily step and load target aligned with Readiness, normal-range flags, body signals (D9), and early-warning drift (S12).
     private var dailyTarget: DynamicDailyTarget {
         DynamicDailyTarget.forDay(
             readiness: page.readiness.score,
-            flagged: page.bodySignals || !page.readiness.flagged.isEmpty
+            flagged: page.bodySignals || !page.readiness.flagged.isEmpty,
+            earlyWarning: page.drift != nil
         )
     }
 

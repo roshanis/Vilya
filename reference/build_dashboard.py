@@ -10,6 +10,7 @@ from functools import cache
 from pathlib import Path
 
 import battery_stats
+import body_drift
 import scores
 import store
 
@@ -68,6 +69,12 @@ def _note_body_signals(db, d: date, metrics_for=None) -> bool:
         return False
 
 
+def _ease_off(db, d: date, metrics_for) -> bool:
+    """Whether Readiness's first sentence is capped (never "Good to go."): the morning note's body rule,
+    or the early-warning nudge for the same day, which also says take it easy (promise S12)."""
+    return _note_body_signals(db, d, metrics_for) or body_drift.compute(d, metrics_for) is not None
+
+
 def _stored_values(note: dict):
     """The values the morning step stored with a note, or None when that part of the row is not the
     table the step writes. The note then counts as written from other data; it is never dropped."""
@@ -92,7 +99,7 @@ def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: date
         totals = {}
         for _, stg, m in (sl or {}).get("stages", []):
             totals[stg] = totals.get(stg, 0) + m
-        ins = scores.insights({**r, "sleep_raw": sl}, body_signals=_note_body_signals(db, d, metrics_for))
+        ins = scores.insights({**r, "sleep_raw": sl}, body_signals=_ease_off(db, d, metrics_for))
         rg = r["readiness"].get("ranges") or {}
         out.append({"date": r["date"], "metrics": r["metrics"], "sleep": r["sleep"],
                     "readiness": r["readiness"], "activity": r["activity"], "insights": ins,
