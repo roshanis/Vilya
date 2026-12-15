@@ -440,7 +440,7 @@ def test_no_pin_raises_before_any_scan(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "KNOWN_ID_FILE", tmp_path / ".ring_id")
     monkeypatch.setattr(R, "BleakScanner", _NoScanner)
     with pytest.raises(R.RingNotPinned, match=r"No ring is pinned on this Mac, so it connects to none\..*"
-                                              r"\.venv/bin/python mac/read_connected\.py --pin"):
+                                              r"\.venv/bin/python reference/read_connected\.py --pin"):
         asyncio.run(R.connected_ring())
     assert not (tmp_path / ".ring_id").exists() and not (tmp_path / "ring-pin.local.json").exists()
 
@@ -508,7 +508,7 @@ def test_load_pin_reads_a_good_pin(tmp_path):
 def test_the_pin_check_for_auto_sync_only_reads_the_pin(tmp_path):
     import ast
     import ring_pin
-    source = (REPO / "mac" / "ring_pin.py").read_text()
+    source = (REPO / "reference" / "ring_pin.py").read_text()
     imported = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -530,7 +530,7 @@ def test_the_pin_check_for_auto_sync_only_reads_the_pin(tmp_path):
     assert code == ring_pin.BAD_PIN and said.count("\n") == 1
     assert said.startswith(f"{tmp_path / 'ring-pin.local.json'}: this ring pin cannot be used (it is not a ring pin)")
     assert said.rstrip().endswith("To pin the ring again, run this in Terminal on this Mac: "
-                                  ".venv/bin/python mac/read_connected.py --pin")
+                                  ".venv/bin/python reference/read_connected.py --pin")
     _write_pin(tmp_path / "ring-pin.local.json", _address(7))
     assert run() == (0, "")
 

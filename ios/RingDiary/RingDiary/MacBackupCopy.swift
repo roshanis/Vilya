@@ -28,8 +28,6 @@ enum MacBackupCopy {
 
     /// The copy's own folder in the app's temporary folder starts with this.
     static let folderPrefix = "mac-import-"
-    /// A picked phone backup copied for restore (and unlocked inside RingHistory) uses this prefix.
-    static let restoreFolderPrefix = "phone-restore-"
 
     static func newest(bookmark: Data) -> Result<Copied, Problem> {
         var stale = false
@@ -93,9 +91,8 @@ enum MacBackupCopy {
             break
         }
 
-        TempCopiesOnDisk.removeLeftovers(prefixes: [restoreFolderPrefix, TempCopiesOnDisk.gzipImportPrefix])
         let work = FileManager.default.temporaryDirectory
-            .appendingPathComponent(restoreFolderPrefix + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("phone-restore-" + UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         } catch {

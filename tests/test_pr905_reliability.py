@@ -139,9 +139,7 @@ def test_mac_sync_does_not_set_clock_if_history_read_fails(monkeypatch, tmp_path
 
 def test_ios_reliability_invariants_in_source():
     today = (REPO / "ios" / "RingDiary" / "RingDiary" / "TodayView.swift").read_text(encoding="utf-8")
-    sync_model = "\n".join(
-        p.read_text(encoding="utf-8") for p in sorted((REPO / "ios" / "RingDiary" / "RingDiary").glob("RingSyncModel*.swift"))
-    )
+    sync_model = (REPO / "ios" / "RingDiary" / "RingDiary" / "RingSyncModel.swift").read_text(encoding="utf-8")
     ring_screen = (REPO / "ios" / "RingDiary" / "RingDiary" / "RingScreen.swift").read_text(encoding="utf-8")
 
     # Stale Mac summary uses macTitle in screenTitle (never falls back to "Today" when scrolled).

@@ -25,8 +25,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-if str(REPO / "mac") not in sys.path:
-    sys.path.insert(0, str(REPO / "mac"))
+if str(REPO / "reference") not in sys.path:
+    sys.path.insert(0, str(REPO / "reference"))
 
 import scores as S  # noqa: E402
 

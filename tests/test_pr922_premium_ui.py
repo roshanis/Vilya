@@ -20,7 +20,7 @@ def test_display_polish_core_exists_and_has_no_em_dash():
 
 
 def test_live_sync_stages_and_animations_are_wired():
-    sync_model = "\n".join(p.read_text(encoding="utf-8") for p in sorted(APP.glob("RingSyncModel*.swift")))
+    sync_model = (APP / "RingSyncModel.swift").read_text(encoding="utf-8")
     assert "var syncStageLabel: String? = nil" in sync_model
     assert "static func stageKind(for stage: SyncProgress.Stage)" in sync_model
 

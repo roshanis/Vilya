@@ -193,7 +193,6 @@ struct ScoreHero: View {
     @Environment(\.dynamicTypeSize) var typeSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.redactionReasons) private var redactionReasons
-    private var isHidden: Bool { redactionReasons.contains(.placeholder) }
     @State var noteExpanded = false
     @State var explainer: ExplainerRequest? = nil
     @State var pointsRequest: ScorePointsRequest? = nil
@@ -279,10 +278,8 @@ struct ScoreHero: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spokenLabel)
             .accessibilityActions {
-                if !isHidden {
-                    ForEach(scores) { s in
-                        Button("About \(s.title)") { explain(s) }
-                    }
+                ForEach(scores) { s in
+                    Button("About \(s.title)") { explain(s) }
                 }
             }
             if let line = dayLine {
@@ -309,22 +306,15 @@ struct ScoreHero: View {
             if !vitals.isEmpty {
                 Hairline()
                 VitalStrip(vitals: vitals) { kind in
-                    guard !isHidden else { return }
                     explainer = ExplainerRequest(explainer: Explainer(kind),
                                                  current: vitals.first { $0.kind == kind }?.spoken)
                 }
             }
             if let note {
                 Hairline()
-                if isHidden {
-                    noteView(note)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Morning note hidden")
-                } else {
-                    noteView(note)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Wording.spacedDurations(note.text))
-                }
+                noteView(note)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Wording.spacedDurations(note.text))
             }
             if let calibratingNights {
                 // Its own VoiceOver element: the full calibrating sentence.
@@ -351,12 +341,9 @@ struct ScoreHero: View {
         .sheet(item: $pointsRequest) { r in
             ScorePointsSheet(request: r)
         }
-        // Privacy mode turned on while a sheet is open: the sheet goes too.
+        // Privacy mode turned on while the sheet is open: the sheet goes too.
         .onChange(of: redactionReasons.contains(.placeholder)) { _, hidden in
-            if hidden {
-                pointsRequest = nil
-                explainer = nil
-            }
+            if hidden { pointsRequest = nil }
         }
         .task {
             // Sample mode only: open one card, as a tap would, once the page has settled. Once per launch.
@@ -375,7 +362,7 @@ struct ScoreHero: View {
 
     /// Opens a score's explainer card, with the score it was opened from ("Today: 82 out of 100 · Good").
     private func explain(_ s: HeroScore) {
-        guard !isHidden, let e = Explainer(score: s.title) else { return }
+        guard let e = Explainer(score: s.title) else { return }
         explainer = ExplainerRequest(explainer: e,
                                      current: s.score.map { (score: Int) -> String in
                                          let asOf = s.asOf.map { (time: String) -> String in " · as of " + time } ?? ""
@@ -394,17 +381,15 @@ struct ScoreHero: View {
         Button { explain(s) } label: { label() }
             .buttonStyle(.plain)
             .contextMenu {
-                if !isHidden {
-                    if let comp = comparison(for: s) {
-                        Section(s.title) {
-                            ForEach(comp.lines, id: \.self) { item in
-                                Text(item)
-                            }
+                if let comp = comparison(for: s) {
+                    Section(s.title) {
+                        ForEach(comp.lines, id: \.self) { item in
+                            Text(item)
                         }
-                        Divider()
                     }
-                    Button("About \(s.title)") { explain(s) }
+                    Divider()
                 }
+                Button("About \(s.title)") { explain(s) }
             }
     }
 
@@ -446,10 +431,10 @@ struct ScoreHero: View {
                 .foregroundStyle(Ink.secondary)
             Text(s.score.map(String.init) ?? "–")
                 .font(DashFont.leadNumber)
-                .foregroundStyle((isHidden || s.score == nil) ? Ink.secondary : Ink.primary)
+                .foregroundStyle(s.score == nil ? Ink.secondary : Ink.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .contentTransition(isHidden ? .identity : .numericText())
+                .contentTransition(.numericText())
             bandLine(s)
             Text(line)
                 .font(DashFont.body)
@@ -490,11 +475,11 @@ struct ScoreHero: View {
         return VStack(spacing: 2) {
             Text(steps ?? s.score.map(String.init) ?? "–")
                 .font(DashFont.heroNumber)
-                .foregroundStyle((isHidden || (steps == nil && s.score == nil)) ? Ink.secondary : s.ink)
-                .opacity((!isHidden && steps == nil && s.inProgress) ? inProgressOpacity(colorScheme) : 1)
+                .foregroundStyle(steps == nil && s.score == nil ? Ink.secondary : s.ink)
+                .opacity(steps == nil && s.inProgress ? inProgressOpacity(colorScheme) : 1)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .contentTransition(isHidden ? .identity : .numericText())
+                .contentTransition(.numericText())
             Text(s.title).font(.footnote).foregroundStyle(Ink.secondary)
             if steps != nil {
                 Text(TodayHeroWording.stepsSoFarCaption)
@@ -528,7 +513,7 @@ struct ScoreHero: View {
                 // has just begun.
                 Text(steps)
                     .font(DashFont.heroNumber)
-                    .foregroundStyle(isHidden ? Ink.secondary : s.ink)
+                    .foregroundStyle(s.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             } else {
@@ -566,7 +551,7 @@ struct ScoreHero: View {
     @ViewBuilder private func bandLine(_ s: HeroScore) -> some View {
         let band = Wording.band(s.score)
         HStack(spacing: 3) {
-            if !isHidden && !s.inProgress && (band == .fair || band == .low) {
+            if !s.inProgress && (band == .fair || band == .low) {
                 Image(systemName: "exclamationmark.circle.fill")
                     .imageScale(.small)
                     .foregroundStyle(band == .low ? Status.low : Status.fair)
@@ -616,7 +601,6 @@ struct ScoreHero: View {
 
     /// The rings' one sentence. The calibrating pill and the note are their own elements after it.
     private var spokenLabel: String {
-        guard !isHidden else { return "\(heading). Scores hidden." }
         var parts = [heading]
         for s in scores {
             if s.id != scores.first?.id,
@@ -746,9 +730,6 @@ struct ScoreHeader: View {
     let score: Int?
     let ink: Color
     let label: String
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var isHidden: Bool { redactionReasons.contains(.placeholder) }
 
     var body: some View {
         // At large text sizes the score and band move under the title rather than squeezing it.
@@ -769,7 +750,7 @@ struct ScoreHeader: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(isHidden ? "Hidden" : (score.map { "\($0) out of 100, \(label)" } ?? label))
+        .accessibilityValue(score.map { "\($0) out of 100, \(label)" } ?? label)
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -781,7 +762,7 @@ struct ScoreHeader: View {
         Text(score.map(String.init) ?? "–")
             .font(DashFont.rowNumber)
             .lineLimit(1)
-            .foregroundStyle((isHidden || score == nil) ? Ink.secondary : ink)
+            .foregroundStyle(score == nil ? Ink.secondary : ink)
     }
 
     private var labelText: some View {
@@ -800,9 +781,6 @@ struct ContributorRow: View {
     var inProgress = false
     var note: String?
     @Environment(\.colorScheme) var colorScheme
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var isHidden: Bool { redactionReasons.contains(.placeholder) }
 
     private var barColor: Color {
         if inProgress { return color.opacity(inProgressOpacity(colorScheme)) }
@@ -830,7 +808,7 @@ struct ContributorRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue(isHidden ? "Hidden" : (note.map { "\(value) out of 100. \($0)" } ?? "\(value) out of 100"))
+        .accessibilityValue(note.map { "\(value) out of 100. \($0)" } ?? "\(value) out of 100")
     }
 }
 
@@ -847,9 +825,6 @@ struct LastNightCard: View {
     /// caption2 font is (`NightAxis.labelWidth` at the default size).
     @ScaledMetric(relativeTo: .caption2) var axisLabelWidth: CGFloat = CGFloat(NightAxis.labelWidth)
     @Environment(\.dynamicTypeSize) var typeSize
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var isHidden: Bool { redactionReasons.contains(.placeholder) }
 
     /// A connector between two spans that sit on different rows, so the night reads as one line.
     struct Connector: Identifiable {
@@ -970,7 +945,7 @@ struct LastNightCard: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(TonightBedtime.title)
-        .accessibilityValue(isHidden ? "Hidden" : line.accessibilityValue)
+        .accessibilityValue(line.accessibilityValue)
     }
 
     /// One sentence on when the heart rate came within 2 bpm of its lowest inside the sleep record, or that
@@ -1005,7 +980,7 @@ struct LastNightCard: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sleep debt and regularity")
-        .accessibilityValue(isHidden ? "Hidden" : SleepBalanceWording.spoken(debt: b.debtMinutes, regularity: b.regularity, nights: b.nights))
+        .accessibilityValue(SleepBalanceWording.spoken(debt: b.debtMinutes, regularity: b.regularity, nights: b.nights))
     }
 
     /// "22:59 → 05:35 · 6 h 36 m in bed": the whole night, awake minutes included (the morning note's
@@ -1072,7 +1047,6 @@ struct LastNightCard: View {
                 .accessibilityValue(stagesSummary(night))
             }
             .frame(height: chartHeight)
-            .privacyCoveredChart(height: chartHeight, label: "Sleep stages")
             ChartCaption(DashboardWording.Caption.hypnogram)
         }
     }
@@ -1161,7 +1135,6 @@ struct LastNightCard: View {
                     + (low.map { ". " + DashboardWording.lowestHeartRate($0.value, at: $0.iso) } ?? ""))
             }
             .frame(height: hrHeight)
-            .privacyCoveredChart(height: hrHeight, label: "Overnight heart rate")
             ChartCaption(DashboardWording.Caption.overnightHR)
         }
     }
@@ -1260,9 +1233,7 @@ struct VitalRow: View {
     var isToday = false
     @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
     @Environment(\.dynamicTypeSize) var typeSize
-    @Environment(\.redactionReasons) private var redactionReasons
 
-    private var isHidden: Bool { redactionReasons.contains(.placeholder) }
     private var unitSystem: UnitSystem { UnitSystem.from(raw: unitSystemRaw) }
 
     private var displayValue: Double? {
@@ -1327,9 +1298,8 @@ struct VitalRow: View {
         .padding(.vertical, Space.m)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(k.label)
-        .accessibilityValue(isHidden ? "Hidden"
-            : (displayValue == nil ? missingText
-                : "\(DashboardWording.number(displayValue, decimals: k.decimals)) \(displayUnit). \(comparisonMessage(c)). \(k.why)"))
+        .accessibilityValue(displayValue == nil ? missingText
+            : "\(DashboardWording.number(displayValue, decimals: k.decimals)) \(displayUnit). \(comparisonMessage(c)). \(k.why)")
     }
 
     /// The name with the value on its right; at accessibility sizes, the value under the name.
@@ -1392,7 +1362,7 @@ struct VitalRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.footnote)
-                .foregroundStyle(isHidden ? Ink.secondary : (c.tone == .better ? Status.goodInk : Status.fairInk))
+                .foregroundStyle(c.tone == .better ? Status.goodInk : Status.fairInk)
             case .steady, .none:
                 Text(summary).font(.footnote).foregroundStyle(Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1412,9 +1382,7 @@ struct VitalStrip: View {
     let vitals: [VitalBlock]
     var onTap: (VitalKind) -> Void = { _ in }
     @AppStorage(UnitSystem.storageKey) private var unitSystemRaw = UnitSystem.metric.rawValue
-    @Environment(\.redactionReasons) private var redactionReasons
 
-    private var isHidden: Bool { redactionReasons.contains(.placeholder) }
     private var unitSystem: UnitSystem { UnitSystem.from(raw: unitSystemRaw) }
 
     var body: some View {
@@ -1489,7 +1457,7 @@ struct VitalStrip: View {
                 if let short = shortDelta {
                     Text(short)
                         .font(.footnote.monospacedDigit())
-                        .foregroundStyle(isHidden ? Ink.secondary : Self.toneInk(vital.comparison.tone))
+                        .foregroundStyle(Self.toneInk(vital.comparison.tone))
                         .lineLimit(1)
                 }
             }
@@ -1497,8 +1465,8 @@ struct VitalStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isHidden ? "\(k.label), hidden" : vital.spoken)
-        .accessibilityHint(isHidden ? "" : "Opens a card that explains it.")
+        .accessibilityLabel(vital.spoken)
+        .accessibilityHint("Opens a card that explains it.")
     }
 
     /// The same colours as the Vitals card's comparison: better in green, notable in amber (each with
@@ -1599,7 +1567,8 @@ struct ActivityCard: View {
     private var dailyTarget: DynamicDailyTarget {
         DynamicDailyTarget.forDay(
             readiness: page.readiness.score,
-            flagged: page.bodySignals || !page.readiness.flagged.isEmpty
+            flagged: page.bodySignals || !page.readiness.flagged.isEmpty,
+            earlyWarning: page.drift != nil
         )
     }
 
@@ -1682,7 +1651,6 @@ struct ActivityCard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Steps per hour")
             .accessibilityValue(spoken)
-            .privacyCoveredChart(height: chartHeight, label: "Steps per hour")
             ChartCaption(unsynced == nil ? DashboardWording.Caption.stepsPerHour : DashboardWording.stepsPerHourShaded)
         }
     }
@@ -2041,7 +2009,6 @@ struct SeriesChart: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(title)
                 .accessibilityValue(DashboardWording.rangeSummary(points.map(\.value), unit: unit, decimals: decimals))
-                .privacyCoveredChart(height: chartHeight, label: title)
                 ChartCaption(caption)
             }
         }
@@ -2177,12 +2144,10 @@ struct ScoreTrendRow: View {
                     chart
                         .chartXAxis { dayAxis(days.map(\.label)) }
                         .frame(height: rowHeight + 18)
-                        .privacyCoveredChart(height: rowHeight + 18, label: "\(title) over \(days.count) days")
                 } else {
                     chart
                         .chartXAxis(.hidden)
                         .frame(height: rowHeight)
-                        .privacyCoveredChart(height: rowHeight, label: "\(title) over \(days.count) days")
                 }
             }
         }
@@ -2276,7 +2241,6 @@ struct TrendChart: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(title) over \(days.count) days")
                 .accessibilityValue(DashboardWording.rangeSummary(pts.map(\.y), unit: unit, decimals: decimals))
-                .privacyCoveredChart(height: chartHeight, label: "\(title) over \(days.count) days")
             }
             ChartCaption(caption)
         }
@@ -2342,7 +2306,6 @@ struct StepsTrend: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Steps over \(days.count) days")
                 .accessibilityValue(DashboardWording.rangeSummary(bars.map(\.value), unit: "steps"))
-                .privacyCoveredChart(height: chartHeight, label: "Steps over \(days.count) days")
             }
             ChartCaption(DashboardWording.Caption.stepsTrend)
         }

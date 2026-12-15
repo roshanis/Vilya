@@ -18,7 +18,7 @@ How the scores themselves are worked out is in [SCORES.md](SCORES.md).
 Waiting for their tests: N10, P2, V1-V5, W1. (The next pull requests add them; P2 and V1 to V5 need
 the app on screen.)
 
-Broken today, to be fixed after the owner's OK (each has a test marked as an expected failure, or a
+Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a test marked as an expected failure, or a
 note here until it has one):
 
 - **P4**: the Ambient look is on until you turn it off (`AmbientLook.defaultLook`).
@@ -31,6 +31,24 @@ note here until it has one):
 - **D4**: moving the cached summary out of the settings removes the old copy once the write succeeds,
   without reading the new file back; a summary over the 1 MB read limit would be written, then refused
   when read, and the old copy would be gone.
+- **P2**: Privacy mode covers the text on Today and Trends only. The widget does not follow it (it
+  hides its numbers only on a locked phone, an iPhone setting); VoiceOver still reads the scores,
+  the vitals row, the morning note and the coverage cells; charts, rings and score colours stay
+  visible; tapping a score or vital still opens its explainer with the numbers; and opening Trends
+  marks the week as read while covered. (Found by Antigravity and an outside review, 2026-12-14.)
+- **P1**: switching off "Export steps" (or "Export sleep") stops the next transfer to Apple Health,
+  but a transfer already running finishes sending that kind's days.
+- **D3**: a backup is checked before it is saved, but the next one is skipped when the folder holds
+  a file of the same name and size as the last good copy, without reading that file again; a file
+  damaged in the folder at the same size would count as good.
+- **R3**: the list of nearby rings refuses two that match your pin, but the live search connects to
+  the first signal carrying your ring's address (only a device pretending to be your ring could
+  use this).
+- **S10**: for the first 3 to 20 nights, before the normal range is ready, HRV is compared in plain
+  milliseconds (5 ms below usual costs the same at 25 ms as at 80 ms), so the same 20 % drop scores
+  70 for one person and 37 for another.
+- **S3**: a negative step count for yesterday, or a negative sleep-stage length, is used instead of
+  left out (the ring has never sent one; found by Antigravity).
 
 ## The scores (Sleep, Activity, Readiness)
 
@@ -48,11 +66,9 @@ note here until it has one):
   - with no overnight reading at all, there is no Readiness number;
   - the personal normal range is used only once it has 21 nights in its 28-night window and 3 in
     the last 7, last night one of them.
-- **S5** The phone and the Mac give exactly the same numbers, and both match examples worked out
-  by hand (Sleep 70, Activity 62, Readiness 78; see the tests). Forty random months (some
-  deliberately odd) and six short ones (where Readiness is still learning) are scored on the Mac
-  and saved in `ios/RingKit/Tests/RingScoresTests/Golden/promises.json`; the phone's tests score the
-  same months and must get the same numbers, parts, "still learning" flag and nudge.
+- **S5** The scores match examples worked out by hand (Sleep 70, Activity 62, Readiness 78; see the
+  tests). (That the phone and the Mac give the same numbers is now an internal check, below, not a
+  promise: the owner's choice, 2026-12-14.)
 - **S6** A resting heart rate, HRV or skin temperature of 0, below 0, or not a real number counts
   as missing everywhere: in the scores, in your usual, in the normal range and in the nudge.
 - **S7** A reading from a later day never changes the score or the nudge of an earlier day.
@@ -62,10 +78,13 @@ note here until it has one):
   80 ms, 35.0 and 36.2 °C, an early sleeper and a night owl) get the same points for the same
   change from their own usual.
 - **S11** "Why this score?" shows points that add up exactly to the score, out of 100.
-- **S12** The daily activity target never says "Push day" when your body signals or Readiness say
-  take it easy.
+- **S12** The app never tells you to push when it is also telling you to rest: while the
+  early-warning nudge shows, or your body signals or Readiness say take it easy, the daily activity
+  target never says "Push day" and Readiness never says "Good to go."
 - **S13** "Compared with you" uses the median of your own scores on the 28 days before the day
-  shown. The day itself never counts, and it needs 7 scored days first.
+  shown. The day itself never counts, and it needs 7 scored days first. A day with no step readings
+  at all has no Activity score and is left out: the ring stores nothing for such a day, so the app
+  cannot tell 0 steps from a day the ring was not worn.
 
 (There is no S9. It said a 1-unit change never moved a score much, but a score can jump in rare cases;
 the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Where a score can jump".)
@@ -142,11 +161,20 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 | Promise | Mac (Python) | Phone (Swift) |
 |---|---|---|
 | S1 to S8, S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
-| S8 (the chart), S11 to S13 | | `PromiseDisplayTests` (RingDiaryCore) |
+| S8 (the chart), S11 to S13 | `tests/test_promises_fixed.py` (S12: the nudge caps Readiness's line) | `PromiseDisplayTests` (RingDiaryCore), `PromiseScoreTests.test_S12_…` (the nudge caps Readiness's line) |
 | R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
 | D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4, D5, D7 wording), `PromiseExportTests` (D6) |
 | P1, P3, P4 | `tests/test_promises_safety.py` | |
 
+## Internal checks (not promises)
+
+- **Phone and Mac agree.** Forty random months (some deliberately odd) and six short ones (where
+  Readiness is still learning) are scored on the Mac and saved in
+  `ios/RingKit/Tests/RingScoresTests/Golden/promises.json`; the phone's tests score the same months
+  and must get the same numbers, parts, "still learning" flag and nudge (`PromiseGoldenTests`,
+  `tests/test_promises_fixed.py`). The Mac's Python is the second, independent copy of the maths that
+  catches a slip in either. Until 2026-12-14 this was part of promise S5.
+
 The random months come from `tools/make_promise_golden.py`. After a deliberate change to
-`mac/scores.py` or `mac/body_drift.py`, run it again so the saved months match, and check the phone's copy
+`reference/scores.py` or `reference/body_drift.py`, run it again so the saved months match, and check the phone's copy
 gives the same numbers.

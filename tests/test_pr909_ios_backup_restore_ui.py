@@ -9,7 +9,7 @@ APP = REPO / "ios" / "RingDiary" / "RingDiary"
 def test_phone_backup_restore_uses_coordinated_read_and_no_deletes():
     mac_copy = (APP / "MacBackupCopy.swift").read_text(encoding="utf-8")
     store = (APP / "PhoneRingStore.swift").read_text(encoding="utf-8")
-    model = "\n".join(p.read_text(encoding="utf-8") for p in sorted(APP.glob("RingSyncModel*.swift")))
+    model = (APP / "RingSyncModel.swift").read_text(encoding="utf-8")
     section = (APP / "BackupSection.swift").read_text(encoding="utf-8")
     screen = (APP / "RingScreen.swift").read_text(encoding="utf-8")
 

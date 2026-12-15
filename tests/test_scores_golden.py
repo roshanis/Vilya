@@ -66,8 +66,8 @@ def test_golden_staleness_check_does_not_depend_on_the_c_library():
 # be off in the last bit, and Apple's are (pow(x, 2) != x * x for some x). So the scoring path never
 # uses ** or pow(), and the only log and exp are the normal range's, whose numbers `matches` compares
 # within LIBM_TOLERANCE and whose exact outputs check_range_margins keeps clear of a last-bit change.
-SCORING_PATH = ["mac/scores.py", "mac/build_dashboard.py", "mac/note_facts.py", "mac/store.py", "mac/battery_stats.py",
-                "mac/demo_data.py", "mac/parsers.py", "mac/ingest.py", "tools/make_today_fixture.py",
+SCORING_PATH = ["reference/scores.py", "reference/build_dashboard.py", "reference/note_facts.py", "reference/store.py", "reference/battery_stats.py",
+                "reference/demo_data.py", "reference/parsers.py", "reference/ingest.py", "tools/make_today_fixture.py",
                 "tools/make_screenshot_data.py"]
 PORTABLE_MATH = {"sqrt", "isfinite", "isnan", "isinf", "floor", "ceil", "inf", "nan", "nextafter", "fsum"}
 

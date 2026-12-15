@@ -27,9 +27,9 @@ struct TrendsScreen: View {
         let active: Bool
     }
 
-    /// The week end while the card shows its rows (the week is ready, visible, and has enough days), else nil.
+    /// The week end while the card shows its rows (the week is ready and has enough days), else nil.
     private var shownWeek: String? {
-        guard !privacyMode, let week = dash.week, week.enoughDays, ring.weekSettled(week.weekEnd) else { return nil }
+        guard let week = dash.week, week.enoughDays, ring.weekSettled(week.weekEnd) else { return nil }
         return week.weekEnd
     }
 
@@ -454,9 +454,6 @@ struct DataCoverageCard: View {
     let trends: [TrendDay]
     let throughISO: String
     @State private var selectedCell: CoverageCell? = nil
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var isHidden: Bool { redactionReasons.contains(.placeholder) }
 
     private var grid: CoverageGrid {
         let inputs = trends.map { d in
@@ -506,28 +503,25 @@ struct DataCoverageCard: View {
                                 .gridColumnAlignment(.leading)
                             ForEach(row.cells) { cell in
                                 Button {
-                                    guard !isHidden else { return }
                                     selectedCell = (selectedCell?.id == cell.id) ? nil : cell
                                 } label: {
                                     Circle()
-                                        .fill(isHidden ? Surface.track : dotColor(cell.state))
+                                        .fill(dotColor(cell.state))
                                         .frame(width: 14, height: 14)
                                         .overlay {
-                                            if !isHidden, selectedCell?.id == cell.id {
+                                            if selectedCell?.id == cell.id {
                                                 Circle().stroke(Ink.primary, lineWidth: 1.5)
                                             }
                                         }
                                         .padding(4)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel(isHidden
-                                    ? "\(cell.metric.fullLabel), \(cell.weekdayShort), hidden"
-                                    : "\(cell.metric.fullLabel), \(cell.weekdayShort), \(cell.state.label)")
+                                .accessibilityLabel("\(cell.metric.fullLabel), \(cell.weekdayShort), \(cell.state.label)")
                             }
                         }
                     }
                 }
-                if !isHidden, let cell = selectedCell {
+                if let cell = selectedCell {
                     Text(cell.explanation)
                         .font(DashFont.caption)
                         .foregroundStyle(Ink.primary)
@@ -535,9 +529,6 @@ struct DataCoverageCard: View {
                 } else {
                     ChartCaption("Tap any dot to see what was recorded on that day.")
                 }
-            }
-            .onChange(of: isHidden) { _, hidden in
-                if hidden { selectedCell = nil }
             }
         }
         // The same wellness line as Today's footer: this page holds every night reading's chart.

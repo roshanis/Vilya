@@ -52,10 +52,9 @@ final class PhoneBackupModel: ObservableObject {
 #endif
         folderName = defaults.data(forKey: Key.bookmark) == nil ? nil : (defaults.string(forKey: Key.folderName) ?? "")
         lastBackupAt = state.lastBackupAt
-        // Once per launch, before any backup, import, restore or report share can start: copies of the ring
-        // data or report files left in the app's temporary folder by a run that was stopped midway.
+        // Once per launch, before any backup or Mac import can start: copies of the ring data left in the
+        // app's temporary folder by one that was stopped midway.
         TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)
-        DoctorReportFiles.removeAll()
     }
 
     var hasFolder: Bool { folderName != nil }

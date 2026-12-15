@@ -33,7 +33,7 @@ from datetime import datetime
 from pathlib import Path
 
 import sys
-sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent / "mac"))
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent / "reference"))
 from read_connected import connected_ring, guard_writes  # noqa: E402
 from ring_pin import RingNotPinned, tool_target  # noqa: E402
 from bleak import BleakClient, BleakScanner

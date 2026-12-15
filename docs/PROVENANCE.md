@@ -2,7 +2,7 @@
 
 This note records how the code was written, because that decides how it may be
 licensed. The project is offered under the MIT license. Most of the note is
-about the decoder, `mac/parsers.py`, which turns the ring's replies into numbers.
+about the decoder, `reference/parsers.py`, which turns the ring's replies into numbers.
 
 ## How the decoder was written
 
@@ -50,23 +50,23 @@ The rest of the code was written in the same period as the earlier private
 decoder, while Gadgetbridge's ring support code was being read. What it takes
 from that reading is protocol facts (identifiers, command numbers, request and
 settings bytes, reply layouts), which are also written down in
-`docs/PROTOCOL.md`. The protocol constants in `mac/read_connected.py` were checked
+`docs/PROTOCOL.md`. The protocol constants in `reference/read_connected.py` were checked
 against two Gadgetbridge files: `devices/yawell/ring/YawellRingConstants.java`
 and `YawellRingPacketHandler.java`. The one-line steps summary at the end of
-`mac/read_connected.py` calls `parsers.parse_steps`; `mac/read_connected.py` still
+`reference/read_connected.py` calls `parsers.parse_steps`; `reference/read_connected.py` still
 reads the few bytes of the settings replies itself. `tests/test_parsers.py`
 dates from that period. The expected outputs stored in `tests/vectors/` were
 first produced by the earlier private decoder from generated inputs.
 
 ## Where the protocol knowledge comes from
 
-`mac/parsers.py` was written as the steps above describe, from the two documents. The
+`reference/parsers.py` was written as the steps above describe, from the two documents. The
 protocol facts in those documents come from public work by others and were
 confirmed against this project's own captures from a Colmi R09, with thanks:
 
 - [colmi_r02_client](https://github.com/tahnok/colmi_r02_client) by Wesley
   Ellis (MIT), which this project used as the Python connection layer until
-  2026-12 (`mac/ring_client.py` now sends the same packets directly);
+  2026-12 (`reference/ring_client.py` now sends the same packets directly);
 - [Gadgetbridge](https://gadgetbridge.org/) (AGPL-3.0-or-later): its ring
   support code was read when the earlier private decoder (above) was
   written, and the session that wrote the two documents had read that

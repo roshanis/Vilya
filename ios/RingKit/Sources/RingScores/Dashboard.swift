@@ -75,14 +75,17 @@ public struct DashboardDay: Equatable, Sendable {
         let daily = Scores.daily(day: day, metricsFor: metricsFor)
         let facts = MorningNote.compute(today: day, metricsFor: metricsFor).facts
         let body = facts.bodySignals
+        let drift = BodyDrift.compute(day: day, metricsFor: metricsFor)
+        // The early-warning nudge also says take it easy, so it caps Readiness's line too (promise S12).
         return DashboardDay(scores: daily,
-                            insights: Scores.insights(daily, sleepRecord: daily.metrics.sleep, bodySignals: body),
+                            insights: Scores.insights(daily, sleepRecord: daily.metrics.sleep,
+                                                      bodySignals: body || drift != nil),
                             baseline: DayBaseline.compute(day: day, metricsFor: metricsFor),
                             stageTotals: stageTotals(daily.metrics.sleep?.stages ?? []),
                             hasData: hasData(daily),
                             rangeText: rangeTexts(daily.readiness),
                             bodySignals: body, noteSuggestion: facts.suggestion,
-                            drift: BodyDrift.compute(day: day, metricsFor: metricsFor))
+                            drift: drift)
     }
 
     /// `{k: scores.range_text(k, ranges[k])}` without the kinds that have no line.

@@ -384,6 +384,19 @@ def test_body_signals_both_must_hold(tmp_path, rhr, temp, expected):
                                          "temp_night": temp, "temp_night_usual": 36.0}
 
 
+@pytest.mark.parametrize("usual_temp,tonight", [(34.52, (35.0, 35.04)), (34.6, (35.01, 35.19)),
+                                                (34.63, (35.04, 35.22))])
+def test_body_signals_count_a_rise_exactly_on_the_limit(tmp_path, usual_temp, tonight):
+    """Antigravity's review of PR 90: a rise of exactly 0.5 C can come out a hair short in binary (the
+    night is an average of its samples), so it did not count. It does now, as in the nudge (N8)."""
+    db = _db(tmp_path)
+    add_prior(db, DAY_B, 14, body=(50, usual_temp))
+    s = add_night(db, DAY_B, "23:00", 435)
+    add_body(db, s, 55, tonight[0])
+    store.upsert_series(db, "temp", [(s + timedelta(minutes=90), tonight[1])])
+    assert nf.compute(db, DAY_B)["facts"]["body_signals"] is True
+
+
 def test_body_signals_day(tmp_path):
     b = nf.compute(_body_db(tmp_path, 14, 56, 36.6, minutes=300), DAY_B)   # short night as well
     assert b["facts"]["body_signals"] is True

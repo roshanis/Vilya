@@ -374,17 +374,17 @@ def test_health_export_runs_only_in_the_foreground():
             assert word not in code, f"{path.name}: {word}"
     users = sorted(p.name for p in APP_DIR.glob("*.swift") if "beginBackgroundTask" in _swift(p))
     # The sync and the gesture test, as before, and the home screen widget's short "Ring summary" after a sync.
-    assert users == ["BackgroundGrace.swift", "RingSyncModel+NearbyAndGesture.swift", "RingSyncModel+Sync.swift"]
+    assert users == ["BackgroundGrace.swift", "RingSyncModel.swift"]
     # BackgroundGrace hands background time to whoever calls it: only the sync's end asks for it.
     graces = sorted(p.name for p in (ROOT / "ios" / "RingDiary").rglob("*.swift")
                     if "BackgroundGrace.begin(" in _swift(p))
-    assert graces == ["RingSyncModel+Sync.swift"]
+    assert graces == ["RingSyncModel.swift"]
     # The triggers: a sync ended, the app became active, an import from the Mac ended. The policy decides.
-    sync = _sync_model_swift()
+    sync = _swift(SYNC_MODEL)
     for trigger in (".syncEnded", ".appActive", ".importEnded"):
         assert f"HealthExportModel.shared.trigger({trigger})" in sync, trigger
     callers = sorted(p.name for p in APP_DIR.glob("*.swift") if "HealthExportModel.shared.trigger(" in _swift(p))
-    assert callers == ["RingSyncModel+Backups.swift", "RingSyncModel+Sync.swift", "RingSyncModel.swift"]
+    assert callers == ["RingSyncModel.swift"]
     # The export reads the phone's data only through the store's busy-checked read.
     assert "store.healthSource(window:" in runner
     store = _swift(APP_DIR / "PhoneRingStore.swift")
@@ -435,11 +435,6 @@ GUARD_TYPES = SOURCES / "RingGuard" / "GuardTypes.swift"
 APP_ROOT = ROOT / "ios" / "RingDiary"
 GESTURE_PAGE = APP_DIR / "GestureTestPage.swift"
 SYNC_MODEL = APP_DIR / "RingSyncModel.swift"
-SYNC_MODEL_FILES = set(APP_DIR.glob("RingSyncModel*.swift"))
-
-
-def _sync_model_swift() -> str:
-    return "\n".join(_swift(p) for p in sorted(SYNC_MODEL_FILES))
 # Code that names gesture access at all: the type, an argument or label named `gesture`, a write to the
 # field, or a key path to it. Only the guard's own types and the gesture test run may hold such code.
 _GESTURE_ACCESS_FORMS = r"\bGestureAccess\b|\bgesture\s*:|\.gesture\s*=[^=]|\\[\w.]*\.gesture\b"
@@ -589,7 +584,7 @@ _LINK_OR_SYNC = re.compile(r"makeLink\(|\blink\??\.|\.sync\(|\brunSync\(|armPend
 
 
 def test_every_ring_user_in_the_app_checks_the_gesture_test_lock():
-    code = _sync_model_swift()
+    code = _swift(SYNC_MODEL)
     for name, rule in (("findRing", "mayFindRing"), ("ringCameIntoRange", "mayUsePendingConnect"),
                        ("runSync", "maySync"), ("armIfDue", "mayUsePendingConnect")):
         start, end = _function_body(code, name)
@@ -609,14 +604,14 @@ def test_every_ring_user_in_the_app_checks_the_gesture_test_lock():
 def test_syncs_and_the_pending_connect_start_only_behind_the_lock():
     # A sync is started only in runSync, the pending connect armed only in armIfDue and a search started only
     # in findRing: the functions that check the lock above.
-    code = _sync_model_swift()
+    code = _swift(SYNC_MODEL)
     for call, owner in ((r"\.sync\(\s*link\s*:", "runSync"), (r"\bsyncTask\s*=\s*Task\b", "runSync"),
                         (r"\barmPendingConnect\(", "armIfDue"), (r"\bscanForCandidates\(", "findRing")):
         start, end = _function_body(code, owner)
         places = [m.start() for m in re.finditer(call, code)]
         assert len(places) == 1 and start < places[0] < end, call
         for path in _all_swift(APP_ROOT):
-            if path not in SYNC_MODEL_FILES:
+            if path != SYNC_MODEL:
                 assert not re.search(call, _swift(path)), (call, path.name)
 
 
@@ -923,7 +918,7 @@ def _check_exclusive_link_use_guards(code: str):
 
 
 def test_every_ring_user_in_the_app_checks_exclusive_link_use():
-    code = _sync_model_swift()
+    code = _swift(SYNC_MODEL)
     flagged = {number for number, _, gated in _flag_blocks(code, "RING_GESTURE_TEST") if gated}
     _check_exclusive_link_use_guards(code)
     # In ringCameIntoRange it is the first line, before the let-go that would drop a page's connection.
@@ -958,7 +953,7 @@ def test_every_ring_user_in_the_app_checks_exclusive_link_use():
         < rest.index("runSync(userActive: true)") \
         < rest.index("UIApplication.shared.applicationState == .active") < rest.index("syncAsOnOpening()") \
         < rest.index("planAutomaticSync()", rest.index("syncAsOnOpening()"))
-    assert "@Published var exclusiveLinkUse = false" in code
+    assert "@Published private(set) var exclusiveLinkUse = false" in code
     assert _line_of(code, code.index("var exclusiveLinkUse = false")) not in flagged
     # startNearby's first guard starts with the shared rule, as a condition of its own; the gesture test's lock
     # knows about the page.
@@ -969,7 +964,7 @@ def test_every_ring_user_in_the_app_checks_exclusive_link_use():
                      r"gestureTest != nil,\s*exclusiveLinkUse: exclusiveLinkUse\)", code)
     # No other app file sets it, or calls what only the model may call.
     for path in _all_swift(APP_ROOT):
-        if path not in SYNC_MODEL_FILES:
+        if path != SYNC_MODEL:
             assert not re.search(r"\bexclusiveLinkUse\s*=|\bendExclusiveUse\(|\bsyncNowAsked\b", _swift(path)), path.name
     # Choose my ring's button is disabled while a page holds the link: findRing would return without a word.
     settings = _swift(APP_DIR / "RingSettingsSection.swift")
@@ -978,13 +973,13 @@ def test_every_ring_user_in_the_app_checks_exclusive_link_use():
 
 
 def test_ring_nearby_starts_in_one_place():
-    code = _sync_model_swift()
+    code = _swift(SYNC_MODEL)
     start, end = _function_body(code, "startNearby")
     session = code[start:end]
     # The run is made only here, over the model's one link, and only after the checks.
     for path in _all_swift(APP_ROOT):
         uses = len(re.findall(r"\bNearbyCheckRun\(", _swift(path)))
-        assert uses == (1 if path.name == "RingSyncModel+NearbyAndGesture.swift" else 0), path.name
+        assert uses == (1 if path == SYNC_MODEL else 0), path.name
     assert session.count("NearbyCheckRun(link: link)") == 1
     assert session.index("let link = makeLink()") < session.index("NearbyCheckRun(link: link)")
     assert session.index("guard NearbyPolicy.mayStart(") < session.index("exclusiveLinkUse = true") \
@@ -1007,7 +1002,7 @@ def test_ring_nearby_starts_in_one_place():
     assert len(offs) == 2
     assert any(start < at < end for at in offs) and any(expiry[0] < at < expiry[1] for at in offs)
     for path in _all_swift(APP_ROOT):
-        if path not in SYNC_MODEL_FILES:
+        if path != SYNC_MODEL:
             assert "isIdleTimerDisabled" not in _swift(path), path.name
     # Always at the end: the screen, the background time, the link given back, after the run returned.
     end_path = session[session.index("let result = await task.value"):]
@@ -1044,13 +1039,10 @@ def test_ring_nearby_starts_in_one_place():
     assert len(re.findall(r"\blastNearbyEnd = ", code)) == 3   # cleared at a start, set at the end, forgotten
     start, end = _function_body(code, "forgetLastNearbyEnd")
     assert re.fullmatch(r"\{\s*guard nearbyRun == nil else \{ return \}\s*lastNearbyEnd = nil\s*\}", code[start:end])
-    assert "@Published var lastNearbyEnd: NearbyEnd? = nil" in code
-    for path in _all_swift(APP_ROOT):
-        if path not in SYNC_MODEL_FILES:
-            assert not re.search(r"\blastNearbyEnd\s*=", _swift(path)), path.name
+    assert "@Published private(set) var lastNearbyEnd: NearbyEnd? = nil" in code
     for path in _all_swift(APP_ROOT):
         assert not re.search(r"\bNearbyOutcome\b|\bnearbyOutcome\b", _swift(path)), path.name
-    for path in (*sorted(SYNC_MODEL_FILES), NEARBY_PAGE):
+    for path in (SYNC_MODEL, NEARBY_PAGE):
         assert ".refused" not in _swift(path), path.name
     # Stop cancels the run and its task, nothing more; the session's own end lets the ring go.
     start, end = _function_body(code, "cancelNearby")
@@ -1101,16 +1093,16 @@ def _bluetooth_off_literals(link: str, model: str) -> tuple[list[str], list[str]
 def test_ring_nearby_knows_bluetooth_is_off_by_the_links_own_words():
     # The model recognises a powered-off Bluetooth by the error's text: that text must be the very one the
     # link returns for .poweredOff, or a session ended by Bluetooth being off would say "couldn't reach".
-    given, matched = _bluetooth_off_literals(_swift(CB_LINK), _sync_model_swift())
+    given, matched = _bluetooth_off_literals(_swift(CB_LINK), _swift(SYNC_MODEL))
     assert len(given) == 1 and len(matched) == 1
     assert matched[0] == given[0]
 
 
 def test_ring_nearbys_session_count_uses_one_key():
-    code = _sync_model_swift()
+    code = _swift(SYNC_MODEL)
     assert re.findall(r'"nearby\.[\w.]*"', code) == ['"nearby.sessions"']
     for path in _all_swift(APP_ROOT):
-        if path not in SYNC_MODEL_FILES:
+        if path != SYNC_MODEL:
             assert "nearby.sessions" not in path.read_text(), path.name
     start, end = _function_body(code, "nearbySessionsLeft")
     assert "NearbyPolicy.sessionsLeft(stored: storedNearbySessions(), today: Self.nearbyToday())" in code[start:end]

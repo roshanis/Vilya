@@ -201,8 +201,8 @@ def test_the_weekly_notification_has_no_numbers():
         assert not re.search(r"\d", text), f"WeekReminder.{name}: {text!r}"
         assert "\\(" not in text, f"WeekReminder.{name} is built from values: {text!r}"
     # The app's Monday notification takes its words from there, and removes only its own pending requests.
-    model = "\n".join(_code(p) for p in sorted(APP.glob("RingSyncModel*.swift")))
-    plan = model[model.index("func planWeekReminders() {"):]
+    model = _code(APP / "RingSyncModel.swift")
+    plan = model[model.index("private func planWeekReminders() {"):]
     plan = plan[:plan.index("\n    }\n")]
     assert re.search(r"content\.title = WeekReminder\.title[ \t]*\n", plan)
     assert re.search(r"content\.body = WeekReminder\.body[ \t]*\n", plan)
@@ -259,7 +259,7 @@ def test_a_tap_on_the_monday_notification_opens_trends_and_nothing_else():
         "case DriftNotice.category: "
         "Task { @MainActor in RingSyncModel.shared.requestedTab = .today } "
         "default: return } }")
-    model = "\n".join(_code(p) for p in sorted(APP.glob("RingSyncModel*.swift")))
+    model = _code(APP / "RingSyncModel.swift")
     assert model.count("categoryIdentifier") == 2
     assert "content.categoryIdentifier = WeekReminder.category\n" in model
     assert "content.categoryIdentifier = DriftNotice.category\n" in model
