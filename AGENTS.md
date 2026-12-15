@@ -45,6 +45,15 @@ and to every pull request, however small:
 
 A pull request without these is sent back or reworked before it merges.
 
+## Design principles
+
+Apply the [core design principles](docs/ARCHITECTURE.md#core-design-principles)
+to every feature. When designing or reviewing a change, check whether it
+uses anxiety to bring people back, creates dependency, encourages compulsive
+checking or pressures people to stay longer. Reject designs that do any of these.
+
+For AI features, also apply the [on-device AI principles](docs/ARCHITECTURE.md#on-device-ai-principles).
+
 ## Promises
 
 `docs/PROMISES.md` lists the rules Raavu must always keep (for example
