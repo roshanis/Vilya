@@ -25,6 +25,7 @@ KEPT = [
     "roshiring....",
     'legacyURLSchemes: Set<String> = ["roshiring"]',  # a widget placed before the rename keeps its old link
     "roshiring://",                     # tests of that old link
+    "https://github.com/roshanis/vilya/fhir/measure",  # FHIR code system: reports keep one key
 ]
 SKIP = {"tests/test_product_name.py"}
 
@@ -82,6 +83,8 @@ def test_stored_names_keep_their_old_spelling():
     assert 'prefix = "roshiring."' in health
     widget = (REPO / "ios/RingDiaryCore/Sources/RingDiaryCore/Widget.swift").read_text()
     assert 'legacyURLSchemes: Set<String> = ["roshiring"]' in widget
+    fhir = (REPO / "ios/RingKit/Sources/RingReport/FHIRReport.swift").read_text()
+    assert 'localSystem = "https://github.com/roshanis/vilya/fhir/measure"' in fhir
     assert 'kSecAttrLabel as String: "Raavu backup key"' in keychain  # the label is shown nowhere and not searched on
 
 
