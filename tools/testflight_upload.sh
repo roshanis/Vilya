@@ -8,9 +8,10 @@
 #
 # What it does:
 #   1. Checks ios/RingDiary/Config/Local.xcconfig (git-ignored) has a team and a bundle id. The team id
-#      is never printed. TestFlight needs the paid team and the bundle id the phones already use.
+#      is never printed (it is masked as X in error lines); the full logs in the work folder keep it and
+#      stay on this Mac. TestFlight needs the paid team and the bundle id the phones already use.
 #   2. Fetches origin/main and stops unless HEAD is exactly origin/main, so only merged code ships.
-#   3. Copies HEAD with `git archive` into a new folder under /tmp (uncommitted changes never ship),
+#   3. Copies HEAD with `git archive` into a new folder in the temporary folder (uncommitted changes never ship),
 #      with Local.xcconfig beside it.
 #   4. Archives the Release build. The build number is the UTC time (YYYYMMDDHHMM): it only goes up,
 #      which App Store Connect needs. Two runs in the same minute get the same number and App Store
@@ -40,8 +41,12 @@ if [ ! -f "$LOCAL" ]; then
   exit 1
 fi
 # The last plain line of each wins, as in an xcconfig file.
-TEAM="$(sed -n 's/^DEVELOPMENT_TEAM *= *\([A-Z0-9]*\) *$/\1/p' "$LOCAL" | tail -1)"
-BUNDLE="$(sed -n 's/^RING_BUNDLE_ID *= *\([^ ]*\) *$/\1/p' "$LOCAL" | tail -1)"
+# Leading spaces, a trailing // comment and Windows line ends are allowed, as in any xcconfig file.
+setting() {
+  tr -d '\r' < "$LOCAL" | sed -n "s|^[[:space:]]*$1[[:space:]]*=[[:space:]]*\\([^[:space:]/]*\\)[[:space:]]*\\(//.*\\)\\{0,1\\}\$|\\1|p" | tail -1
+}
+TEAM="$(setting DEVELOPMENT_TEAM)"
+BUNDLE="$(setting RING_BUNDLE_ID)"
 if ! [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
   echo "Local.xcconfig has no DEVELOPMENT_TEAM of 10 letters and digits. Nothing was built." >&2
   exit 1
@@ -64,14 +69,15 @@ fi
 SHA="$(git rev-parse --short HEAD)"
 
 BUILD="$(date -u +%Y%m%d%H%M)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/roshi-testflight-$BUILD.XXXXXX")"
+TMP="${TMPDIR:-/tmp}"
+WORK="$(mktemp -d "${TMP%/}/roshi-testflight-$BUILD.XXXXXX")"
 git archive HEAD | tar -x -C "$WORK"
 cp "$LOCAL" "$WORK/ios/RingDiary/Config/Local.xcconfig"
 
 VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION = \(.*\);$/\1/p' \
   "$WORK/ios/RingDiary/RingDiary.xcodeproj/project.pbxproj" | sort -u)"
-if [ "$(printf '%s\n' "$VERSION" | wc -l | tr -d ' ')" != "1" ]; then
-  echo "The project has more than one MARKETING_VERSION. Nothing was built." >&2
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "The project needs one MARKETING_VERSION of three numbers (found: ${VERSION:-none}). Nothing was built." >&2
   exit 1
 fi
 

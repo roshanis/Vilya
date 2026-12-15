@@ -28,6 +28,7 @@ for ((i=1; i<=$#; i++)); do
   if [ "${!i}" = "-exportOptionsPlist" ]; then j=$((i+1)); cp "${!j}" "$CALLS_DIR/ExportOptions.plist"; fi
 done
 if [ -n "${STUB_FAIL:-}" ]; then echo "error: signing failed for team ZZTEAM0001"; exit 65; fi
+if [ -n "${STUB_FAIL_EXPORT:-}" ] && [ "$1" = "-exportArchive" ]; then echo "error: export for ZZTEAM0001 refused"; exit 70; fi
 exit 0
 """
 
@@ -39,7 +40,8 @@ def _git(cwd, *args):
 
 
 @pytest.fixture
-def repo(tmp_path):
+def repo(tmp_path, request):
+    versions = getattr(request, "param", "\t\t\t\tMARKETING_VERSION = 0.3.0;\n" * 2)
     origin = tmp_path / "origin.git"
     work = tmp_path / "work"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
@@ -47,7 +49,7 @@ def repo(tmp_path):
     shutil.copy(SCRIPT, work / "tools" / "testflight_upload.sh")
     proj = work / "ios" / "RingDiary" / "RingDiary.xcodeproj"
     proj.mkdir(parents=True)
-    (proj / "project.pbxproj").write_text("\t\t\t\tMARKETING_VERSION = 0.3.0;\n" * 2)
+    (proj / "project.pbxproj").write_text(versions)
     (work / ".gitignore").write_text("ios/RingDiary/Config/Local.xcconfig\n")
     (work / "ios" / "RingDiary" / "Config").mkdir()
     (work / "ios" / "RingDiary" / "Config" / "Shared.xcconfig").write_text("#include? \"Local.xcconfig\"\n")
@@ -152,6 +154,33 @@ def test_a_failed_archive_never_prints_the_team(repo):
     assert out.returncode == 1 and "The archive failed" in out.stderr
     assert TEAM not in out.stdout + out.stderr and "team X" in out.stderr
     assert len(_calls(repo)) == 1            # no export, so no upload
+
+
+def test_local_config_with_spaces_and_comments_is_read(repo):
+    (repo[0] / "ios" / "RingDiary" / "Config" / "Local.xcconfig").write_text(
+        f"// made by the tool\r\n  DEVELOPMENT_TEAM = CHANGE-ME\r\n\tDEVELOPMENT_TEAM = {TEAM}   // the paid team\r\n"
+        f"RING_BUNDLE_ID = {BUNDLE} // never change\r\n")
+    out = _run(repo)
+    assert out.returncode == 0, out.stderr
+    assert plistlib.loads((repo[2] / "ExportOptions.plist").read_bytes())["teamID"] == TEAM
+
+
+@pytest.mark.parametrize("repo", ["// no version here\n",
+                                  "\tMARKETING_VERSION = 0.3.0;\n\tMARKETING_VERSION = 0.2.0;\n",
+                                  "\tMARKETING_VERSION = 0.3;\n"], indirect=True)
+def test_a_missing_or_unclear_version_builds_nothing(repo):
+    _local(repo[0])
+    out = _run(repo, "--upload")
+    assert out.returncode == 1 and "MARKETING_VERSION" in out.stderr
+    assert _calls(repo) == []
+
+
+def test_a_failed_export_never_prints_the_team_and_uploads_nothing(repo):
+    _local(repo[0])
+    out = _run(repo, "--upload", STUB_FAIL_EXPORT="1")
+    assert out.returncode == 1 and "The export failed" in out.stderr
+    assert TEAM not in out.stdout + out.stderr and "export for X refused" in out.stderr
+    assert "UPLOADED" not in out.stdout
 
 
 def test_the_app_says_it_uses_only_the_systems_encryption():
