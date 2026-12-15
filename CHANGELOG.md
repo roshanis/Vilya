@@ -6,11 +6,15 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Added
 
+- Documentation: added [docs/FAQ.md](docs/FAQ.md) (linked from `README.md`) answering common questions on measured/estimated iPhone storage growth (504 sample rows/day at 30-min HR, 744 at 5-min HR, plus 1-year synthetic measurements), encrypted backup size and recovery caveats (iCloud Keychain key, `ring.db` scope, non-pruning), raw-packet storage, privacy defaults, ring switching, supported hardware, and fixed vs. own-history score targets. Verified by `tests/test_faq_docs.py`.
+- RingKit tests: added `ThreeYearPerformanceTests` (`ios/RingKit/Tests/RingKitTests/ThreeYearPerformanceTests.swift`) checking `EXPLAIN QUERY PLAN` index usage and benchmarking cold Today load, 90-day and 365-day Trends, full gzipped + locked backup size/time, and raw-packet `reparse()` against a deterministic 1,095-day (3-year) synthetic SQLite database. No app code, scores, or ring commands changed.
 - `docs/BUILD-FAQ.md`: short questions and answers about the app and how it was built (the ring, the coding agents and their rules, the principles, install, storage, what went wrong, what is next). Documentation only; no code, score or ring command changes. `tests/test_build_faq_doc.py` checks it is linked from the README and agrees with the rule files.
 
 ### Changed
 
 - iPhone app (refactor, no behaviour change): split `DashboardCards.swift` (2,518 lines) into 7 focused view files (`DashboardCards.swift`, `LastNightCard.swift`, `VitalsCards.swift`, `ActivityAndDayCards.swift`, `DailyTagsCard.swift`, `TrendCards.swift`, `BatteryHistoryCard.swift`) and split `TodayView.swift` (1,264 lines) into 3 focused view files (`TodayView.swift`, `TodayMacSummaryViews.swift`, `TodaySubcards.swift`), carrying over `LastNightCard.drawnEnd(_:in:)` from `main`. Updated the Swift-source invariant tests to search across app Swift files rather than hardcoding moved filenames. No ring commands, storage, UI behaviour, or scores changed.
+- Repository layout: the `mac/` folder is now `reference/` ([Mac trim 3/3]). Most of it is the reference copy the iPhone app's Swift is tested against, not a Mac app, and the name now says so. Nothing inside changed; every path in the scripts, tools, tests, golden makers and documents was updated, and `./vilya` works as before. A checkout that still has a `mac/` folder of its own (files not in git) keeps it untouched.
+- Documentation: updated `docs/IPHONE.md`, `docs/PRIVACY.md`, and `ios/RingKit/README.md` to match current behavior (fixed stale claims that `mac/ring_sync.py` sets the clock before reading history, that the phone restore screen and owner mode are not built yet, and removed the dead `IPHONE-PLAN.md` reference; documented restore confirmation-before-file-picker order and clock + optional sensor-preference writes vs steps-only syncs; added `CZlib`, `DataExport`, `TempExport`, and `RingReport` dependencies to `ios/RingKit/README.md`; added early-warning notice settings and per-kind sleep/steps Health export switches to `docs/PRIVACY.md` and `docs/IPHONE.md`). Added `tests/test_iphone_ringkit_docs.py`.
 
 ## 0.2.0 - 2026-12-14
 

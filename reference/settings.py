@@ -38,7 +38,7 @@ import tempfile
 from pathlib import Path
 
 _HERE_DIR = Path(__file__).resolve().parent
-HERE = _HERE_DIR.parent if _HERE_DIR.name == "mac" else _HERE_DIR
+HERE = _HERE_DIR.parent if _HERE_DIR.name == "reference" else _HERE_DIR
 SETTINGS_FILE = HERE / "settings.local.json"
 
 # Logging profile (2026-11-14). HR every 30 min still gives ~12 overnight readings for resting HR.

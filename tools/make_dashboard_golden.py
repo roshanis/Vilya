@@ -56,7 +56,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "mac"))
+sys.path.insert(0, str(REPO / "reference"))
 sys.path.insert(0, str(REPO / "tools"))
 
 import battery_stats  # noqa: E402

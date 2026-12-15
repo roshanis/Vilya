@@ -6,7 +6,7 @@ raw_packets so parsers can be fixed and re-run later (`--reparse`).
 
 The ring clock is set to local wall time, so all ring timestamps are local.
 
-Run from Terminal.app (Bluetooth): .venv/bin/python mac/ring_sync.py
+Run from Terminal.app (Bluetooth): .venv/bin/python reference/ring_sync.py
 """
 import argparse
 import asyncio

@@ -49,11 +49,11 @@ The iPhone app is the product and works without a Mac. The Python side is kept a
 
 | Path | Role |
 |---|---|
-| `mac/read_connected.py`, `mac/ring_pin.py`, `mac/ring_guard.py`, `mac/ring_sync.py` | macOS BLE discovery, pinning, write guard, and sync loop |
-| `mac/parsers.py`, `mac/ingest.py`, `mac/store.py` | Packet decoders, raw-packet replay, and SQLite schema/queries |
-| `mac/scores.py`, `mac/body_drift.py`, `mac/battery_stats.py`, `mac/note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
-| `mac/build_dashboard.py` | The dashboard's numbers (`build_data`, `day_baseline`, `today_payload`), the reference for the phone's Today and Trends |
-| `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `mac/settings.py`, `mac/vilya.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./vilya` command |
+| `reference/read_connected.py`, `reference/ring_pin.py`, `reference/ring_guard.py`, `reference/ring_sync.py` | macOS BLE discovery, pinning, write guard, and sync loop |
+| `reference/parsers.py`, `reference/ingest.py`, `reference/store.py` | Packet decoders, raw-packet replay, and SQLite schema/queries |
+| `reference/scores.py`, `reference/body_drift.py`, `reference/battery_stats.py`, `reference/note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
+| `reference/build_dashboard.py` | The dashboard's numbers (`build_data`, `day_baseline`, `today_payload`), the reference for the phone's Today and Trends |
+| `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `reference/settings.py`, `reference/vilya.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./vilya` command |
 | `ios/RingKit/` | Cross-platform Swift package (builds and tests on both Linux CI and macOS/iOS): `RingTime`, `RingProtocol`, `RingGuard`, `RingDecode`, `RingStore`, `RingIngest`, `RingScores`, `RingSync`, `RingHealth`, `RingReport` |
 | `ios/RingDiaryCore/` | Pure Swift core for the iPhone app: `today.json` decoding, wording rules, backup state, tags, weekly review, widget snapshot |
 | `ios/RingDiary/` | SwiftUI iPhone app (`RingDiary`, with Today and dashboard views split across `TodayView.swift`, `TodayMacSummaryViews.swift`, `TodaySubcards.swift`, `DashboardCards.swift`, `LastNightCard.swift`, `VitalsCards.swift`, `ActivityAndDayCards.swift`, `DailyTagsCard.swift`, `TrendCards.swift`, and `BatteryHistoryCard.swift`) and home-screen widget extension (`RingWidget`) |
@@ -93,4 +93,5 @@ swift test --package-path ios/RingDiaryCore
 ## Database and backup storage
 
 - `ring.db` uses `WITHOUT ROWID` on `samples(kind, ts)` (removing redundant primary-key index storage) and stores `raw_packets.hex` as compact binary `BLOB`s while staying backward-compatible with legacy hex-text rows.
+- `ThreeYearPerformanceTests` (`ios/RingKit/Tests/RingKitTests/ThreeYearPerformanceTests.swift`) builds a 1,095-day synthetic SQLite database once per test run to verify `EXPLAIN QUERY PLAN` index usage (no full-table scans) and time cold Today, 90-day and 365-day Trends, backup + gzip + lock, and `reparse()`.
 - Backups are never plain file copies: the Mac uses `sqlite3 ... "VACUUM INTO ..."`, checks `PRAGMA integrity_check`, compresses deterministically with `gzip -n`, verifies with `gzip -t`, and skips writing when unchanged. The iPhone uses `sqlite3_backup_init`, checks integrity and ring tables, streams gzip via `zlib`, verifies the decompressed SHA-256, seals the archive with AES-256-GCM using a 256-bit key in iCloud Keychain (`BackupLock`), and writes atomically through a temporary name.

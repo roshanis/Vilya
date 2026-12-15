@@ -4,7 +4,7 @@ This is not a medical device. It is a hobby project. The numbers it shows are wh
 
 ## The decoder
 
-The decoder (`mac/parsers.py`, mirrored in `ios/RingKit/Sources/RingDecode`) was written from two documents in this repository, `PROTOCOL.md` and `PARSER-INTERFACE.md`, by AI coding agents that were not shown any other project's decoder code. [PROVENANCE.md](PROVENANCE.md) records how. It has passed this repository's tests and synthetic test vectors. It was also checked against real data from the one ring tested: a private set of real replies, and a full re-decode of a real database that matched the earlier decoder row for row. That shows the decoding is consistent. It does not show that the ring's readings are accurate. Because the raw replies are stored, data can be decoded again with `RingHistory.reparse()` on iPhone or `mac/ring_sync.py --reparse` on Mac when the decoder changes.
+The decoder (`reference/parsers.py`, mirrored in `ios/RingKit/Sources/RingDecode`) was written from two documents in this repository, `PROTOCOL.md` and `PARSER-INTERFACE.md`, by AI coding agents that were not shown any other project's decoder code. [PROVENANCE.md](PROVENANCE.md) records how. It has passed this repository's tests and synthetic test vectors. It was also checked against real data from the one ring tested: a private set of real replies, and a full re-decode of a real database that matched the earlier decoder row for row. That shows the decoding is consistent. It does not show that the ring's readings are accurate. Because the raw replies are stored, data can be decoded again with `RingHistory.reparse()` on iPhone or `reference/ring_sync.py --reparse` on Mac when the decoder changes.
 
 ## What each number is
 
@@ -45,7 +45,7 @@ All times are the ring's own clock, which the iPhone app sets to the phone's loc
 
 ## The morning note
 
-The morning note is made from a few facts that `NoteFacts` (and the reference `mac/note_facts.py`) computes. When optional on-device Apple Intelligence wording is turned on in the iPhone app (`AppleNoteWriter`), the model only joins fixed phrases into sentences. Every number and every comparison is worked out by this project's code.
+The morning note is made from a few facts that `NoteFacts` (and the reference `reference/note_facts.py`) computes. When optional on-device Apple Intelligence wording is turned on in the iPhone app (`AppleNoteWriter`), the model only joins fixed phrases into sentences. Every number and every comparison is worked out by this project's code.
 
 - **Sleep record** in the note is the ring's sleep record from start to end, including any time awake inside it, so the note calls it a sleep record and not time asleep. It is not the "Asleep" total on the dashboard, which adds up the firmware's sleep stages. The note does not use sleep stages, because they may be unreliable.
 - **A valid night** is a sleep record of 3 to 16 hours.
