@@ -987,4 +987,13 @@ final class WidgetShareTests: XCTestCase {
         XCTAssertEqual(WidgetShare.fileName, "widget.json")
         XCTAssertEqual(WidgetShare.extensionSuffix, ".widget")
     }
+
+    func testAWidgetLinkFromBeforeTheRenameStillOpensItsDay() {
+        let old = URL(string: "roshiring://today?day=2026-11-18")!
+        XCTAssertTrue(WidgetShare.opensToday(old))
+        XCTAssertEqual(WidgetShare.requestedDay(old), "2026-11-18")
+        XCTAssertTrue(WidgetShare.opensToday(URL(string: "roshiring://today")!))
+        XCTAssertFalse(WidgetShare.opensToday(URL(string: "roshiring://trends")!))
+        XCTAssertEqual(WidgetShare.openURL(day: "2026-11-18").scheme, "raavu")
+    }
 }

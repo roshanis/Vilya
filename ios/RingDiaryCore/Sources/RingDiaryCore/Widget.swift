@@ -518,6 +518,9 @@ public enum WidgetShare {
     /// has not been unlocked since it restarted: 15 minutes.
     public static let lockedRetry: TimeInterval = 15 * 60
     public static let urlScheme = "raavu"
+    /// The scheme the widget used before the app was called Raavu. A widget already on the Home Screen keeps
+    /// its old link until WidgetKit reloads it, so a tap on it still opens the requested day.
+    public static let legacyURLSchemes: Set<String> = ["roshiring"]
     static let todayHost = "today"
     static let dayItem = "day"
 
@@ -548,10 +551,11 @@ public enum WidgetShare {
         return parts.url ?? URL(string: urlScheme + "://" + todayHost)!
     }
 
-    /// Whether `url` is a widget link to Today: the scheme and host of `openURL`, with no path.
+    /// Whether `url` is a widget link to Today: the scheme of `openURL` (or a legacy one) and its host, with no path.
     public static func opensToday(_ url: URL) -> Bool {
-        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        return parts.scheme?.lowercased() == urlScheme && parts.host == todayHost
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = parts.scheme?.lowercased() else { return false }
+        return (scheme == urlScheme || legacyURLSchemes.contains(scheme)) && parts.host == todayHost
             && (parts.path.isEmpty || parts.path == "/")
     }
 

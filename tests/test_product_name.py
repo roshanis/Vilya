@@ -18,12 +18,13 @@ OLD = re.compile(r"(?i)roshi|vilya|nokte")
 # hide a backups folder or send Apple Health a second copy of every night and step.
 KEPT = [
     "roshi-ring.backup-key",            # BackupKeychain service (keychain entry on the phone)
-    "Roshi Ring backup key",            # its keychain label
     "roshi-ring-backups",               # backups folder marker file names
     "roshi-ring-phone-backups",         # the marker's kind
     "roshi-ring backup key v1",         # text hashed into every locked backup's key id
     "roshiring.",                       # Apple Health sync ids
     "roshiring....",
+    'legacyURLSchemes: Set<String> = ["roshiring"]',  # a widget placed before the rename keeps its old link
+    "roshiring://",                     # tests of that old link
 ]
 SKIP = {"tests/test_product_name.py"}
 
@@ -79,6 +80,9 @@ def test_stored_names_keep_their_old_spelling():
     assert '"roshi-ring backup key v1"' in lock
     health = (REPO / "ios/RingKit/Sources/RingHealth/HealthSample.swift").read_text()
     assert 'prefix = "roshiring."' in health
+    widget = (REPO / "ios/RingDiaryCore/Sources/RingDiaryCore/Widget.swift").read_text()
+    assert 'legacyURLSchemes: Set<String> = ["roshiring"]' in widget
+    assert 'kSecAttrLabel as String: "Raavu backup key"' in keychain  # the label is shown nowhere and not searched on
 
 
 def test_leftovers_finds_an_old_name_and_lets_kept_ones_through():
