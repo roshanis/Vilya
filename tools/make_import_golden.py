@@ -57,7 +57,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "mac"))
+sys.path.insert(0, str(ROOT / "reference"))
 import demo_data  # noqa: E402
 import store  # noqa: E402
 

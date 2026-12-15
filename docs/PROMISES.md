@@ -148,5 +148,5 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 | P1, P3, P4 | `tests/test_promises_safety.py` | |
 
 The random months come from `tools/make_promise_golden.py`. After a deliberate change to
-`mac/scores.py` or `mac/body_drift.py`, run it again so the saved months match, and check the phone's copy
+`reference/scores.py` or `reference/body_drift.py`, run it again so the saved months match, and check the phone's copy
 gives the same numbers.
