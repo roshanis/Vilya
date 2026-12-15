@@ -452,7 +452,7 @@ actor PhoneRingStore {
     /// `(today, generation, count)` so switching ranges stays fast.
     func extendedTrends(now: Date, count: Int) throws -> [TrendDay] {
         guard !syncing else { throw StoreError.busy }
-        let clamped = max(DashboardDay.defaultDays, min(365, count))
+        let clamped = TrendsRange.clamp(count)
         let minute = WallMinute(instant: now, timeZone: .current) ?? PhoneRingStore.wallNow().minute
         let today = minute.ringDay
         if let cached = trendsCache[clamped], cached.today == today, cached.generation == generation {

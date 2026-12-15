@@ -140,23 +140,6 @@ public final class RingHistory {
         return try importPhoneBackup(atPath: opened.path, now: now)
     }
 
-    /// Imports a password-locked phone backup (`BackupKeyKind.password`) under the same add-only,
-    /// `withNoDeletes` rules as `importPhoneBackup(atPath:keys:sealer:now:)`.
-    @discardableResult
-    public func importPhoneBackup(atPath path: String, password: String, sealer: BackupSealer,
-                                  now: WallMinute) throws -> HistoryImportReport {
-        let file = try Data(contentsOf: URL(fileURLWithPath: path))
-        guard BackupLock.isLocked(file) else { return try importPhoneBackup(atPath: path, now: now) }
-        let plain = try BackupLock.unlockWithPassword(file, password: password, sealer: sealer)
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("phone-restore-" + UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let opened = dir.appendingPathComponent(URL(fileURLWithPath: path).lastPathComponent)
-        guard FileManager.default.createFile(atPath: opened.path, contents: plain) else { throw BackupLockError.damaged }
-        return try importPhoneBackup(atPath: opened.path, now: now)
-    }
-
     /// A checked copy of the whole history in the new file `path`, made through SQLite's own backup
     /// (`RingDatabase.writeBackup`). It only reads: no row changes.
     public func writeBackup(toPath path: String) throws -> PhoneBackupCopy {

@@ -666,6 +666,20 @@ func dayAxis(_ labels: [String]) -> some AxisContent {
     }
 }
 
+/// The trend charts' x axis keyed by unique ISO day so 1-year windows spanning two calendar years never
+/// pass duplicate short labels into Swift Charts' categorical domain.
+func dayAxis(_ days: [TrendDay]) -> some AxisContent {
+    let isos = days.map(\.iso)
+    let labels = Dictionary(days.map { ($0.iso, $0.label) }, uniquingKeysWith: { _, last in last })
+    return AxisMarks(values: DashboardWording.axisLabels(isos, count: isos.count <= 6 ? isos.count : 4)) { value in
+        AxisValueLabel(centered: true) {
+            if let iso = value.as(String.self) {
+                Text(labels[iso] ?? iso).font(DashFont.axis).foregroundStyle(Ink.secondary)
+            }
+        }
+    }
+}
+
 /// The smallest step-aligned range that holds the values (and bands), at least `minSpan` wide, with an
 /// even number of steps so the middle tick lands on a step. Only the view changes, never a value.
 func niceDomain(_ values: [Double], band: [ClosedRange<Double>] = [], minSpan: Double,
