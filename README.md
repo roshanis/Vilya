@@ -68,6 +68,8 @@ The iPhone app is the product. The Python reference copy shares its SQLite schem
 | **Display & privacy** | Home Screen & Lock Screen widgets (`RingWidget`, reading a summary shared through Keychain), Privacy Mode (a switch under Ring tab > Display, no button on Today or Trends; the readings and the widget's scores are hidden, not just blurred), App Store privacy manifests (no tracking, no collected data), size-capped file reads, Metric/Imperial units, Compact dashboard, Hide stress/calories, long-press score comparisons | None (no Mac screens) |
 | **Backups & export** | Locked phone backups sealed with an AES-256-GCM key in iCloud Keychain, in-app restore screen, Mac backup import, report for your doctor (30, 60, or 90 days as PDF and FHIR R4, made on the phone and shared only via the share sheet), plain daily data as JSON and CSV for a spreadsheet or AI tool you choose (no name or device details), per-kind Apple Health export (Sleep / Steps) | Compacted (`VACUUM INTO`) & verified `.db.gz` backups in `backups/daily` on the Mac only (skips unchanged days) |
 
+The optional early-warning notice checks the local date and waking hours again before submission. A failed attempt can retry as the same run reaches 14 nights.
+
 ---
 
 ## Architecture

@@ -15,7 +15,7 @@ on purpose needs the repository owner's OK, and this page must change in the sam
 
 How the scores themselves are worked out is in [SCORES.md](SCORES.md).
 
-Waiting for their tests: N10, V1-V5, W1. (The next pull requests add them; V1 to V5 need the app on
+Waiting for their tests: V1-V5, W1. (The next pull requests add them; V1 to V5 need the app on
 screen.)
 
 Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a test marked as an expected failure, or a
@@ -140,6 +140,7 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 |---|---|---|
 | S1 to S8, S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
 | S8 (the chart), S11 to S13 | `tests/test_promises_fixed.py` (S12: the nudge caps Readiness's line) | `PromiseDisplayTests` (RingDiaryCore), `PromiseScoreTests.test_S12_…` (the nudge caps Readiness's line) |
+| N10 | — | `DriftNoticeTests` (waking hours, date changes, failed submissions and capped runs) |
 | R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
 | D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4 incl. the read-back, D5 incl. a restore's copies, D7 wording), `PromiseExportTests` (D6, incl. 0 and below left empty) |
 | P1, P3, P4 | `tests/test_promises_safety.py` | `HealthExporterTests.test_P1_…` (Apple Health switches during export) |
