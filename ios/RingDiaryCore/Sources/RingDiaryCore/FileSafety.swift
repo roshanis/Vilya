@@ -62,7 +62,7 @@ public enum CappedRead {
 
 /// Moving the cached today.json out of the app's settings into its file, once (`SummaryCache.moveOut`). The old
 /// copy goes only when a good copy is safely in the file: a file that is there but empty or unreadable never
-/// counts, so the last good summary is not lost (Codex review of vilya PR 61).
+/// counts, so the last good summary is not lost (Codex review of PR 61).
 public enum CacheMove: Equatable, Sendable {
     /// Nothing to move.
     case nothing

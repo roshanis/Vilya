@@ -152,12 +152,12 @@ final class ThreeYearPerformanceTests: XCTestCase {
         return Date().timeIntervalSince(start)
     }
 
-    /// Whether the time limits are enforced: only with `VILYA_PERF_STRICT=1` in the environment (a quiet
+    /// Whether the time limits are enforced: only with `RAAVU_PERF_STRICT=1` in the environment (a quiet
     /// machine of your own). Shared CI runners and the iOS Simulator are several times slower from one run
     /// to the next (the backup took 3 to 56 s for the same code), so there a time is printed, never asserted.
     /// The row counts, the query plans and the backup size are always checked.
     static func timeLimitsEnforced(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
-        environment["VILYA_PERF_STRICT"] == "1"
+        environment["RAAVU_PERF_STRICT"] == "1"
     }
 
     private func assertFast(_ seconds: Double, under limit: Double, _ message: @autoclosure () -> String,
@@ -171,9 +171,9 @@ final class ThreeYearPerformanceTests: XCTestCase {
 
     func testTimeLimitsAreEnforcedOnlyWhenAskedFor() {
         XCTAssertFalse(Self.timeLimitsEnforced([:]))
-        XCTAssertFalse(Self.timeLimitsEnforced(["VILYA_PERF_STRICT": "0"]))
+        XCTAssertFalse(Self.timeLimitsEnforced(["RAAVU_PERF_STRICT": "0"]))
         XCTAssertFalse(Self.timeLimitsEnforced(["CI": "true"]))
-        XCTAssertTrue(Self.timeLimitsEnforced(["VILYA_PERF_STRICT": "1"]))
+        XCTAssertTrue(Self.timeLimitsEnforced(["RAAVU_PERF_STRICT": "1"]))
     }
 
     func testThreeYearDatabaseRowCountsAreRealistic() throws {

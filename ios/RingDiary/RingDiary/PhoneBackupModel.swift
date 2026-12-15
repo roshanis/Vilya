@@ -45,7 +45,7 @@ final class PhoneBackupModel: ObservableObject {
         if ProcessInfo.processInfo.environment["RING_DIARY_DEMO_FILE"] != nil {
             isDemo = true
             state = PhoneBackupState()
-            folderName = "Roshi Ring Backups"
+            folderName = "Raavu Backups"
             lastBackupAt = Calendar.current.date(bySettingHour: 7, minute: 45, second: 0, of: Date())
             return
         }

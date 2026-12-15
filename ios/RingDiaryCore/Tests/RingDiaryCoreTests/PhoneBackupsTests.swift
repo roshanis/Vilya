@@ -198,12 +198,12 @@ final class PhoneBackupsTests: XCTestCase {
         XCTAssertEqual(PhoneBackupWording.sectionHeader, "Your backups")
         XCTAssertEqual(PhoneBackupWording.chooseFolder, "Choose a folder for backups")
         XCTAssertEqual(PhoneBackupWording.footerOff,
-                       "Roshi Ring can keep a copy of this phone's ring history in a folder you choose. Make a new folder in "
+                       "Raavu can keep a copy of this phone's ring history in a folder you choose. Make a new folder in "
                        + "iCloud Drive for it, so the copies are safe if this phone is lost. Each copy is locked first, so "
                        + "only your Apple devices can open it. Nothing is copied until you choose a folder.")
         XCTAssertEqual(PhoneBackupWording.alertTitle, "Keep backups in a folder?")
         XCTAssertEqual(PhoneBackupWording.alertMessage(databaseBytes: 4_200_000),
-                       "Roshi Ring will save a copy of this phone's ring history in the folder you choose: once when you "
+                       "Raavu will save a copy of this phone's ring history in the folder you choose: once when you "
                        + "choose it, and again each time you tap Back up now. Each copy is about 5 MB. Each copy is locked on "
                        + "this phone before it is saved, with a key kept in your iCloud Keychain, which Apple can't read. A "
                        + "new iPhone signed in to the same Apple account can open the copies. If iCloud Keychain is off, the "
@@ -224,14 +224,14 @@ final class PhoneBackupsTests: XCTestCase {
         XCTAssertEqual(PhoneBackupWording.stopConfirm, "Stop backups")
         XCTAssertEqual(PhoneBackupWording.stopCancel, "Cancel")
         XCTAssertEqual(PhoneBackupWording.footerOn,
-                       "Roshi Ring saves a copy of this phone's ring history in this folder each time you tap Back up now, "
+                       "Raavu saves a copy of this phone's ring history in this folder each time you tap Back up now, "
                        + "one file per day. Another backup on the same day takes the place of that day's copy, and only if "
-                       + "this phone made it. Roshi Ring never deletes anything in this folder. The copies are locked: only "
-                       + "Roshi Ring, with the key in your iCloud Keychain, can open them.")
+                       + "this phone made it. Raavu never deletes anything in this folder. The copies are locked: only "
+                       + "Raavu, with the key in your iCloud Keychain, can open them.")
         XCTAssertEqual(PhoneBackupWording.problem(.noAccess),
-                       "Roshi Ring can't reach your backups folder. Tap Choose another folder and pick it again.")
+                       "Raavu can't reach your backups folder. Tap Choose another folder and pick it again.")
         XCTAssertEqual(PhoneBackupWording.problem(.noAccessPicked),
-                       "Roshi Ring can't reach that folder. Choose the folder again, or make a new one.")
+                       "Raavu can't reach that folder. Choose the folder again, or make a new one.")
         XCTAssertEqual(PhoneBackupWording.problem(.noData),
                        "There's nothing to back up yet. Back up now works after this phone's first ring sync.")
         XCTAssertEqual(PhoneBackupWording.notUploaded,
@@ -240,12 +240,12 @@ final class PhoneBackupsTests: XCTestCase {
                        "The last backup couldn't be saved. Check that iCloud Drive is on and has space, then tap Back up "
                        + "now again.")
         XCTAssertEqual(PhoneBackupWording.problem(.notReadable),
-                       "Roshi Ring couldn't read this folder yet. It may still be downloading from iCloud. Try again in a "
+                       "Raavu couldn't read this folder yet. It may still be downloading from iCloud. Try again in a "
                        + "minute, with the phone online.")
         XCTAssertEqual(PhoneBackupWording.problem(.macFolder),
                        "This is your Mac's backups folder. Make a new folder for this phone's backups and choose that one.")
         XCTAssertEqual(PhoneBackupWording.problem(.otherOwnerFirst),
-                       "This folder already holds Roshi Ring backups from another phone or an earlier install, so this "
+                       "This folder already holds Raavu backups from another phone or an earlier install, so this "
                        + "phone doesn't save its copies there. Make a new folder for this phone's backups and choose that one.")
         XCTAssertEqual(PhoneBackupWording.problem(.otherOwnerLater),
                        "Another phone or a new install is now saving backups in this folder, so this phone stopped. Choose "
@@ -255,7 +255,7 @@ final class PhoneBackupsTests: XCTestCase {
                        + "Tap Back up now again tomorrow.")
         XCTAssertEqual(PhoneBackupWording.problem(.busy), "A ring sync is running. Try again when it's done.")
         XCTAssertEqual(PhoneBackupWording.problem(.noKey),
-                       "Roshi Ring couldn't read the key that locks your backups, so nothing was saved. Unlock this "
+                       "Raavu couldn't read the key that locks your backups, so nothing was saved. Unlock this "
                        + "iPhone and tap Back up now again.")
         XCTAssertEqual(PhoneBackupWording.aboutInternet,
                        "It never sends anything over the internet itself. If you keep backups in iCloud Drive, iCloud "

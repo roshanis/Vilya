@@ -51,7 +51,7 @@ final class HealthCardTests: XCTestCase {
     func testOnNotSentYet() {
         let c = card()
         XCTAssertEqual(c.footer, HealthWording.footerOn)
-        XCTAssertEqual(texts(c), ["Not sent yet. It sends the next time you open Roshi Ring.",
+        XCTAssertEqual(texts(c), ["Not sent yet. It sends the next time you open Raavu.",
                                   "Sending sleep and steps."])
     }
 
@@ -70,7 +70,7 @@ final class HealthCardTests: XCTestCase {
     func testWhichKindsAreSent() {
         XCTAssertEqual(texts(card(sleep: .allowed, steps: .notAsked)).last, "Sending sleep only.")
         XCTAssertEqual(texts(card(sleep: .refused, steps: .allowed)),
-                       ["Not sent yet. It sends the next time you open Roshi Ring.", "Sending steps only.",
+                       ["Not sent yet. It sends the next time you open Raavu.", "Sending steps only.",
                         HealthWording.removeLimit])
     }
 

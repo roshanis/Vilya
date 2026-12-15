@@ -12,7 +12,7 @@ public enum HealthWording {
     public static let footerOff =
         "Sends your ring's sleep and steps to the Health app on this iPhone. Nothing is sent until you turn this on, and nothing is read from Health."
     public static let footerOn =
-        "Sends each night's sleep stages and the ring's steps for every 15 minutes to Health on this iPhone, for the last 30 days and from now on. It sends while Roshi Ring is open, so Health shows new data after you open the app. Health may keep a copy in your iCloud, as your Health settings say."
+        "Sends each night's sleep stages and the ring's steps for every 15 minutes to Health on this iPhone, for the last 30 days and from now on. It sends while Raavu is open, so Health shows new data after you open the app. Health may keep a copy in your iCloud, as your Health settings say."
     /// Instead of the switch, where Apple Health is not available.
     public static let notAvailable = "Apple Health isn't available on this device."
 
@@ -21,7 +21,7 @@ public enum HealthWording {
     /// The note's title, before Apple's own screen on the first switch-on (`HealthSwitch`).
     public static let stepsNoteTitle = "Steps in Health"
     public static let stepsNoteBody =
-        "Health also counts steps from your Apple Watch and iPhone. When more than one counted at the same time, Health uses the one higher in its list, and Roshi Ring starts at the top. To keep your Watch's or iPhone's count first, open Health, tap Browse, then Activity, then Steps, then Data Sources & Access, tap Edit and drag Apple Watch or iPhone above Roshi Ring. The ring's steps then count mostly for times the others counted none. If you want only sleep in Health, leave Steps off on the next screen."
+        "Health also counts steps from your Apple Watch and iPhone. When more than one counted at the same time, Health uses the one higher in its list, and Raavu starts at the top. To keep your Watch's or iPhone's count first, open Health, tap Browse, then Activity, then Steps, then Data Sources & Access, tap Edit and drag Apple Watch or iPhone above Raavu. The ring's steps then count mostly for times the others counted none. If you want only sleep in Health, leave Steps off on the next screen."
     public static let stepsNoteContinue = "Continue"
     public static let stepsNoteCancel = "Cancel"
     /// The card's way back to the same note.
@@ -44,10 +44,10 @@ public enum HealthWording {
         return "Sent to Health on \(DashboardWording.longDay(day, locale: locale)) at \(clock)"
     }
 
-    public static let notSentYet = "Not sent yet. It sends the next time you open Roshi Ring."
+    public static let notSentYet = "Not sent yet. It sends the next time you open Raavu."
     public static let sendingNow = "Sending to Health…"
 
-    /// Which of the two kinds Health allows Roshi Ring to write; nil when neither.
+    /// Which of the two kinds Health allows Raavu to write; nil when neither.
     public static func sendingLine(sleep: Bool, steps: Bool) -> String? {
         switch (sleep, steps) {
         case (true, true): return "Sending sleep and steps."
@@ -63,15 +63,15 @@ public enum HealthWording {
     }
 
     public static let notAllowed =
-        "Health didn't allow Roshi Ring to write sleep or steps. You can change that in the Health app: tap your picture, then Apps, then Roshi Ring."
-    public static let failed = "Couldn't send to Health this time. It tries again the next time you open Roshi Ring."
+        "Health didn't allow Raavu to write sleep or steps. You can change that in the Health app: tap your picture, then Apps, then Raavu."
+    public static let failed = "Couldn't send to Health this time. It tries again the next time you open Raavu."
 
     // MARK: removing
 
-    public static let removeButton = "Remove what Roshi Ring sent to Health"
+    public static let removeButton = "Remove what Raavu sent to Health"
     public static let removeConfirmTitle = "Remove from Health?"
     public static let removeConfirmMessage =
-        "This removes the sleep and steps Roshi Ring sent to the Health app on this iPhone, and stops sending. Your ring's data in Roshi Ring stays."
+        "This removes the sleep and steps Raavu sent to the Health app on this iPhone, and stops sending. Your ring's data in Raavu stays."
     /// The destructive button of the confirmation.
     public static let removeConfirmButton = "Remove"
     public static let removeCancelButton = "Cancel"
@@ -86,19 +86,19 @@ public enum HealthWording {
     public static let removeFailed =
         "Couldn't remove everything from Health this time. Try again, or delete it in the Health app."
 
-    /// While Health refuses Roshi Ring at least one kind (added in part 3b): Remove cannot delete that kind,
+    /// While Health refuses Raavu at least one kind (added in part 3b): Remove cannot delete that kind,
     /// so the card says how to remove it (design 3.9).
     public static let removeLimit =
-        "Roshi Ring can only remove what Health still lets it write. To remove the rest, allow it again in the Health app (tap your picture, then Apps, then Roshi Ring) and tap Remove, or delete it in Health."
+        "Raavu can only remove what Health still lets it write. To remove the rest, allow it again in the Health app (tap your picture, then Apps, then Raavu) and tap Remove, or delete it in Health."
 
     // MARK: elsewhere
 
     /// NSHealthUpdateUsageDescription.
     public static let updateUsage =
-        "Roshi Ring writes your ring's sleep and steps to the Health app on this iPhone, only after you turn this on in the Ring tab."
+        "Raavu writes your ring's sleep and steps to the Health app on this iPhone, only after you turn this on in the Ring tab."
     /// NSHealthShareUsageDescription.
-    public static let shareUsage = "Roshi Ring doesn't read anything from Health."
+    public static let shareUsage = "Raavu doesn't read anything from Health."
     /// The About card's sentence after the one about the internet (`PhoneBackupWording.aboutInternet`).
     public static let aboutSentence =
-        "If you turn on Apple Health, Roshi Ring also writes sleep and steps to the Health app on this iPhone."
+        "If you turn on Apple Health, Raavu also writes sleep and steps to the Health app on this iPhone."
 }

@@ -13,13 +13,13 @@ What it holds (the logging part is optional; anything left out keeps its default
 - "icloud_backup": left from the old iCloud Drive copy, which was removed with the Mac-only extras
   (AGENTS.md). A file that still has it is read as before; the value is no longer used.
 
-Change it with ./vilya settings (no need to open the file):
+Change it with ./raavu settings (no need to open the file):
 
-    ./vilya settings                       show every setting
-    ./vilya settings heart-rate 15         heart rate every 15 minutes (5, 10, ... 60)
-    ./vilya settings heart-rate off        heart rate logging off (on turns it back on)
-    ./vilya settings spo2 off              also: stress, hrv, temperature (on or off)
-    ./vilya settings reset                 back to the defaults
+    ./raavu settings                       show every setting
+    ./raavu settings heart-rate 15         heart rate every 15 minutes (5, 10, ... 60)
+    ./raavu settings heart-rate off        heart rate logging off (on turns it back on)
+    ./raavu settings spo2 off              also: stress, hrv, temperature (on or off)
+    ./raavu settings reset                 back to the defaults
 
 A settings file that cannot be used (also: a link to another file, or one other users can change) is
 never guessed at: the sync then leaves the ring's settings as
@@ -57,7 +57,7 @@ DEFAULT_LOGGING = {
 LOGGING_NAMES = tuple(DEFAULT_LOGGING)
 HR_INTERVALS_OK = range(5, 61, 5)
 BROKEN = 2  # exit code for a broken file or a wrong value
-# What a person types after ./vilya settings, and the setting it means.
+# What a person types after ./raavu settings, and the setting it means.
 TYPED_NAMES = {"heart-rate": "heart_rate", "spo2": "spo2", "stress": "stress", "hrv": "hrv",
                "temperature": "temperature"}
 
@@ -67,7 +67,7 @@ class SettingsProblem(ValueError):
 
 
 class WrongValue(SettingsProblem):
-    """What was typed after ./vilya settings is not a setting or not one of its values. The file is fine
+    """What was typed after ./raavu settings is not a setting or not one of its values. The file is fine
     and unchanged, so the answer is the accepted values, never a reset."""
 
 
@@ -160,7 +160,7 @@ def write_file(data: dict, path: Path | None = None) -> None:
 
 
 def change(typed_name: str, value: str, path: Path | None = None) -> str:
-    """Apply one `./vilya settings NAME VALUE` and return what changed, in words. Raises
+    """Apply one `./raavu settings NAME VALUE` and return what changed, in words. Raises
     SettingsProblem for a name or value it does not take, and for a file it cannot use."""
     name = TYPED_NAMES.get(typed_name.lower())
     if name is None:
@@ -206,11 +206,11 @@ def reset(path: Path | None = None) -> str:
     return f"Settings are back to the defaults.\n{show(path)}"
 
 
-USAGE = """Usage: ./vilya settings [NAME VALUE | reset]
-  ./vilya settings                    show every setting
-  ./vilya settings heart-rate 15      every 5, 10, ... 60 minutes; or on / off
-  ./vilya settings spo2 off           also stress, hrv, temperature: on / off
-  ./vilya settings reset              back to the defaults
+USAGE = """Usage: ./raavu settings [NAME VALUE | reset]
+  ./raavu settings                    show every setting
+  ./raavu settings heart-rate 15      every 5, 10, ... 60 minutes; or on / off
+  ./raavu settings spo2 off           also stress, hrv, temperature: on / off
+  ./raavu settings reset              back to the defaults
 These are the Mac's settings. The iPhone app has its own, on its Ring tab."""
 
 
@@ -235,7 +235,7 @@ def main(argv: list[str] | None = None, path: Path | None = None) -> int:
         print(f"settings: {e}. Nothing was changed.", file=sys.stderr)
         return BROKEN
     except SettingsProblem as e:
-        print(f"settings: {e}. To start again from the defaults: ./vilya settings reset",
+        print(f"settings: {e}. To start again from the defaults: ./raavu settings reset",
               file=sys.stderr)
         return BROKEN
 

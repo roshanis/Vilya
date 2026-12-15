@@ -1,6 +1,6 @@
 # Promises
 
-These are the rules Vilya must **always** keep, whatever the ring sends: missing nights, zeros,
+These are the rules Raavu must **always** keep, whatever the ring sends: missing nights, zeros,
 negative or silly numbers, odd sleep records. The list combines the first 12 promises with the
 proposals of Antigravity (PR 70) and Codex (PR 71) and adds promises for features neither covered;
 the repository owner approved it on 2026-12-13.

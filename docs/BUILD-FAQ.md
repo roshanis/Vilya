@@ -4,7 +4,7 @@ Questions people ask about the app and how it was built, with short answers. Num
 
 ## The ring and the app
 
-**Is it Roshi Ring or Vilya?** The name isn't decided yet. I call it Roshi Ring. The code repo is called Vilya.
+**What is the app called?** Raavu.
 
 **Which ring?** A Colmi R09, about $35. No screen. It records heart rate, HRV, SpO2, skin temperature, steps and sleep. The app reads up to 7 days of history over Bluetooth.
 

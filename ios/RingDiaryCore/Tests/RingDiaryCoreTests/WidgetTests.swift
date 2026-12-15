@@ -389,7 +389,7 @@ final class WidgetDisplayTests: XCTestCase {
         XCTAssertEqual(today?.readiness, 64)
         XCTAssertEqual(today?.sleep, 41)
         XCTAssertEqual(WidgetWording.spoken(shown, nil, calendar: cal(london), locale: en),
-                       "Roshi Ring. Today. Readiness 64, low. Sleep 41, low. Synced 01:00.")
+                       "Raavu. Today. Readiness 64, low. Sleep 41, low. Synced 01:00.")
         // The morning's full pull reads the night again, and the snapshot it writes replaces the night's.
         let morning = snapshot(lastSync: at("2026-11-19T07:35"), lastFullSync: at("2026-11-19T07:35"),
                                nightEnd: at("2026-11-19T07:05"),
@@ -417,7 +417,7 @@ final class WidgetDisplayTests: XCTestCase {
         XCTAssertEqual(yesterday?.sleep, 77)
         XCTAssertEqual(WidgetWording.footer(early, nil, calendar: cal(london), locale: en),
                        "Last night syncs after 07:30")
-        XCTAssertEqual(WidgetShare.openURL(day: yesterday?.day).absoluteString, "roshiring://today?day=2026-11-18")
+        XCTAssertEqual(WidgetShare.openURL(day: yesterday?.day).absoluteString, "raavu://today?day=2026-11-18")
         XCTAssertEqual(scores(state(s, at("2026-11-19T07:29")))?.label, .yesterday)
         XCTAssertEqual(state(s, at("2026-11-19T07:30")), .notInYet)
         XCTAssertEqual(state(s, at("2026-11-19T12:00")), .notInYet)
@@ -434,7 +434,7 @@ final class WidgetDisplayTests: XCTestCase {
         XCTAssertEqual(yesterday?.sleep, 77)
         let spoken = WidgetWording.spoken(shown, nil, calendar: cal(london), locale: en)
         XCTAssertTrue(spoken.contains("Readiness 81, fair, calibrating: a rough estimate."), spoken)
-        XCTAssertEqual(spoken, "Roshi Ring. Yesterday. Readiness 81, fair, calibrating: a rough estimate. "
+        XCTAssertEqual(spoken, "Raavu. Yesterday. Readiness 81, fair, calibrating: a rough estimate. "
                        + "Sleep 77, fair. Last night syncs after 07:30.")
     }
 
@@ -493,7 +493,7 @@ final class WidgetDisplayTests: XCTestCase {
         XCTAssertEqual(shown, .waitingForMorning(wakeClock: "07:30"))
         XCTAssertEqual(WidgetWording.lines(shown, locale: en), ["Last night syncs after 07:30"])
         XCTAssertEqual(WidgetWording.spoken(shown, nil, calendar: cal(london), locale: en),
-                       "Roshi Ring. Last night syncs after 07:30.")
+                       "Raavu. Last night syncs after 07:30.")
         // No row for yesterday at all: the same.
         var noRows = s
         noRows.days = []
@@ -515,11 +515,11 @@ final class WidgetDisplayTests: XCTestCase {
             let shown = state(s, at(t))
             XCTAssertEqual(shown, .stale(sinceDay: "2026-11-16"), t)
             XCTAssertEqual(WidgetWording.lines(shown, locale: en),
-                           ["Not synced since " + day, "Open Roshi Ring with your ring nearby"])
+                           ["Not synced since " + day, "Open Raavu with your ring nearby"])
             XCTAssertNil(WidgetWording.footer(shown, nil, calendar: cal(london), locale: en))
             XCTAssertNil(WidgetWording.smallHeader(shown, nil))
             XCTAssertEqual(WidgetWording.spoken(shown, nil, calendar: cal(london), locale: en),
-                           "Roshi Ring. Not synced since \(day). Open Roshi Ring with your ring nearby.")
+                           "Raavu. Not synced since \(day). Open Raavu with your ring nearby.")
         }
         // A sync yesterday is not stale yet.
         XCTAssertEqual(scores(state(s, at("2026-11-17T06:00")))?.label, .yesterday)
@@ -530,9 +530,9 @@ final class WidgetDisplayTests: XCTestCase {
         let now = utc("2026-11-19T07:33:40Z")
         let example = WidgetSnapshot.example(now: now, calendar: cal(london))
         XCTAssertEqual(state(nil, now), .openApp)
-        XCTAssertEqual(WidgetWording.lines(.openApp, locale: en), ["Open Roshi Ring to show your scores here"])
+        XCTAssertEqual(WidgetWording.lines(.openApp, locale: en), ["Open Raavu to show your scores here"])
         XCTAssertEqual(WidgetWording.spoken(.openApp, nil, calendar: cal(london), locale: en),
-                       "Roshi Ring. Open Roshi Ring to show your scores here.")
+                       "Raavu. Open Raavu to show your scores here.")
         var otherKind = example
         otherKind.kind = "ring-diary-today"
         XCTAssertEqual(state(otherKind, now), .openApp)
@@ -733,7 +733,7 @@ final class WidgetWordingTests: XCTestCase {
             case .noProfile:
                 return nil
             case .expired:
-                return "This copy of Roshi Ring has expired and needs installing again from your Mac."
+                return "This copy of Raavu has expired and needs installing again from your Mac."
             case .worksUntil(let date, let days):
                 let f = DateFormatter()
                 f.calendar = calendar
@@ -776,7 +776,7 @@ final class WidgetWordingTests: XCTestCase {
                          days: [row("2026-11-19", nil, nil, calibrating: true, nights: 0)])
         let shown = state(s, at("2026-11-19T08:00"))
         XCTAssertEqual(WidgetWording.spoken(shown, nil, calendar: c, locale: en),
-                       "Roshi Ring. Today. Readiness, no score yet. Sleep, no score yet. Synced 07:42.")
+                       "Raavu. Today. Readiness, no score yet. Sleep, no score yet. Synced 07:42.")
     }
 
     func testCalibratingWording() {
@@ -792,7 +792,7 @@ final class WidgetWordingTests: XCTestCase {
         // The app's own pill, without "until then".
         XCTAssertEqual((footer ?? "") + " until then", DashboardWording.calibratingShort(nights: 2))
         XCTAssertEqual(WidgetWording.spoken(shown, nil, calendar: c, locale: en),
-                       "Roshi Ring. Today. Readiness 86, good, calibrating: a rough estimate. Sleep 90, good. Synced 07:42.")
+                       "Raavu. Today. Readiness 86, good, calibrating: a rough estimate. Sleep 90, good. Synced 07:42.")
         // Without a count of nights the footer goes on to the sync time.
         var unknown = s
         unknown.days[1].calibrationNights = nil
@@ -836,8 +836,8 @@ final class WidgetWordingTests: XCTestCase {
             XCTAssertEqual(WidgetWording.smallHeader(preview, nil), "Example")
             XCTAssertNil(WidgetWording.footer(preview, nil, calendar: cal(tz), locale: en))
             XCTAssertEqual(WidgetWording.spoken(preview, nil, calendar: cal(tz), locale: en),
-                           "Roshi Ring. Example. Readiness 86, good. Sleep 90, good.")
-            XCTAssertEqual(WidgetShare.openURL(day: s.day).absoluteString, "roshiring://today")
+                           "Raavu. Example. Readiness 86, good. Sleep 90, good.")
+            XCTAssertEqual(WidgetShare.openURL(day: s.day).absoluteString, "raavu://today")
         }
     }
 
@@ -845,14 +845,14 @@ final class WidgetWordingTests: XCTestCase {
         let today = snapshot(lastSync: at("2026-11-19T07:42"), lastFullSync: at("2026-11-19T07:42"),
                              days: [row("2026-11-18", 81, 77), row("2026-11-19", 86, 90, calibrating: true, nights: 2)])
         XCTAssertEqual(WidgetWording.spoken(state(today, at("2026-11-19T08:00")), nil, calendar: c, locale: en),
-                       "Roshi Ring. Today. Readiness 86, good, calibrating: a rough estimate. Sleep 90, good. Synced 07:42.")
+                       "Raavu. Today. Readiness 86, good, calibrating: a rough estimate. Sleep 90, good. Synced 07:42.")
         let yesterday = snapshot(lastSync: at("2026-11-18T21:00"), lastFullSync: at("2026-11-18T07:35"),
                                  days: [row("2026-11-18", 81, 77)])
         XCTAssertEqual(WidgetWording.spoken(state(yesterday, at("2026-11-19T06:00")), nil, calendar: c, locale: en),
-                       "Roshi Ring. Yesterday. Readiness 81, fair. Sleep 77, fair. Last night syncs after 07:30.")
+                       "Raavu. Yesterday. Readiness 81, fair. Sleep 77, fair. Last night syncs after 07:30.")
         XCTAssertEqual(WidgetWording.spoken(WidgetDisplay.previewState(now: at("2026-11-19T06:00"), calendar: c), nil,
                                             calendar: c, locale: en),
-                       "Roshi Ring. Example. Readiness 86, good. Sleep 90, good.")
+                       "Raavu. Example. Readiness 86, good. Sleep 90, good.")
         XCTAssertTrue(WidgetWording.spoken(state(yesterday, at("2026-11-19T06:00")), nil, calendar: c, locale: en)
             .contains("Readiness 81, fair."))
         var missing = yesterday
@@ -862,10 +862,10 @@ final class WidgetWordingTests: XCTestCase {
         // Any other state: its sentences, then the expiry line.
         let when = AppExpiry.when(expires, calendar: c, locale: en)
         XCTAssertEqual(WidgetWording.spoken(.notInYet, .soon(expires, daysLeft: 1), calendar: c, locale: en),
-                       "Roshi Ring. Last night isn't in yet. Tap to load it. Stops opening after \(when).")
+                       "Raavu. Last night isn't in yet. Tap to load it. Stops opening after \(when).")
         // With scores, the expiry line comes after the footer line.
         XCTAssertEqual(WidgetWording.spoken(state(yesterday, at("2026-11-19T06:00")), .expired, calendar: c, locale: en),
-                       "Roshi Ring. Yesterday. Readiness 81, fair. Sleep 77, fair. Last night syncs after 07:30. "
+                       "Raavu. Yesterday. Readiness 81, fair. Sleep 77, fair. Last night syncs after 07:30. "
                        + "Needs installing again from your Mac.")
         XCTAssertEqual(WidgetWording.galleryName, "Readiness and Sleep")
         XCTAssertEqual(WidgetWording.galleryDescription, "Today's Readiness and Sleep from your ring.")
@@ -930,28 +930,28 @@ final class WidgetWordingTests: XCTestCase {
 
     func testOpenURLCarriesTheShownDay() {
         let url = WidgetShare.openURL(day: "2026-11-18")
-        XCTAssertEqual(url.absoluteString, "roshiring://today?day=2026-11-18")
+        XCTAssertEqual(url.absoluteString, "raavu://today?day=2026-11-18")
         XCTAssertTrue(WidgetShare.opensToday(url))
         XCTAssertEqual(WidgetShare.requestedDay(url), "2026-11-18")
         let plain = WidgetShare.openURL(day: nil)
-        XCTAssertEqual(plain.absoluteString, "roshiring://today")
+        XCTAssertEqual(plain.absoluteString, "raavu://today")
         XCTAssertTrue(WidgetShare.opensToday(plain))
         XCTAssertNil(WidgetShare.requestedDay(plain))
         // A day that is not a date is left out of the link.
         for bad in ["18-11-2026", "../x", "2026-02-30", "2026-11-18x", ""] {
-            XCTAssertEqual(WidgetShare.openURL(day: bad).absoluteString, "roshiring://today", bad)
+            XCTAssertEqual(WidgetShare.openURL(day: bad).absoluteString, "raavu://today", bad)
         }
         // Other schemes, hosts and paths are not widget links.
-        for text in ["https://today?day=2026-11-18", "roshiring://trends?day=2026-11-18",
-                     "roshiring://today/x?day=2026-11-18", "otherapp://today", "roshiring:today"] {
+        for text in ["https://today?day=2026-11-18", "raavu://trends?day=2026-11-18",
+                     "raavu://today/x?day=2026-11-18", "otherapp://today", "raavu:today"] {
             let other = URL(string: text)!
             XCTAssertFalse(WidgetShare.opensToday(other), text)
             XCTAssertNil(WidgetShare.requestedDay(other), text)
         }
         // A widget link with a malformed day opens Today on today.
-        for text in ["roshiring://today?day=18-11-2026", "roshiring://today?day=../x", "roshiring://today?day=2026-02-30",
-                     "roshiring://today?day=2026-11-18&day=2026-11-17", "roshiring://today?day=",
-                     "roshiring://today?day=2026-11-18x", "roshiring://today?when=2026-11-18"] {
+        for text in ["raavu://today?day=18-11-2026", "raavu://today?day=../x", "raavu://today?day=2026-02-30",
+                     "raavu://today?day=2026-11-18&day=2026-11-17", "raavu://today?day=",
+                     "raavu://today?day=2026-11-18x", "raavu://today?when=2026-11-18"] {
             let odd = URL(string: text)!
             XCTAssertTrue(WidgetShare.opensToday(odd), text)
             XCTAssertNil(WidgetShare.requestedDay(odd), text)

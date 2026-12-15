@@ -150,7 +150,7 @@ actor HealthExportRunner {
         return .ran(report)
     }
 
-    /// "Remove what Roshi Ring sent to Health" (`HealthExporter.removeAll`) over the ledger and the window
+    /// "Remove what Raavu sent to Health" (`HealthExporter.removeAll`) over the ledger and the window
     /// of the last 30 days. Nil when a run or a removal is in progress.
     func remove(now: Date) async -> HealthRemoval? {
         guard !working else { return nil }

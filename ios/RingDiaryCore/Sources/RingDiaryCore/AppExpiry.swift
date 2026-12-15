@@ -44,7 +44,7 @@ public enum AppExpiry {
         case .noProfile:
             return nil
         case .expired:
-            return "This copy of Roshi Ring has expired and needs installing again from your Mac."
+            return "This copy of Raavu has expired and needs installing again from your Mac."
         case .worksUntil(let date, let days):
             let until = when(date, calendar: calendar, locale: locale)
             if days <= 1 {
@@ -122,14 +122,14 @@ public enum AppExpiry {
         if let dayBefore = calendar.date(byAdding: .day, value: -1, to: expDay),
            let evening = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: dayBefore),
            evening > now {
-            out.append(Warning(id: warningIDPrefix + "day-before", date: evening, title: "Roshi Ring",
-                               body: "Roshi Ring stops opening tomorrow at \(at). Plug your phone into your Mac "
+            out.append(Warning(id: warningIDPrefix + "day-before", date: evening, title: "Raavu",
+                               body: "Raavu stops opening tomorrow at \(at). Plug your phone into your Mac "
                                    + "so it can be installed again. Your data stays."))
         }
         if let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: expDay),
            morning > now, morning.addingTimeInterval(3600) <= exp {
-            out.append(Warning(id: warningIDPrefix + "same-day", date: morning, title: "Roshi Ring",
-                               body: "Roshi Ring stops opening today at \(at). Plug your phone into your Mac "
+            out.append(Warning(id: warningIDPrefix + "same-day", date: morning, title: "Raavu",
+                               body: "Raavu stops opening today at \(at). Plug your phone into your Mac "
                                    + "so it can be installed again. Your data stays."))
         }
         return out

@@ -14,7 +14,7 @@ public enum DoctorReportWording {
         + "each number is made. It is made on this iPhone and goes only where you share it."
     public static let lengthLabel = "Days in the report"
     public static let nameLabel = "Name on the report (optional)"
-    public static let nameFooter = "The name is printed on the report only. Roshi Ring does not keep it."
+    public static let nameFooter = "The name is printed on the report only. Raavu does not keep it."
 
     public static let previewHeader = "In this report"
     public static let loading = "Reading your ring's data\u{2026}"
@@ -31,10 +31,10 @@ public enum DoctorReportWording {
     public static let privacyFooter = "Privacy mode is on. Turn it off in Ring > Display to see or share the report."
     public static let filesFooter =
         "Two files: a PDF to read, and a FHIR file (the health record standard) that some clinic systems "
-        + "can import. Roshi Ring is a wellness app, not a medical device."
+        + "can import. Raavu is a wellness app, not a medical device."
 
     /// "Days with data: 21 of 30".
-    /// The plain data export on the same page (roshi-ring #131, docs/EXPORT.md).
+    /// The plain data export on the same page (docs/EXPORT.md).
     public static let dataButton = "Share plain data"
     public static let dataMaking = "Making the files\u{2026}"
     public static let dataFooter =
