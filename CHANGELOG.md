@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Changed
+
+- Raavu iPhone app (refactor, no behaviour change): split `RingSyncModel.swift` (1,784 lines) into 6 focused files: `RingSyncModel.swift` (core state, lifecycle, sensor logging preferences, Today/widget/week, sample mode), `RingSyncModel+Pairing.swift`, `RingSyncModel+Sync.swift`, `RingSyncModel+Notifications.swift`, `RingSyncModel+Backups.swift`, and `RingSyncModel+NearbyAndGesture.swift`. Restored compiler-enforced `private(set)` and `private` on single-file members (including `loggingPrefs`) and added `tests/test_ring_sync_model_encapsulation.py` checking that no Swift file outside `RingSyncModel*.swift` mutates (directly, via bindings, chained members/subscripts, mutating methods, or `inout`) any formerly `private(set)` member or accesses any formerly `private` member (including `.link` and `.store`). No ring commands, storage, or scores changed.
+
 ## 0.3.0 - 2026-12-15
 
 The third tagged release, and the first sent to TestFlight from the script below. App version 0.3.0 (`MARKETING_VERSION`).

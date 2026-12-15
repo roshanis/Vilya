@@ -12,7 +12,7 @@ SETTINGS = REPO / "ios" / "RingDiary" / "RingDiary" / "RingSettingsSection.swift
 def test_ring_logging_preferences_and_ui_wiring():
     prefs = PREFS.read_text(encoding="utf-8")
     store = STORE.read_text(encoding="utf-8")
-    model = MODEL.read_text(encoding="utf-8")
+    model = "\n".join(p.read_text(encoding="utf-8") for p in sorted(MODEL.parent.glob("RingSyncModel*.swift")))
     settings = SETTINGS.read_text(encoding="utf-8")
 
     assert "hrIntervalChoices: [Int] = [5, 10, 15, 30]" in prefs

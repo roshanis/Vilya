@@ -79,41 +79,41 @@ final class RingSyncModel: ObservableObject {
     }
 
     /// Choose my ring is scanning.
-    @Published private(set) var isFinding = false
+    @Published var isFinding = false
     /// A page holds the ring's link for itself (a Ring nearby session), from its start until its run has
     /// let the ring go (`endExclusiveUse`). While it is true no sync, pending connect, search for rings or
     /// test starts. Not behind any build flag.
-    @Published private(set) var exclusiveLinkUse = false
+    @Published var exclusiveLinkUse = false
     /// Sync now was asked for while a page held the link: it runs once the page has let the ring go. The
     /// Ring tab shows it as syncing meanwhile (`isSyncing`).
-    @Published private var syncNowAsked = false
+    @Published var syncNowAsked = false
     /// The Mac import is copying or importing.
-    @Published private(set) var isImporting = false
+    @Published var isImporting = false
     /// The running sync's progress, 0...1; nil while no sync runs.
-    @Published private(set) var syncFraction: Double? = nil
+    @Published var syncFraction: Double? = nil
     /// Current human-readable sync stage ("Connecting…", "Reading sleep…", "Updating scores…"); nil when idle.
-    @Published private(set) var syncStageLabel: String? = nil
+    @Published var syncStageLabel: String? = nil
     /// Why the last sync did not finish (nil when it did), shown in Settings, on Today and on Trends.
-    @Published private(set) var syncProblem: SyncProblem? = nil
-    @Published private(set) var candidates: [RingCandidate] = []
+    @Published var syncProblem: SyncProblem? = nil
+    @Published var candidates: [RingCandidate] = []
     /// A Choose my ring search finished (so an empty list means nothing was found).
-    @Published private(set) var searched = false
+    @Published var searched = false
     /// The chosen ring's advertised name, for display only.
-    @Published private(set) var ringName: String? = nil
+    @Published var ringName: String? = nil
     /// iOS has the chosen ring paired to this phone ("Paired to this iPhone"): the normal state once the
     /// ring has paired with the phone. Shown while iOS holds its link to the ring (in range).
-    @Published private(set) var pairedToThisPhone = false
+    @Published var pairedToThisPhone = false
     /// A ring the person tapped that needs a yes first (`RingChoice.confirm`): Settings asks.
-    @Published private(set) var confirming: RingCandidate? = nil
-    @Published private(set) var lastSync: LastSync? = nil
+    @Published var confirming: RingCandidate? = nil
+    @Published var lastSync: LastSync? = nil
     /// When today's steps were last read from the ring (the start of the last sync whose activity reply
     /// for today came in whole): the Activity card's "as of", and the time that decides whether today's
     /// Activity is still "so far". Nil before a sync of this build recorded it.
-    @Published private(set) var stepsReadAt: Date? = nil
-    @Published private(set) var message: String? = nil
-    @Published private(set) var importSummary: ImportSummary? = nil
+    @Published var stepsReadAt: Date? = nil
+    @Published var message: String? = nil
+    @Published var importSummary: ImportSummary? = nil
     /// Result of the last phone-backup restore in Ring tab > Your backups.
-    @Published private(set) var restoreSummary: ImportSummary? = nil
+    @Published var restoreSummary: ImportSummary? = nil
     @Published private(set) var phoneSummary: TodaySummary? = nil
     @Published private(set) var phoneHasToday = false
     /// The phone holds ring data of its own (then Today shows the phone's dashboard by default). Kept in
@@ -124,14 +124,14 @@ final class RingSyncModel: ObservableObject {
     /// Goes up each time the phone's summary is read again (after a sync or an import), so the
     /// dashboard reloads.
     @Published private(set) var phoneDataVersion = 0
-    @Published private(set) var remindersOn: Bool
+    @Published var remindersOn: Bool
     /// The Monday notification of the weekly summary is on (Ring tab > Mornings > Weekly summary). Off until
     /// the person turns it on.
-    @Published private(set) var weekReminderOn: Bool
+    @Published var weekReminderOn: Bool
     /// The early-warning notice's switch (`DriftNotice`), off unless turned on.
-    @Published private(set) var driftNoticeOn: Bool
+    @Published var driftNoticeOn: Bool
     /// The early-warning notice being handed to iOS, if any.
-    private var driftSending = DriftNotice.Sending()
+    var driftSending = DriftNotice.Sending()
     /// The person's choice on the Today screen when both summaries exist.
     @Published var preferredSource: TodaySource? = nil
     /// The tab a tap on a notification asked for (`NotificationRouter`). The tabs or the first screen,
@@ -139,14 +139,14 @@ final class RingSyncModel: ObservableObject {
     @Published var requestedTab: AppTab? = nil
     /// The person's wake time, minutes after midnight (Ring tab). Automatic syncs wait for it; the
     /// morning reminder comes an hour later.
-    @Published private(set) var wakeMinute: Int
+    @Published var wakeMinute: Int
     /// The person chose "Set up with my ring" on the first screen: the app opens on the tabs (the Ring
     /// tab's Choose my ring) without a Mac backups folder. Their phone, their ring, nobody else's data.
-    @Published private(set) var startedWithRing: Bool
+    @Published var startedWithRing: Bool
     /// What the ring's logging settings were at the last whole sync ("Heart rate every 30 min · SpO2 on …"),
     /// and whether they match "Turn on overnight logging". Nil before a sync has read them.
-    @Published private(set) var loggingSummary: String?
-    @Published private(set) var loggingIsOn: Bool?
+    @Published var loggingSummary: String?
+    @Published var loggingIsOn: Bool?
     /// User-configurable sensor logging profile (defaults to 30-min HR + SpO2 + stress + HRV + temperature).
     @Published private(set) var loggingPrefs: RingLoggingPreferences
 
@@ -155,16 +155,16 @@ final class RingSyncModel: ObservableObject {
     /// Sample mode with a synthetic phone database (RING_DIARY_DEMO_DB), read like the real one.
     private var demoDatabase = false
 
-    private let defaults = UserDefaults.standard
-    private let pinStore = UserDefaultsPinStore()
+    let defaults = UserDefaults.standard
+    let pinStore = UserDefaultsPinStore()
     /// The notification delegate. The notification center does not keep its delegate alive, so the model does.
     private let router = NotificationRouter()
     /// Ring tab > Your backups (`PhoneBackupModel`): a copy of the phone's data in a folder its owner chose,
     /// only when they choose the folder or tap Back up now.
     let backups: PhoneBackupModel
-    private var store: PhoneRingStore?
-    private var link: CoreBluetoothLink?
-    private var log: PhoneSyncLog
+    private(set) var store: PhoneRingStore?
+    private(set) var link: CoreBluetoothLink?
+    var log: PhoneSyncLog
     /// What the phone holds of last night, as of the last look at its data: `refreshPhoneSummary` (after
     /// every sync and import and whenever the app comes to the front), and the look every whole sync
     /// takes for itself before it decides (`runSync`). Unknown until the first look. A summary that
@@ -173,23 +173,23 @@ final class RingSyncModel: ObservableObject {
     /// reads the summary first, so it usually decides on that read; only when that read fails does it
     /// decide on what was seen last: an earlier read that worked or a whole sync's own look, whichever
     /// came later.
-    private var night: NightOnPhone = .unknown
+    var night: NightOnPhone = .unknown
     /// The last read of the phone's summary that worked (`refreshPhoneSummary`), for the home screen widget's
     /// file; nil until one has worked since launch.
-    private var lastPhoneSnapshot: PhoneRingStore.Snapshot?
+    private(set) var lastPhoneSnapshot: PhoneRingStore.Snapshot?
     private var started = false
     /// The first start's work (the summary read, the pairing check and the sync plan), which a background
     /// refresh waits for after a launch.
     private var startTask: Task<Void, Never>?
-    private var syncTask: Task<Void, Never>?
-    private var armTimer: Task<Void, Never>?
+    var syncTask: Task<Void, Never>?
+    var armTimer: Task<Void, Never>?
     /// Serialized notification plans; each waits for the previous one so stale plans never overwrite newer state.
-    private var reminderPlan: Task<Void, Never>?
-    private var weekPlan: Task<Void, Never>?
-    private var expiryPlan: Task<Void, Never>?
-    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    var reminderPlan: Task<Void, Never>?
+    var weekPlan: Task<Void, Never>?
+    var expiryPlan: Task<Void, Never>?
+    var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
-    private enum Key {
+    enum Key {
         static let log = "ringsync.log"
         static let lastSync = "ringsync.last-sync"
         static let ringName = "ringsync.ring-name"
@@ -211,7 +211,7 @@ final class RingSyncModel: ObservableObject {
         static let driftNotified = "ringsync.drift-notified"
     }
 
-    private var policy: AutoSyncPolicy { AutoSyncPolicy.forWake(wakeMinute, calendar: .current) }
+    var policy: AutoSyncPolicy { AutoSyncPolicy.forWake(wakeMinute, calendar: .current) }
 
     private init() {
         backups = PhoneBackupModel()
@@ -279,7 +279,7 @@ final class RingSyncModel: ObservableObject {
     /// link can't tell (Bluetooth still starting, or this app's own connection to the ring open or just
     /// ended), the line stays as it was; the link asks again once Bluetooth is on (`onBluetoothReady`),
     /// and `finish` asks again once the link can tell after a sync.
-    private func refreshPairing() {
+    func refreshPairing() {
         guard !isDemo else { return }
         guard pinStore.load() != nil, let link else {
             pairedToThisPhone = false
@@ -301,7 +301,7 @@ final class RingSyncModel: ObservableObject {
     }
 
     /// Opens the phone's ring database, also again later when an earlier try failed.
-    private func openStoreIfNeeded() {
+    func openStoreIfNeeded() {
         guard store == nil else { return }
         do {
             store = try PhoneRingStore.open()
@@ -311,7 +311,7 @@ final class RingSyncModel: ObservableObject {
         }
     }
 
-    private func makeLink() -> CoreBluetoothLink {
+    func makeLink() -> CoreBluetoothLink {
         if let link { return link }
         let made = CoreBluetoothLink(pinStore: pinStore)
         made.onRingConnected = {
@@ -355,7 +355,7 @@ final class RingSyncModel: ObservableObject {
     /// Opening the app's decision (`SmartWakeSync.openSync`): a whole sync, a steps read, or only the
     /// automatic sync planned again. Never while a sync runs, the chooser searches or a page holds the link.
     /// Also run when a page lets the ring go while the app is in front (`endExclusiveUse`).
-    private func syncAsOnOpening() {
+    func syncAsOnOpening() {
         let open: OpenSync = pinStore.load() != nil && syncTask == nil && !isFinding && !exclusiveLinkUse
             ? SmartWakeSync.openSync(policy: policy, log: log, now: Date(), night: night) : .noSync
         switch open {
@@ -385,762 +385,35 @@ final class RingSyncModel: ObservableObject {
         }
     }
 
-    // MARK: first start and wake time
 
-    /// "Set up with my ring" on the first screen: show the tabs and start Choose my ring. No Mac folder is
-    /// asked for, so a phone set up for someone else never sees the Mac's backups.
-    func startWithRing() {
-        startedWithRing = true
-        if !isDemo { defaults.set(true, forKey: Key.startedWithRing) }
-        findRing()
-    }
+    // MARK: - Ring nearby stored state
 
-    /// The person picked a wake time on the Ring tab: the night hold, the morning sync and the reminder
-    /// move with it at once.
-    func setWakeMinute(_ minute: Int) {
-        let chosen = AutoSyncPolicy.forWake(minute).wakeMinute
-        guard chosen != wakeMinute else { return }
-        wakeMinute = chosen
-        guard !isDemo else { return }
-        defaults.set(chosen, forKey: Key.wakeMinute)
-        planAutomaticSync()
-        publishWidget()
-    }
+    /// The running session's run, or nil while none runs.
+    @Published var nearbyRun: NearbyCheckRun? = nil
+    /// What the page shows during a session: the word, the bar and the events (`NearbyMeter`), fed here with
+    /// each reading in order, never by the page. A new one at each session.
+    @Published var nearbyMeter = NearbyMeter()
+    /// When the running session started (the tap), for the page's "2:41 left" only. The run keeps its own
+    /// time; this one decides nothing.
+    @Published var nearbyStartedAt: Date? = nil
+    /// How the last session since the page opened ended, for the page's result line and Look again. A tap
+    /// that started no session leaves it as it was: the page says why from the state it shows.
+    @Published var lastNearbyEnd: NearbyEnd? = nil
+    /// The task that runs `nearbyRun`, kept so that a stop ends the run's waits at once.
+    var nearbyTask: Task<NearbyCheckResult, Never>?
+    /// The background time asked for while a session runs, only so the let-go can finish. Kept apart from a
+    /// sync's `backgroundTaskID`.
+    var nearbyBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
-    // MARK: choosing the ring
-
-    /// Choose my ring: never while a sync runs (its scan would take over the sync's search for the ring).
-    /// The first time, iOS asks whether the app may use Bluetooth; the search waits for the answer.
-    func findRing() {
-        guard !isDemo, !isFinding, syncTask == nil, !exclusiveLinkUse else { return }
 #if RING_GESTURE_TEST
-        guard linkLock.mayFindRing else { return }
+    /// The gesture test that is running (GestureTestPage.swift), or nil.
+    @Published var gestureTest: GestureTestRun? = nil
+    /// The task that runs `gestureTest`, kept so that a stop ends the run's waits at once.
+    var gestureTask: Task<GestureTestResult, Never>?
+    /// The background time asked for while the gesture test runs. Kept apart from a sync's
+    /// `backgroundTaskID`, so neither ever ends the other's.
+    var gestureBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 #endif
-        let link = makeLink()
-        armTimer?.cancel()
-        link.cancelPendingConnect()
-        isFinding = true
-        candidates = []
-        searched = false
-        message = nil
-        Task {
-            do {
-                let found = try await link.scanForCandidates(duration: .seconds(8))
-                candidates = found
-                searched = true
-                // Two or more listed rings that could be the chosen one: name them, never guess.
-                if let pin = link.pinnedRing, case .several(let rings) = pin.match(in: found) {
-                    message = RingWording.severalRingsMatch(rings.map(\.name))
-                }
-            } catch RingLinkError.bluetoothNotAllowed {
-                message = RingWording.bluetoothNotAllowed
-            } catch {
-                message = CoreBluetoothLink.bluetoothNotAllowed ? RingWording.bluetoothNotAllowed : RingWording.bluetoothOff
-            }
-            isFinding = false
-            refreshPairing()
-            planAutomaticSync()
-        }
-    }
-
-    /// Pins the ring the person tapped: its advertised address, or for a ring paired to this phone this
-    /// phone's identifier for it, goes into this app's UserDefaults. A paired ring that can't be shown to
-    /// be the ring chosen before is pinned only with `confirmed`; without it Settings asks first.
-    func choose(_ candidate: RingCandidate, confirmed: Bool = false) {
-        guard let link, !isFinding, syncTask == nil, !exclusiveLinkUse else { return }
-#if RING_GESTURE_TEST
-        guard linkLock.mayFindRing else { return }
-#endif
-        if !confirmed, RingPin.needsConfirmation(candidate, current: pinStore.load()) {
-            confirming = candidate
-            return
-        }
-        confirming = nil
-        link.cancelPendingConnect()
-        let previousPin = pinStore.load()
-        guard case .pin(let nextPin) = link.choose(candidate, confirmed: confirmed) else { return }
-        let switchedRing = previousPin.map { !$0.isSameRing(as: nextPin) } ?? (lastSync != nil || loggingIsOn != nil)
-        pairedToThisPhone = false
-        ringName = RingWording.candidateName(candidate.name)
-        defaults.set(ringName, forKey: Key.ringName)
-        candidates = []
-        searched = false
-        if switchedRing {
-            resetDeviceSyncState()
-        } else {
-            log = PhoneSyncLog(lastGoodSync: log.lastGoodSync, lastFullSync: log.lastFullSync, stepsReadAt: log.stepsReadAt,
-                               yesterdaysStepsReadAt: log.yesterdaysStepsReadAt, nightRereads: log.nightRereads,
-                               nightTriedAt: log.nightTriedAt, nightEndBeforeReread: log.nightEndBeforeReread)
-            saveLog()
-        }
-        message = nil
-        if syncProblem == .anotherRingPaired { syncProblem = nil }
-        refreshPairing()
-        planAutomaticSync()
-        publishWidget()
-    }
-
-    /// Resets device-specific sync, battery and logging state when switching to a different physical ring
-    /// or forgetting the current ring. Historical wellness data in `ring.db` is untouched.
-    private func resetDeviceSyncState() {
-        log = PhoneSyncLog()
-        saveLog()
-        lastSync = nil
-        stepsReadAt = nil
-        loggingSummary = nil
-        loggingIsOn = nil
-        syncProblem = nil
-        defaults.removeObject(forKey: Key.lastSync)
-        defaults.removeObject(forKey: Key.loggingSummary)
-        defaults.removeObject(forKey: Key.loggingIsOn)
-    }
-
-    /// The person said no to the question before choosing a ring: the chosen ring stays.
-    func cancelChoosing() {
-        confirming = nil
-    }
-
-    /// Choose my ring's mark for a ring paired to this phone that can't be shown to be the ring chosen before.
-    func isNotTheChosenRing(_ candidate: RingCandidate) -> Bool {
-        RingPin.needsConfirmation(candidate, current: pinStore.load())
-    }
-
-    func forgetRing() {
-        guard !isDemo, syncTask == nil, !exclusiveLinkUse else { return }
-#if RING_GESTURE_TEST
-        guard linkLock.mayFindRing else { return }
-#endif
-        link?.cancelPendingConnect()
-        pinStore.save(nil)
-        ringName = nil
-        pairedToThisPhone = false
-        defaults.removeObject(forKey: Key.ringName)
-        resetDeviceSyncState()
-        planAutomaticSync()
-        publishWidget()
-    }
-
-    var hasRing: Bool { isDemo ? ringName != nil : pinStore.load() != nil }
-
-    // MARK: syncing
-
-    /// "Sync now": always tries, whatever the automatic rules say. While a page holds the link (Ring nearby)
-    /// it waits: the sync runs once the page has let the ring go (`endExclusiveUse`).
-    func syncNow() {
-        guard !isDemo else { return }
-        start()
-        guard !exclusiveLinkUse else {
-            syncNowAsked = true
-            return
-        }
-        runSync(userActive: true)
-    }
-
-    /// Starts "Sync now" and waits for the active sync task to complete (for pull-to-refresh). Awaiting an
-    /// unstructured Task does not cancel the sync if the pull-to-refresh gesture is dismissed.
-    func syncNowAndWait() async {
-        syncNow()
-        guard let task = syncTask else { return }
-        await task.value
-    }
-
-    /// The SettingsProfile matching the user's current Ring tab logging preferences.
-    var desiredLoggingProfile: SettingsProfile {
-        PhoneRingStore.loggingProfile(for: loggingPrefs)
-    }
-
-    /// Saves updated sensor logging preferences (HR interval, SpO2, stress) and marks the ring as needing
-    /// confirmation on the next sync or when the user taps "Apply settings to ring".
-    func setLoggingPreferences(_ next: RingLoggingPreferences) {
-        guard next != loggingPrefs else { return }
-        loggingPrefs = next
-        if let data = try? JSONEncoder().encode(next) {
-            defaults.set(data, forKey: Key.loggingPrefs)
-        }
-        loggingIsOn = false
-        defaults.set(false, forKey: Key.loggingIsOn)
-    }
-
-    /// "Turn on overnight logging" / "Apply settings to ring" (Ring tab): one sync that writes the ring's
-    /// logging settings where they differ from `desiredLoggingProfile` and reads each one back.
-    func turnOnLogging() {
-        guard !isDemo else { return }
-        start()
-        guard !exclusiveLinkUse else {
-            message = "Close Ring nearby first, then try again."
-            return
-        }
-        if !runSync(userActive: true, profile: desiredLoggingProfile) {
-            message = message ?? "Raavu couldn't start. Wait for the sync to finish, then try again."
-        }
-    }
-
-    /// The ring's logging settings in words: "Heart rate every 30 min · SpO2 on · Stress on · HRV on ·
-    /// Temperature on".
-    static func loggingWords(_ settings: [RingSetting]) -> String {
-        settings.map { setting -> String in
-            switch setting {
-            case .heartRate(let on, let minutes): return on ? "Heart rate every \(minutes) min" : "Heart rate off"
-            case .spo2(let on): return "SpO2 " + (on ? "on" : "off")
-            case .stress(let on): return "Stress " + (on ? "on" : "off")
-            case .hrv(let on): return "HRV " + (on ? "on" : "off")
-            case .temperature(let on): return "Temperature " + (on ? "on" : "off")
-            }
-        }.joined(separator: " · ")
-    }
-
-    /// iOS completed the pending connect: the ring came into range. Either a sync takes the connection
-    /// over, or the ring is let go at once and the automatic sync is planned again (the connection may
-    /// come in the night hold, after the time it was armed for; the morning sync must not be lost).
-    /// With the ring paired to this phone, iOS holds the link already, so this comes the moment the
-    /// pending connect is armed; it is armed only while a sync is due, and `whenRingConnects` checks the
-    /// rules again, so the phone still syncs at most once every 6 hours and never in the night hold.
-    func ringCameIntoRange() {
-        guard !exclusiveLinkUse else { return }  // a page holds the connection: never drop it here
-        guard syncTask == nil else { return }   // a sync is running and owns the connection
-#if RING_GESTURE_TEST
-        guard linkLock.mayUsePendingConnect else { return }   // the gesture test owns the connection
-#endif
-        openStoreIfNeeded()
-        let canSync = !isDemo && store != nil && pinStore.load() != nil && !isFinding
-        if case .sync = policy.whenRingConnects(log, now: Date(), canSync: canSync), runSync() { return }
-        link?.cancelConnectionNow()              // never leave the ring connected
-        planAutomaticSync()
-    }
-
-    /// Starts a sync. False, and nothing started, when one runs already, Choose my ring is searching, a page
-    /// holds the link (Ring nearby), the phone's ring data can't be opened or no ring is chosen. `stepsOnly`
-    /// (opening the app between the automatic syncs) reads today's steps, and yesterday's while they are not
-    /// read on the current day, and nothing else: no battery, settings, heart rate, HRV or stress. A whole
-    /// sync after the morning's full pull also reads last night again, until a read leaves the night as it
-    /// was (`rereadsNight`). `userActive` (Sync now, opening the app) lets a whole sync read last night
-    /// from 04:00 to the wake time too (`SmartWakeSync.shouldReadNight`). `onOpening` (opening the app)
-    /// makes a whole sync that starts in those hours an early read, which does not count for the automatic
-    /// syncs (`PhoneSyncLog.recording`, `openedEarly`).
-    @discardableResult
-    private func runSync(stepsOnly: Bool = false, userActive: Bool = false, onOpening: Bool = false,
-                         profile: SettingsProfile? = nil) -> Bool {
-        guard syncTask == nil, !isFinding, !exclusiveLinkUse else { return false }
-#if RING_GESTURE_TEST
-        guard linkLock.maySync else { return false }
-#endif
-        openStoreIfNeeded()
-        guard let store else {
-            syncProblem = .cannotOpenData
-            return false
-        }
-        guard pinStore.load() != nil else {
-            syncProblem = .noRingChosen
-            return false
-        }
-        armTimer?.cancel()
-        let link = makeLink()
-        let startedAt = Date()
-        // An early read on opening the app: decided on the time the sync starts, like everything below.
-        let openedEarly = onOpening && !stepsOnly && SmartWakeSync.isInEarlyWakeWindow(policy: policy, now: startedAt)
-        // The same rule for Sync now, automatic syncs and syncs on opening the app; a steps-only sync
-        // reads yesterday's steps by the same rule (`readsYesterdaysSteps`).
-        let scope = policy.scope(log, now: startedAt)
-        let engineScope: SyncScope = stepsOnly
-            ? .steps(yesterday: policy.readsYesterdaysSteps(log, now: startedAt))
-            : Self.syncScope(scope)
-        // Overnight logging is on by default (the owner's choice, 2026-11-21): every whole sync passes the
-        // logging profile until a sync has read the ring's settings and found them all as the profile wants,
-        // and again once a read finds them changed. The engine reads the settings first and writes only the
-        // ones that differ, then reads each back (`SyncEngine.applyProfile`). Steps-only syncs never write.
-        let writeProfile: SettingsProfile? = stepsOnly ? nil
-            : (profile ?? (loggingIsOn == true ? nil : desiredLoggingProfile))
-        syncFraction = 0
-        syncStageLabel = SyncStageKind.connecting.label
-        syncProblem = nil
-        message = nil
-        syncTask = Task {
-            // What the phone holds of last night right now, looked up for every whole sync just before it
-            // decides. The model's own copy (`night`) can be old: the look after the last sync may not
-            // have come back before iOS suspended the app, and after a relaunch in the background the
-            // first look may not be back yet. When the look fails, the night is left alone (`.unknown`).
-            let nightBefore: NightOnPhone = stepsOnly
-                ? self.night : ((try? await store.night(now: startedAt)) ?? .unknown)
-            // The copy follows the look. Opening the app decides with the copy, which its own read of
-            // the summary renews first. When that read fails, the copy must not be older than this
-            // look, or the app could ask for a whole sync for a night that this sync has just seen
-            // needs no more reading: such a sync counts no try, so nothing else would stop the next
-            // open from asking again.
-            if !stepsOnly { self.night = nightBefore }
-            // Last night again, by the same rule for every whole sync: only after today's full pull, until
-            // a read leaves the stored night as it was; and from 04:00 to the wake time for a sync the
-            // person started (`SmartWakeSync.shouldReadNight`). The night as the phone held it before this
-            // sync is kept for `finish`, which must compare with what was there before, not after.
-            let rereadNight = !stepsOnly && SmartWakeSync.shouldReadNight(
-                policy: self.policy, log: self.log, now: startedAt, night: nightBefore, userActive: userActive
-            )
-            let result = await store.sync(link: link, scope: engineScope, rereadNight: rereadNight,
-                                          profile: stepsOnly ? nil : writeProfile) { progress in
-                Task { @MainActor in RingSyncModel.shared.show(progress) }
-            }
-            self.finish(result, scope: scope, stepsOnly: stepsOnly, openedEarly: openedEarly, startedAt: startedAt,
-                        nightBefore: nightBefore, rereadNight: rereadNight, loggingAsked: profile != nil && !stepsOnly)
-        }
-        // A sync started in the background gets the extra time iOS allows; when it runs out, the sync
-        // stops, keeps what it stored, and the ring is let go.
-        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Ring sync") {
-            MainActor.assumeIsolated { RingSyncModel.shared.backgroundTimeRanOut() }
-        }
-        return true
-    }
-
-    /// The engine's scope for the policy's.
-    static func syncScope(_ scope: PullScope) -> SyncScope {
-        switch scope {
-        case .full: return .full
-        case .todayOnly: return .todayOnly
-        case .todayAndYesterday: return .todayAndYesterday
-        }
-    }
-
-    private func show(_ progress: SyncProgress) {
-        if syncFraction != nil {
-            syncFraction = progress.fractionComplete
-            syncStageLabel = Self.stageKind(for: progress.stage).label
-        }
-    }
-
-    /// Maps the sync engine's current step to a calm display label for the progress bar and header.
-    static func stageKind(for stage: SyncProgress.Stage) -> SyncStageKind {
-        switch stage {
-        case .connecting: return .connecting
-        case .discovering: return .discovering
-        case .disconnecting, .finished: return .updating
-        case .request(let cmd):
-            switch cmd {
-            case .battery: return .battery
-            case .activity: return .steps
-            case .hrLog: return .heartRate
-            case .hrv: return .hrv
-            case .stress: return .stress
-            case .settingsRead, .settingsWrite: return .settings
-            case .setTime: return .clock
-            case .v2(.sleep): return .sleep
-            case .v2(.spo2): return .spo2
-            case .v2(.temperature): return .temperature
-            case .liveStart, .liveStop, .gestureRead: return .updating
-            }
-        }
-    }
-
-    /// The background time ran out: stop the sync (it keeps what it stored) and let the ring go before
-    /// the app is suspended. `cancelConnectionNow` returns only once the link has asked the system to drop
-    /// the connection (or, when Bluetooth is not on, kept the request for when it is), so it happens before
-    /// `endBackgroundTask`.
-    private func backgroundTimeRanOut() {
-        store?.running.cancel()
-        syncTask?.cancel()
-        link?.cancelConnectionNow()
-        endBackgroundTask()
-    }
-
-    private func endBackgroundTask() {
-        guard backgroundTaskID != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(backgroundTaskID)
-        backgroundTaskID = .invalid
-    }
-
-    /// `nightBefore` is what the phone held of last night when the sync started, and `rereadNight`
-    /// whether the sync set out to read the night again (`runSync`). `openedEarly`: an early read on
-    /// opening the app (`PhoneSyncLog.recording`).
-    private func finish(_ result: SyncResult?, scope: PullScope, stepsOnly: Bool, openedEarly: Bool,
-                        startedAt: Date, nightBefore: NightOnPhone, rereadNight: Bool, loggingAsked: Bool = false) {
-        // Background time of its own for the summary read below and the widget's entry it writes, begun while
-        // the sync's own time is still held (the defer ends that one). It ends once the Task below is done.
-        let grace = BackgroundGrace.begin("Ring summary")
-        syncTask = nil
-        syncFraction = nil
-        syncStageLabel = nil
-        defer { endBackgroundTask() }
-        guard let result else {   // another sync was already running
-            grace.end()
-            return
-        }
-        let outcome: PhoneSyncLog.Outcome
-        switch result.outcome {
-        case .complete: outcome = .complete
-        case .partial: outcome = .partial
-        case .failed, .cancelled: outcome = .failed
-        }
-        let problem = Self.problem(for: result)
-        let held = problem == .anotherRingPaired
-        let full = !stepsOnly && scope == .full
-        // A sync that set out to read the night and reached the ring counts as a try, whatever came of it. So
-        // does an early read on opening the app, whatever it asked for (it is there for the night), so it
-        // runs once a morning even when its own look at the night failed.
-        let nightReply = PhoneSyncLog.NightReply(planned: full || rereadNight || openedEarly,
-                                                 reachedRing: result.reachedRing, nightsRead: result.nightsRead)
-        log = log.recording(outcome, full: full, startedAt: startedAt, heldBySystem: held,
-                            stepsRead: result.todaysStepsRead, yesterdaysStepsRead: result.yesterdaysStepsRead,
-                            stepsOnly: stepsOnly, openedEarly: openedEarly, night: nightReply,
-                            nightEndBefore: nightBefore.end)
-        stepsReadAt = log.stepsReadAt
-        saveLog()
-        // "Last synced" stays the last whole sync: a steps-only sync shows in the Activity card's "As of".
-        if outcome != .failed && !stepsOnly {
-            let rows = result.rows.values.reduce(0, +)
-            let batteryPercent = result.battery?.percent ?? lastSync?.battery
-            let batteryAt: Date? = result.battery != nil ? startedAt : (lastSync?.batteryAt ?? lastSync?.at)
-            lastSync = LastSync(at: startedAt, battery: batteryPercent,
-                                batteryAt: batteryPercent == nil ? nil : batteryAt, rows: rows)
-            if let data = try? JSONEncoder().encode(lastSync) { defaults.set(data, forKey: Key.lastSync) }
-        }
-        syncProblem = problem
-        // The logging settings the ring reported (after any writes the sync made).
-        if !result.settings.isEmpty {
-            let isOn = desiredLoggingProfile.unconfirmed(by: result.settings).isEmpty
-            loggingSummary = Self.loggingWords(result.settings)
-            loggingIsOn = isOn
-            defaults.set(loggingSummary, forKey: Key.loggingSummary)
-            defaults.set(isOn, forKey: Key.loggingIsOn)
-        }
-        if loggingAsked {
-            if result.settings.isEmpty {
-                message = "Raavu couldn't read the ring's settings. Keep the ring close to the phone and try again."
-            } else if loggingIsOn == true {
-                message = loggingPrefs.appliedMessage
-            } else {
-                message = "The ring didn't confirm every setting. Keep the ring close to the phone and try again."
-            }
-        }
-        Task {
-            await refreshPhoneSummary()
-            // Apple Health: only while the app is on screen and the phone unlocked (HealthExportModel).
-            HealthExportModel.shared.trigger(.syncEnded)
-            refreshPairing()
-            planAutomaticSync()
-            grace.end()
-        }
-        // The link tells whether iOS holds the ring only once `systemHoldDelay` has passed since this app
-        // let the ring go (until then the pairing line stays as it was), and a sync that reached the ring
-        // no longer waits that long before it returns: ask again once it has. It holds no background
-        // time: in the background it runs when the app next runs, and coming to the front asks anyway.
-        Task {
-            guard let wait = link?.systemHoldDelay else { return }
-            try? await Task.sleep(for: wait + .seconds(1))
-            refreshPairing()
-        }
-    }
-
-    /// Why a sync did not finish, in terms the person can act on. Nil when it did. The chosen ring paired
-    /// to this phone is normal and never a problem; a hold the link reports means another ring is paired
-    /// to this phone (it cannot see the Mac's connection); a ring the Mac holds is "not found".
-    static func problem(for result: SyncResult) -> SyncProblem? {
-        if result.systemHold { return .anotherRingPaired }
-        guard let failure = result.failure else { return nil }
-        switch failure {
-        case .connect(.heldBySystem):
-            return .anotherRingPaired
-        case .connect(.ringNotFound), .connect(.connectTimedOut), .connect(.connectFailed):
-            return .notFound
-        case .connect(.bluetoothNotAllowed):
-            return .bluetoothNotAllowed
-        case .connect(.bluetoothUnavailable):
-            return CoreBluetoothLink.bluetoothNotAllowed ? .bluetoothNotAllowed : .bluetoothOff
-        case .connect(.noPinnedRing):
-            return .noRingChosen
-        case .incomplete:
-            return .partial
-        case .alreadyRunning:
-            return nil
-        default:
-            return .interrupted
-        }
-    }
-
-    private func saveLog() {
-        if let data = try? JSONEncoder().encode(log) { defaults.set(data, forKey: Key.log) }
-    }
-
-    // MARK: automatic sync
-
-    /// Keeps the automatic parts in step with the log: the morning reminders, the Monday notifications,
-    /// the next background refresh, and the pending connect (armed only while a sync is due, so a ring in
-    /// range is never connected again and again).
-    func planAutomaticSync() {
-        guard !isDemo else { return }
-        planReminders()
-        planWeekReminders()
-        planExpiryWarnings()
-        scheduleBackgroundRefresh()
-        armIfDue()
-    }
-
-    private func armIfDue() {
-        armTimer?.cancel()
-        armTimer = nil
-        // Never arm what could not be used: without the database a connection would only be let go again.
-        guard let link, store != nil, pinStore.load() != nil, syncTask == nil, !isFinding, !exclusiveLinkUse else { return }
-#if RING_GESTURE_TEST
-        guard linkLock.mayUsePendingConnect else { return }
-#endif
-        let now = Date()
-        let next = policy.nextAutoSync(log, now: now)
-        if next <= now {
-            link.armPendingConnect()
-            return
-        }
-        link.cancelPendingConnect()
-        // While the app keeps running, arm it when the time comes. A suspended app relies on the
-        // background refresh instead.
-        let wait = next.timeIntervalSince(now) + 1
-        armTimer = Task {
-            try? await Task.sleep(for: .seconds(wait))
-            guard !Task.isCancelled else { return }
-            self.armIfDue()
-        }
-    }
-
-    private func scheduleBackgroundRefresh() {
-#if canImport(BackgroundTasks)
-        guard pinStore.load() != nil else {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: RingBackground.refreshTaskID)
-            return
-        }
-        let request = BGAppRefreshTaskRequest(identifier: RingBackground.refreshTaskID)
-        request.earliestBeginDate = policy.nextAutoSync(log, now: Date())
-        try? BGTaskScheduler.shared.submit(request)
-#endif
-    }
-
-    // MARK: the 08:30 reminder
-
-    /// Turning the reminder on asks for notification permission (only then).
-    func setReminders(_ on: Bool) {
-        guard !isDemo else {
-            remindersOn = on
-            return
-        }
-        guard on else {
-            remindersOn = false
-            defaults.set(false, forKey: Key.reminders)
-            planReminders()
-            return
-        }
-        Task {
-            let granted = (try? await UNUserNotificationCenter.current()
-                .requestAuthorization(options: [.alert, .sound])) ?? false
-            remindersOn = granted
-            defaults.set(granted, forKey: Key.reminders)
-            if !granted {
-                message = Self.notificationsOff
-            }
-            planReminders()
-        }
-    }
-
-    /// What the Ring tab says when the person turned a reminder on and notifications are not allowed.
-    private static let notificationsOff =
-        "Notifications are off for Raavu. Turn them on in Settings > Notifications > Raavu."
-
-    /// Dated 08:30 reminders for the next 7 days, today's only while last night is not in. Renewed at
-    /// every run and after every sync, so they keep coming even if the app is not opened for days.
-    private func planReminders() {
-        let center = UNUserNotificationCenter.current()
-        let policy = self.policy
-        let dates = remindersOn && pinStore.load() != nil
-            ? policy.reminderDates(log, now: Date(), nightEnd: night.end) : []
-        let previous = reminderPlan
-        reminderPlan = Task {
-            await previous?.value
-            let ours = await center.pendingNotificationRequests().map(\.identifier)
-                .filter { $0.hasPrefix(MorningReminder.idPrefix) }
-            center.removePendingNotificationRequests(withIdentifiers: ours)
-            for date in dates {
-                let content = UNMutableNotificationContent()
-                content.title = MorningReminder.title
-                content.body = MorningReminder.body
-                content.sound = .default
-                let when = policy.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-                let request = UNNotificationRequest(identifier: policy.reminderID(date), content: content,
-                                                    trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
-                try? await center.add(request)
-            }
-        }
-    }
-
-    // MARK: the Monday notification
-
-    /// Turning the early-warning notice on asks for notification permission (only then), as the Monday
-    /// notification does; with a no, the switch stays off and the Ring tab says where notifications are turned on.
-    func setDriftNotice(_ on: Bool) {
-        guard !isDemo else {
-            driftNoticeOn = on
-            return
-        }
-        guard on else {
-            driftNoticeOn = false
-            defaults.set(false, forKey: Key.driftNotice)
-            return
-        }
-        Task {
-            let granted = (try? await UNUserNotificationCenter.current()
-                .requestAuthorization(options: [.alert, .sound])) ?? false
-            driftNoticeOn = granted
-            defaults.set(granted, forKey: Key.driftNotice)
-            if !granted {
-                message = Self.notificationsOff
-            }
-        }
-    }
-
-    /// After a read of the phone's data: one notification when the nudge (`BodyDrift`) is on Today and
-    /// `DriftNotice.shouldNotify` says so (switch on, a waking hour, once per run of nights). It requests immediate
-    /// delivery and shows no numbers. Never in sample mode. One at a time (`DriftNotice.Sending`), and the day is
-    /// saved only after iOS has taken the notice with notifications allowed, so a refused one (or one while
-    /// notifications are off in Settings) is tried again at a later read.
-    private func postDriftNoticeIfDue(_ snap: PhoneRingStore.Snapshot) {
-        guard !isDemo, let today = WallMinute(instant: Date(), timeZone: .current) else { return }
-        let day = today.ringDay.iso
-        guard snap.summary?.day == day else { return }
-        if DriftNotice.previousRunEnded(day: day, nights: snap.drift?.nights,
-                                        lastNotifiedDay: defaults.string(forKey: Key.driftNotified)) {
-            // Remember the observed break even if this run reaches the 14-night cap before a retry.
-            defaults.removeObject(forKey: Key.driftNotified)
-        }
-        guard DriftNotice.shouldNotify(on: driftNoticeOn, day: day, nights: snap.drift?.nights,
-                                       lastNotifiedDay: defaults.string(forKey: Key.driftNotified),
-                                       minuteOfDay: today.minuteOfDay, wakeMinute: wakeMinute,
-                                       snapshotDay: snap.summary?.day) else { return }
-        guard driftSending.begin(day: day) else { return }
-        let content = UNMutableNotificationContent()
-        content.title = DriftNotice.title
-        content.body = DriftNotice.body
-        content.sound = .default
-        content.categoryIdentifier = DriftNotice.category
-        let request = UNNotificationRequest(identifier: DriftNotice.id(day: day), content: content, trigger: nil)
-        Task {
-            let center = UNUserNotificationCenter.current()
-            let status = await center.notificationSettings().authorizationStatus
-            var added = false
-            // Permission can return on another day, after quiet hours start, or after a new read.
-            if driftNoticeOn, status == .authorized || status == .provisional, !isDemo,
-               let now = WallMinute(instant: Date(), timeZone: .current),
-               let latest = lastPhoneSnapshot, latest.summary?.day == day,
-               DriftNotice.shouldNotify(on: driftNoticeOn, day: now.ringDay.iso, nights: latest.drift?.nights,
-                                        lastNotifiedDay: defaults.string(forKey: Key.driftNotified),
-                                        minuteOfDay: now.minuteOfDay, wakeMinute: wakeMinute, snapshotDay: day) {
-                do {
-                    try await center.add(request)
-                    added = true
-                } catch {
-                    added = false
-                }
-            }
-            if let sent = driftSending.finish(added: added) {
-                defaults.set(sent, forKey: Key.driftNotified)
-            }
-        }
-    }
-
-    /// Turning the Monday notification on asks for notification permission (only then), as the morning
-    /// reminder does. When the answer is no, the switch stays off and the Ring tab says where notifications
-    /// are turned on. After an earlier no, iOS does not ask again: the answer is no at once, with the same
-    /// result.
-    func setWeekReminder(_ on: Bool) {
-        guard !isDemo else {
-            weekReminderOn = on
-            return
-        }
-        guard on else {
-            weekReminderOn = false
-            defaults.set(false, forKey: Key.weekReminder)
-            planWeekReminders()
-            return
-        }
-        Task {
-            let granted = (try? await UNUserNotificationCenter.current()
-                .requestAuthorization(options: [.alert, .sound])) ?? false
-            weekReminderOn = granted
-            defaults.set(granted, forKey: Key.weekReminder)
-            if !granted {
-                message = Self.notificationsOff
-            }
-            planWeekReminders()
-        }
-    }
-
-    /// Dated Monday notifications for the next 2 Mondays (`WeekReminder.dates`), while the switch is on, a
-    /// ring is chosen and the phone holds ring data, leaving out the Monday of the last week the card
-    /// showed. Renewed whenever `planAutomaticSync()` runs, when the card shows another week and when the
-    /// switch changes. It removes only pending notifications whose identifier starts with "week-", so the
-    /// morning reminders and the expiry warnings stay as they are. Each plan starts once the one before
-    /// has finished, so the newest plan is the one that stays.
-    private func planWeekReminders() {
-        let center = UNUserNotificationCenter.current()
-        let calendar = policy.calendar
-        let dates = weekReminderOn && pinStore.load() != nil && phoneHasData
-            ? WeekReminder.dates(now: Date(), wakeMinute: wakeMinute,
-                                 seenWeekEnd: defaults.string(forKey: Key.weekSeen), calendar: calendar) : []
-        let previous = weekPlan
-        weekPlan = Task {
-            await previous?.value
-            let ours = await center.pendingNotificationRequests().map(\.identifier)
-                .filter { $0.hasPrefix(WeekReminder.idPrefix) }
-            center.removePendingNotificationRequests(withIdentifiers: ours)
-            for date in dates {
-                let content = UNMutableNotificationContent()
-                content.title = WeekReminder.title
-                content.body = WeekReminder.body
-                content.sound = .default
-                content.categoryIdentifier = WeekReminder.category
-                let when = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-                let request = UNNotificationRequest(identifier: WeekReminder.id(date, calendar: calendar), content: content,
-                                                    trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
-                try? await center.add(request)
-            }
-        }
-    }
-
-    // MARK: the app-expiry warnings
-
-    /// When this install stops opening (free Apple ID: 7 days after install), or nil.
-    private static let appExpiryDate: Date? = {
-        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return AppExpiry.expirationDate(profile: data)
-    }()
-
-    /// A notification the evening before the app stops opening, and one that morning. Asks for
-    /// notification permission once if it was never asked, and only while the app is on screen (a plan
-    /// made in the background leaves the question to the next open; the 08:30 reminder asks only when
-    /// switched on); does nothing if the answer was no. Renewed with the reminders, so a reinstall moves
-    /// them. Each plan waits for the one before, as the Monday notifications' plans do.
-    private func planExpiryWarnings() {
-        let calendar = policy.calendar
-        let warnings = AppExpiry.warnings(expiration: Self.appExpiryDate, now: Date(), calendar: calendar)
-        let center = UNUserNotificationCenter.current()
-        let canPrompt = UIApplication.shared.applicationState == .active
-        let previous = expiryPlan
-        expiryPlan = Task {
-            await previous?.value
-            let ours = await center.pendingNotificationRequests().map(\.identifier)
-                .filter { $0.hasPrefix(AppExpiry.warningIDPrefix) }
-            center.removePendingNotificationRequests(withIdentifiers: ours)
-            guard !warnings.isEmpty else { return }
-            var status = await center.notificationSettings().authorizationStatus
-            if status == .notDetermined && canPrompt {
-                _ = try? await center.requestAuthorization(options: [.alert, .sound])
-                status = await center.notificationSettings().authorizationStatus
-            }
-            guard status == .authorized || status == .provisional else { return }
-            for w in warnings {
-                let content = UNMutableNotificationContent()
-                content.title = w.title
-                content.body = w.body
-                content.sound = .default
-                let when = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: w.date)
-                let request = UNNotificationRequest(identifier: w.id, content: content,
-                                                    trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
-                try? await center.add(request)
-            }
-        }
-    }
 
     // MARK: the Today screen
 
@@ -1193,7 +466,7 @@ final class RingSyncModel: ObservableObject {
     /// publish confirms the hidden entry or the removal (P2).
     @Published private(set) var widgetMayShowOldScores = false
 
-    private func publishWidget() {
+    func publishWidget() {
         guard !isDemo else { return }
         let snap = lastPhoneSnapshot
         let hidden = UserDefaults.standard.bool(forKey: DisplayPreferences.privacyModeKey)
@@ -1239,6 +512,18 @@ final class RingSyncModel: ObservableObject {
     /// A sync runs, or a Sync now waits for a page to let the ring go.
     var isSyncing: Bool { syncFraction != nil || syncNowAsked }
 
+    /// Saves updated sensor logging preferences (HR interval, SpO2, stress) and marks the ring as needing
+    /// confirmation on the next sync or when the user taps "Apply settings to ring".
+    func setLoggingPreferences(_ next: RingLoggingPreferences) {
+        guard next != loggingPrefs else { return }
+        loggingPrefs = next
+        if let data = try? JSONEncoder().encode(next) {
+            defaults.set(data, forKey: Key.loggingPrefs)
+        }
+        loggingIsOn = false
+        defaults.set(false, forKey: Key.loggingIsOn)
+    }
+
     // MARK: the weekly summary
 
     /// Whether the summary of the week that ends on `weekEnd` may show (`WeekReview.isSettled`): a
@@ -1270,443 +555,6 @@ final class RingSyncModel: ObservableObject {
         planWeekReminders()
     }
 
-    // MARK: history from the Mac
-
-    /// Imports the newest backup from the picked backups folder and shows what it added.
-    func importFromMac() {
-        guard !isDemo, !isImporting, syncTask == nil else { return }
-        start()
-        guard let store else { return }
-        guard let bookmark = defaults.data(forKey: SummaryModel.folderBookmarkKey) else {
-            importSummary = ImportSummary(title: MacBackupCopy.noFolder, lines: [])
-            return
-        }
-        isImporting = true
-        importSummary = nil
-        Task {
-            var imported = false
-            let copied = await SummaryModel.runBlockingIO {
-                MacBackupCopy.newest(bookmark: bookmark)
-            }
-            switch copied {
-            case .failure(let problem):
-                importSummary = ImportSummary(title: problem.text, lines: [])
-            case .success(let copy):
-                do {
-                    let report = try await store.importBackup(atPath: copy.path, now: Date())
-                    importSummary = Self.summary(of: report)
-                    imported = true
-                } catch PhoneRingStore.StoreError.busy {
-                    importSummary = ImportSummary(title: "A ring sync is running. Try again when it's done.", lines: [])
-                } catch let error as HistoryImportError {
-                    importSummary = ImportSummary(title: Self.text(for: error), lines: [])
-                } catch {
-                    importSummary = ImportSummary(title: "The import didn't work, and nothing was changed. Try again later.",
-                                                  lines: [])
-                }
-                copy.remove()
-            }
-            isImporting = false
-            await refreshPhoneSummary()
-            if imported { HealthExportModel.shared.trigger(.importEnded) }
-        }
-    }
-
-    // MARK: the phone's own backups
-
-    /// Restores history from a chosen phone backup file (locked, or a plain `.db.gz` / `.db` from before
-    /// locking) using the same add-only, `withNoDeletes` import path as `importFromMac`. A locked copy is
-    /// opened with the keys in this phone's keychain (`BackupKeychain.all()`).
-    func restorePhoneBackup(from url: URL) {
-        guard !isDemo, !isImporting, syncTask == nil, !backups.isSaving else { return }
-        start()
-        guard let store else { return }
-        isImporting = true
-        restoreSummary = nil
-        Task {
-            var imported = false
-            let copied = await SummaryModel.runBlockingIO {
-                MacBackupCopy.copyPickedBackup(url)
-            }
-            switch copied {
-            case .failure(let problem):
-                restoreSummary = ImportSummary(title: problem.text, lines: [])
-            case .success(let copy):
-                do {
-                    let keys = BackupKeychain.all()
-                    let report = try await store.importPhoneBackup(atPath: copy.path, keys: keys,
-                                                                   sealer: AESGCMBackupSealer(), now: Date())
-                    restoreSummary = Self.summary(of: report)
-                    imported = true
-                } catch PhoneRingStore.StoreError.busy {
-                    restoreSummary = ImportSummary(title: "A ring sync is running. Try again when it's done.", lines: [])
-                } catch let error as BackupLockError {
-                    restoreSummary = ImportSummary(title: Self.restoreText(for: error), lines: [])
-                } catch let error as HistoryImportError {
-                    restoreSummary = ImportSummary(title: Self.restoreText(for: error), lines: [])
-                } catch {
-                    restoreSummary = ImportSummary(title: PhoneBackupRestoreWording.restoreFailed, lines: [])
-                }
-                copy.remove()
-            }
-            isImporting = false
-            await refreshPhoneSummary()
-            if imported { HealthExportModel.shared.trigger(.importEnded) }
-        }
-    }
-
-    static func restoreText(for error: BackupLockError) -> String {
-        switch error {
-        case .wrongKey: return PhoneBackupRestoreWording.noKey
-        case .newerVersion: return PhoneBackupRestoreWording.newerVersion
-        case .damaged, .notLocked: return PhoneBackupRestoreWording.damaged
-        case .badKey: return PhoneBackupRestoreWording.restoreFailed
-        }
-    }
-
-    static func restoreText(for error: HistoryImportError) -> String {
-        switch error {
-        case .notSQLite, .notRingDatabase: return PhoneBackupRestoreWording.notABackup
-        case .damaged: return PhoneBackupRestoreWording.damaged
-        case .tooLarge: return PhoneBackupRestoreWording.tooLarge
-        case .cannotRead: return PhoneBackupRestoreWording.copyFailed
-        case .sameDatabase: return text(for: error)
-        }
-    }
-
-    /// Whether a sync, Choose my ring or the Mac import is running, so Back up now waits.
-    var busyForBackup: Bool { syncTask != nil || isSyncing || isImporting || isFinding }
-
-    /// The person picked a folder for this phone's backups (Ring tab > Your backups). The first backup
-    /// after the folder check reads whether the phone has data and whether a sync runs as they are then.
-    func chooseBackupFolder(_ url: URL) {
-        guard !isDemo else { return }
-        start()
-        backups.chooseFolder(url, store: store) { [weak self] in
-            (hasData: self?.phoneHasData ?? false, busy: self?.busyForBackup ?? true)
-        }
-    }
-
-    /// Back up now (Ring tab > Your backups). Never starts a sync and never asks the ring for anything.
-    func backUpNow() {
-        guard !isDemo else { return }
-        start()
-        backups.backUpNow(store: store, hasData: phoneHasData, busy: busyForBackup)
-    }
-
-    /// The size of the phone's database now, for the alert before the folder picker (0 when unknown).
-    func databaseBytes() async -> Int64 {
-        await store?.databaseBytes() ?? 0
-    }
-
-    static func summary(of report: HistoryImportReport) -> ImportSummary {
-        if report.alreadyImported {
-            return ImportSummary(title: "Your Mac's newest backup is already here. Nothing new to add.", lines: [])
-        }
-        let added = Wording.steps(report.rowsAdded) ?? "\(report.rowsAdded)"
-        var lines: [String] = []
-        for (table, label) in [("samples", "Readings"), ("sleep_sessions", "Nights"), ("raw_packets", "Raw ring data"),
-                               ("sync_runs", "Syncs"), ("battery_log", "Battery readings")] {
-            guard let c = report.tables[table], c.source > 0 else { continue }
-            var line = "\(label): \(Wording.steps(c.added) ?? "0") new, \(Wording.steps(c.present) ?? "0") already here"
-            if c.conflicts > 0 { line += ", \(Wording.steps(c.conflicts) ?? "0") kept as they are on this phone" }
-            lines.append(line)
-        }
-        return ImportSummary(title: "Added \(added) readings from your Mac's backup.", lines: lines)
-    }
-
-    static func text(for error: HistoryImportError) -> String {
-        switch error {
-        case .notSQLite, .notRingDatabase:
-            return "That file isn't a ring backup from your Mac. Nothing was changed."
-        case .damaged:
-            return "The newest backup didn't pass its check. Nothing was changed. Tomorrow's backup will be tried."
-        case .tooLarge:
-            return PhoneBackupRestoreWording.tooLarge
-        case .cannotRead:
-            return MacBackupCopy.notCopied
-        case .sameDatabase:
-            return "That is this phone's own data. Nothing was changed."
-        }
-    }
-
-    // MARK: Ring nearby: the "connected now" line and the link held by a page
-
-    /// Ring nearby's "connected now" line (`NearbyRange.decide`): whether Raavu may use Bluetooth,
-    /// whether it is on, and whether iOS holds the chosen ring now. It only asks iOS's own state and makes
-    /// no connection. It never makes the link: before there is one (no ring chosen yet, or sample mode) it
-    /// says "not known" (or "not allowed"), because making the link just to ask could bring up iOS's
-    /// Bluetooth question, which the app asks only when the person chooses a ring.
-    func nearbyRange() -> NearbyRange {
-        NearbyRange.decide(notAllowed: CoreBluetoothLink.bluetoothNotAllowed, poweredOn: link?.bluetoothIsPoweredOn,
-                           paired: link?.pinnedRingIsPairedToThisPhone)
-    }
-
-    /// A page's run has let the ring go: the link is free again. The only place that sets
-    /// `exclusiveLinkUse` back to false, called only at the end of `startNearby`, after the run's
-    /// `disconnect()` has returned (the background-time handler leaves the switch alone). It does nothing
-    /// when the switch is false already, so what follows can never run twice. Then the first that applies:
-    /// a Sync now asked for meanwhile; with the app in front, what opening the app would do; otherwise the
-    /// automatic sync planned again (the session cancelled the arm timer and the pending connect).
-    private func endExclusiveUse() {
-        guard exclusiveLinkUse else { return }
-        exclusiveLinkUse = false
-        if syncNowAsked {
-            syncNowAsked = false
-            if !runSync(userActive: true) { planAutomaticSync() }
-        } else if UIApplication.shared.applicationState == .active {
-            syncAsOnOpening()
-        } else {
-            planAutomaticSync()
-        }
-    }
-
-    // MARK: - Ring nearby, the meter
-    //
-    // Everything from here to "End of Ring nearby, the meter" runs a Ring nearby session (RingNearbyPage.swift):
-    // the held-link connect and the signal reads of RingSync's `NearbyCheckRun`, shown through
-    // RingDiaryCore's `NearbyMeter`. Its one helper type, `NearbyReadingNumbers`, sits in a block with the
-    // same marks at the end of this file (a type of its own, outside the main actor).
-
-    /// The running session's run, or nil while none runs.
-    @Published private(set) var nearbyRun: NearbyCheckRun? = nil
-    /// What the page shows during a session: the word, the bar and the events (`NearbyMeter`), fed here with
-    /// each reading in order, never by the page. A new one at each session.
-    @Published private(set) var nearbyMeter = NearbyMeter()
-    /// When the running session started (the tap), for the page's "2:41 left" only. The run keeps its own
-    /// time; this one decides nothing.
-    @Published private(set) var nearbyStartedAt: Date? = nil
-    /// How the last session since the page opened ended, for the page's result line and Look again. A tap
-    /// that started no session leaves it as it was: the page says why from the state it shows.
-    @Published private(set) var lastNearbyEnd: NearbyEnd? = nil
-    /// The task that runs `nearbyRun`, kept so that a stop ends the run's waits at once.
-    private var nearbyTask: Task<NearbyCheckResult, Never>?
-    /// The background time asked for while a session runs, only so the let-go can finish. Kept apart from a
-    /// sync's `backgroundTaskID`.
-    private var nearbyBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    /// Today's day and how many sessions started on it ("day", "count"), for the daily limit.
-    private static let nearbySessionsKey = "nearby.sessions"
-
-    /// Whether a test page's run holds the ring (the gesture test, in test builds only).
-    private var aTestIsRunning: Bool {
-#if RING_GESTURE_TEST
-        return gestureTest != nil
-#else
-        return false
-#endif
-    }
-
-    /// The line under a disabled Start looking, or nil when a session may start (`NearbyWording.refusal`),
-    /// for the "connected now" state the page last saw.
-    func nearbyRefusal(range: NearbyRange) -> String? {
-        NearbyWording.refusal(sampleMode: isDemo, syncRunning: syncTask != nil, choosingRing: isFinding,
-                              testRunning: aTestIsRunning, sessionsLeft: nearbySessionsLeft(), range: range)
-    }
-
-    /// Runs one Ring nearby session, from the tap on Start looking or Look again: connects only through the
-    /// link iOS holds with the chosen ring, reads its signal strength about once a second for up to 3 minutes
-    /// and lets the ring go (RingSync's `NearbyCheckRun`). No command is sent to the ring. Nil, and nothing
-    /// started, while a sync, the chooser, a test or another page holds the link, in sample mode, with no
-    /// ring chosen, when iOS does not hold the ring now, when the app is not in front, or after 10 sessions
-    /// today; a tap that starts nothing changes nothing here (the page asks the "connected now" line again
-    /// and says why). The screen stays awake only while the session runs.
-    func startNearby() async -> NearbyEnd? {
-        guard NearbyPolicy.mayStart(syncRunning: syncTask != nil, choosingRing: isFinding, linkHeld: exclusiveLinkUse,
-                                    testRunning: aTestIsRunning),
-              !isDemo, pinStore.load() != nil, nearbyRange() == .inRange, nearbySessionsLeft() > 0,
-              UIApplication.shared.applicationState == .active else { return nil }
-        // The page holds the link from here until its run has let the ring go.
-        exclusiveLinkUse = true
-        countNearbySession()
-        armTimer?.cancel()
-        armTimer = nil
-        let link = makeLink()
-        link.cancelPendingConnect()
-        nearbyBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Ring nearby") {
-            MainActor.assumeIsolated { RingSyncModel.shared.nearbyBackgroundTimeRanOut() }
-        }
-        UIApplication.shared.isIdleTimerDisabled = true
-        nearbyMeter = NearbyMeter()
-        lastNearbyEnd = nil
-        nearbyStartedAt = Date()
-        // The readings reach the main actor in order through one stream, each with the next number; one
-        // loop here feeds the meter.
-        let (readings, feed) = AsyncStream.makeStream(of: NearbyReading.self)
-        let numbers = NearbyReadingNumbers()
-        let run = NearbyCheckRun(link: link) { dBm, at in
-            feed.yield(NearbyReading(sequence: numbers.next(), dBm: dBm, at: at))
-        }
-        nearbyRun = run
-        let shown = Task {
-            for await reading in readings { self.nearbyMeter.take(reading) }
-        }
-        let task = Task { await run.run() }
-        nearbyTask = task
-        let result = await task.value
-        // The run has ended and let the ring go: the last reading is shown before the end line.
-        feed.finish()
-        await shown.value
-        nearbyTask = nil
-        nearbyRun = nil
-        nearbyStartedAt = nil
-        UIApplication.shared.isIdleTimerDisabled = false
-        endNearbyBackgroundTask()
-        let end = Self.nearbyEnd(for: result.end)
-        lastNearbyEnd = end
-        // The run's disconnect() has returned: the link is given back here, and only here.
-        endExclusiveUse()
-        return end
-    }
-
-    /// Stops the running session, if any: sets the run's stop flag and cancels the task that runs it, so the
-    /// link's waits end at once. The session's own end then lets the ring go and frees the link.
-    func cancelNearby() {
-        nearbyRun?.cancel()
-        nearbyTask?.cancel()
-    }
-
-    /// The page shows no earlier result when it opens again.
-    func forgetLastNearbyEnd() {
-        guard nearbyRun == nil else { return }
-        lastNearbyEnd = nil
-    }
-
-    /// The background time ran out during a session: stop it and drop the connection before the app is
-    /// suspended (as `backgroundTimeRanOut` does for a sync), let the screen sleep and end the background
-    /// task. It leaves `exclusiveLinkUse` alone on purpose: the run has not let the ring go yet (its
-    /// `disconnect()` comes after this, when the app next runs if it is suspended now). Freed here, a sync, a
-    /// pending connect, the chooser or a new session could start while the run still holds the peripheral,
-    /// and the run's late let-go would cancel what they started. `startNearby`'s own end frees the link once
-    /// the run has returned.
-    private func nearbyBackgroundTimeRanOut() {
-        nearbyRun?.cancel()
-        nearbyTask?.cancel()
-        link?.cancelConnectionNow()
-        UIApplication.shared.isIdleTimerDisabled = false
-        endNearbyBackgroundTask()
-    }
-
-    private func endNearbyBackgroundTask() {
-        guard nearbyBackgroundTaskID != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(nearbyBackgroundTaskID)
-        nearbyBackgroundTaskID = .invalid
-    }
-
-    /// The run's ending in the page's terms. A connect that failed because Bluetooth is off ends with the
-    /// error `waitForPoweredOn` gives for a powered-off state, `.bluetoothUnavailable("Bluetooth is off")`;
-    /// any other failed connect is "couldn't reach".
-    static func nearbyEnd(for end: NearbyCheckEnd) -> NearbyEnd {
-        switch end {
-        case .timeUp: return .timeUp
-        case .notHeld: return .notHeld
-        case .notReached(.bluetoothNotAllowed): return .bluetoothNotAllowed
-        case .notReached(.bluetoothUnavailable("Bluetooth is off")): return .bluetoothOff
-        case .notReached: return .notReached
-        case .linkDropped: return .linkDropped
-        case .signalUnreadable: return .signalUnreadable
-        case .cancelled: return .cancelled
-        case .alreadyRunning: return .alreadyRunning
-        }
-    }
-
-    /// Sessions that may still start today (`NearbyPolicy.sessionsLeft`), from the day and count kept in the
-    /// app's settings storage. Today is the phone's local calendar day, "2026-11-19".
-    private func nearbySessionsLeft() -> Int {
-        NearbyPolicy.sessionsLeft(stored: storedNearbySessions(), today: Self.nearbyToday())
-    }
-
-    /// Counts a session for today, at the tap.
-    private func countNearbySession() {
-        let today = Self.nearbyToday()
-        let stored = storedNearbySessions()
-        let count = stored?.day == today ? max(0, stored?.count ?? 0) + 1 : 1
-        defaults.set(["day": today, "count": count] as [String: Any], forKey: Self.nearbySessionsKey)
-    }
-
-    private func storedNearbySessions() -> (day: String, count: Int)? {
-        guard let saved = defaults.dictionary(forKey: Self.nearbySessionsKey),
-              let day = saved["day"] as? String, let count = saved["count"] as? Int else { return nil }
-        return (day, count)
-    }
-
-    /// The phone's local calendar day, as the app writes days elsewhere (`WallClock.isoMinute`'s first ten
-    /// characters).
-    private static func nearbyToday() -> String {
-        String(WallClock.isoMinute(Date()).prefix(10))
-    }
-
-    // MARK: End of Ring nearby, the meter
-
-#if RING_GESTURE_TEST
-    // MARK: the gesture test (test builds only)
-
-    /// The gesture test that is running (GestureTestPage.swift), or nil.
-    @Published private(set) var gestureTest: GestureTestRun? = nil
-    /// The task that runs `gestureTest`, kept so that a stop ends the run's waits at once.
-    private var gestureTask: Task<GestureTestResult, Never>?
-    /// The background time asked for while the gesture test runs. Kept apart from a sync's
-    /// `backgroundTaskID`, so neither ever ends the other's.
-    private var gestureBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-
-    /// Who uses the ring's connection now (RingDiaryCore's `RingLinkLock`): a sync, Choose my ring and the
-    /// gesture test never overlap.
-    var linkLock: RingLinkLock {
-        RingLinkLock(syncRunning: syncTask != nil, findingRing: isFinding, gestureTestRunning: gestureTest != nil,
-                     exclusiveLinkUse: exclusiveLinkUse)
-    }
-
-    /// Runs the gesture test once, over the same Bluetooth link the syncs use: the battery read, then the
-    /// gesture setting read when the battery is above 10 % and off the charger, nothing else (RingSync's
-    /// `GestureTestRun`). Nil, and nothing started, while a sync, Choose my ring or another test runs, in
-    /// sample mode, or when no ring is chosen. Adds the packets to the test log. The test runs in a task
-    /// this model keeps, with the extra background time iOS allows; when that runs out, the test stops and
-    /// the ring is let go.
-    func runGestureTest() async -> GestureTestResult? {
-        guard linkLock.mayStartGestureTest, !isDemo, pinStore.load() != nil else { return nil }
-        armTimer?.cancel()
-        armTimer = nil
-        let link = makeLink()
-        link.cancelPendingConnect()
-        let run = GestureTestRun(link: link, buildMode: PhoneRingStore.buildMode,
-                                 markerMode: { PhoneRingStore.markerMode() },
-                                 wallNow: { PhoneRingStore.wallNow() })
-        gestureTest = run
-        gestureBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Gesture test") {
-            MainActor.assumeIsolated { RingSyncModel.shared.gestureBackgroundTimeRanOut() }
-        }
-        let task = Task { await run.run() }
-        gestureTask = task
-        let result = await task.value
-        gestureTask = nil
-        gestureTest = nil
-        endGestureBackgroundTask()
-        GestureTestLog.append(result.logLines)
-        planAutomaticSync()
-        return result
-    }
-
-    /// Stops the running gesture test, if any: sets the run's stop flag and cancels the task that runs it,
-    /// so the link's cancellable waits end at once. The run then lets the ring go.
-    func cancelGestureTest() {
-        gestureTest?.cancel()
-        gestureTask?.cancel()
-    }
-
-    /// The background time ran out while the gesture test ran: stop it and drop the connection before the
-    /// app is suspended (as `backgroundTimeRanOut` does for a sync).
-    private func gestureBackgroundTimeRanOut() {
-        gestureTest?.cancel()
-        gestureTask?.cancel()
-        link?.cancelConnectionNow()
-        endGestureBackgroundTask()
-    }
-
-    private func endGestureBackgroundTask() {
-        guard gestureBackgroundTaskID != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(gestureBackgroundTaskID)
-        gestureBackgroundTaskID = .invalid
-    }
-#endif
 
     // MARK: sample mode
 
@@ -1764,21 +612,3 @@ final class RingSyncModel: ObservableObject {
     }
 #endif
 }
-
-// MARK: - Ring nearby, the meter
-
-/// Numbers Ring nearby's readings in the order the run hands them over (1, 2, 3, ...). The run calls its
-/// `onReading` from its own task, one reading at a time.
-final class NearbyReadingNumbers: @unchecked Sendable {
-    private let lock = NSLock()
-    private var last = 0
-
-    func next() -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        last += 1
-        return last
-    }
-}
-
-// MARK: End of Ring nearby, the meter

@@ -478,12 +478,20 @@ def test_shared_folder_is_in_both_targets():
         assert len(holders) == 1 and (SHARED_DIR / holders[0]).is_file(), (name, holders)
 
 
+def _sync_model_files():
+    return sorted(APP.glob("RingSyncModel*.swift"))
+
+
+def _sync_model_code():
+    return "\n".join(_code(p) for p in _sync_model_files())
+
+
 def test_the_app_publishes_the_widget_after_each_read():
-    model = _code(APP / "RingSyncModel.swift")
+    model = _sync_model_code()
     refresh = _body(model, "func refreshPhoneSummary() async")
     lines = [ln.strip() for ln in refresh.strip("{}").strip().splitlines() if ln.strip()]
     assert lines[-3:] == ["lastPhoneSnapshot = snap", "phoneDataVersion += 1", "publishWidget()"]
-    publish = _body(model, "private func publishWidget()")
+    publish = _body(model, "func publishWidget()")
     assert [ln.strip() for ln in publish.splitlines() if ln.strip()][1] == "guard !isDemo else { return }"
     assert "WidgetPublisher.publish(WidgetSnapshot.make(" in publish
     assert "read: snap != nil" in publish and "previous: WidgetPublisher.current()" in publish
@@ -522,8 +530,8 @@ def test_the_app_publishes_the_widget_after_each_read():
 
 
 def test_the_summary_after_a_sync_holds_background_time():
-    model = _code(APP / "RingSyncModel.swift")
-    finish = _body(model, "private func finish(_ result: SyncResult?")
+    model = _sync_model_code()
+    finish = _body(model, "func finish(_ result: SyncResult?")
     lines = [ln.strip() for ln in finish.strip("{}").splitlines() if ln.strip()]
     # One grace, begun first, before the sync's own background time can end.
     assert lines[0] == 'let grace = BackgroundGrace.begin("Ring summary")'
@@ -587,7 +595,7 @@ def test_the_store_empties_the_wal_file_after_each_write_and_reads_only_a_held_s
 
 def test_the_debug_widget_file_and_gallery_are_simulator_only():
     model = _code(APP / "RingSyncModel.swift")
-    outside = model.replace(_body(model, "private func publishWidget()"), "")
+    outside = model.replace(_body(model, "func publishWidget()"), "")
     assert outside.count("WidgetPublisher.publish(") == 1
     raw = (APP / "RingSyncModel.swift").read_text()
     debug = raw[raw.index("#if DEBUG && targetEnvironment(simulator)\n    /// Made-up values"):]
@@ -1034,22 +1042,29 @@ def test_worded_texts_are_shown_with_the_gap():
         "note?", "note!", "n", "$0"]
     assert owner.findall('Text(Wording.spacedDurations(page.note.text)); .text("a"); case .text(let s):') == ["note"]
     owners = {"DashboardCards.swift": {"note", "line", "c"}, "DesignSystem.swift": {"self"},
-              "HealthSection.swift": {"line", "\\"}, "RingSyncModel.swift": {"note", "problem"},
+              "HealthSection.swift": {"line", "\\"},
               "TodayView.swift": {"note", "activityLabel"},
               "DoctorReportPage.swift": {"doc"}}   # the "doc.text" picture name, not a text
+    sync_model_files = set(_sync_model_files())
+    sync_model_owners = set()
     screens = []
     for folder in (APP, WIDGET_DIR, SHARED_DIR):
         screens += sorted(folder.rglob("*.swift"))
     for path in screens:
         code = _swift_code(path)
-        assert (path.name, set(owner.findall(code))) == (path.name, owners.get(path.name, set()))
+        found = set(owner.findall(code))
+        if path in sync_model_files:
+            sync_model_owners |= found
+        else:
+            assert (path.name, found) == (path.name, owners.get(path.name, set()))
         # A note's text reaches the screen only through the gap; the one other use copies a note (sample mode).
         for use in re.findall(r"[\w.(]*\(?note\.text\)?", code):
-            assert "spacedDurations(note.text)" in use or (path.name == "RingSyncModel.swift" and use == "note.text"), \
+            assert "spacedDurations(note.text)" in use or (path in sync_model_files and use == "note.text"), \
                 f"{path.name}: {use}"
         assert "Text(r)" not in code, path.name
         # A score's one-line reason is never put on screen straight from the summary or the scores.
         assert not re.search(r"Text\([^\n]*\binsights\.", code), path.name
+    assert sync_model_owners == {"note", "problem"}
     core = HERE / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore"
     summary = (core / "TodaySummary.swift").read_text(encoding="utf-8")
     assert "spacedDurations" not in summary   # the summary keeps the text as it came
@@ -1463,21 +1478,23 @@ def test_backup_is_never_a_plain_file_copy():
 
 
 def test_no_backup_from_the_background():
-    code = _code(APP / "RingSyncModel.swift")
+    code = _sync_model_code()
     background = code[code.index("func backgroundRefresh("):]
     background = background[:background.index("\n    }\n")]
     assert "backup" not in background.lower()
     # Back up now runs only from the person's tap or their folder choice: nothing else calls it. Call
     # sites are counted, so a further (automatic) call in one of these files fails too.
+    sync_names = {p.name for p in _sync_model_files()}
     calls = [p.name for p in sorted(APP.glob("*.swift")) if "backUpNow(" in _code(p)]
-    assert calls == ["BackupSection.swift", "PhoneBackupModel.swift", "RingSyncModel.swift"]
+    assert [name for name in calls if name not in sync_names] == ["BackupSection.swift", "PhoneBackupModel.swift"]
+    assert any(name in sync_names for name in calls)
     # The tap: `ring.backUpNow()` once, in BackupSection only.
     for path in sorted(APP.glob("*.swift")):
         assert _code(path).count("ring.backUpNow()") == (1 if path.name == "BackupSection.swift" else 0), path.name
     assert _code(APP / "BackupSection.swift").count("backUpNow(") == 1
     # RingSyncModel: its definition and the one forwarding call inside it, nothing more; the folder choice
     # is passed on once, inside chooseBackupFolder.
-    sync = _code(APP / "RingSyncModel.swift")
+    sync = _sync_model_code()
     assert sync.count("backUpNow(") == 2
     assert sync.count("func backUpNow()") == 1
     assert _function(sync, "backUpNow").count("backups.backUpNow(") == 1
@@ -1493,7 +1510,8 @@ def test_no_backup_from_the_background():
     assert _function(model, "chooseFolder").count("backUpNow(store:") == 1
     # The folder choice comes only from the Ring tab's folder picker.
     choose = {p.name: _code(p).count("chooseBackupFolder(") for p in sorted(APP.glob("*.swift"))}
-    assert {name: n for name, n in choose.items() if n} == {"RingScreen.swift": 1, "RingSyncModel.swift": 1}
+    assert {name: n for name, n in choose.items() if n and name not in sync_names} == {"RingScreen.swift": 1}
+    assert sum(n for name, n in choose.items() if name in sync_names) == 1
     assert "UIApplication.shared.applicationState == .active" in _code(APP / "PhoneBackupModel.swift")
 
 
@@ -1551,9 +1569,9 @@ def test_share_files_of_a_closed_page_are_removed_and_never_shown():
 def test_the_early_warning_notice_is_off_by_default_and_shows_no_numbers():
     # #109 follow-up: the switch reads a Bool key (false until turned on); the notice is posted after a read of the
     # phone's data only through DriftNotice.shouldNotify, with DriftNotice's fixed words and no numbers.
-    model = _code(APP / "RingSyncModel.swift")
+    model = _sync_model_code()
     assert "driftNoticeOn = defaults.bool(forKey: Key.driftNotice)" in model
-    post = _body(model, "private func postDriftNoticeIfDue(_ snap: PhoneRingStore.Snapshot)")
+    post = _body(model, "func postDriftNoticeIfDue(_ snap: PhoneRingStore.Snapshot)")
     assert "guard !isDemo" in post and "DriftNotice.shouldNotify(on: driftNoticeOn" in post
     assert "content.body = DriftNotice.body" in post and "snap.drift?.nights" in post
     assert "drift?.signals" not in post and "headline" not in post

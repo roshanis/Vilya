@@ -74,7 +74,7 @@ See [Privacy](PRIVACY.md) for the separate choices you control about backups, Ap
 | `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `reference/settings.py`, `reference/raavu.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./raavu` command |
 | `ios/RingKit/` | Cross-platform Swift package (builds and tests on both Linux CI and macOS/iOS): `RingTime`, `RingProtocol`, `RingGuard`, `RingDecode`, `RingStore`, `RingIngest`, `RingScores`, `RingSync`, `RingHealth`, `RingReport` |
 | `ios/RingDiaryCore/` | Pure Swift core for the iPhone app: `today.json` decoding, wording rules, backup state, tags, weekly review, widget snapshot |
-| `ios/RingDiary/` | SwiftUI iPhone app (`RingDiary`) and home-screen widget extension (`RingWidget`) |
+| `ios/RingDiary/` | SwiftUI iPhone app (`RingDiary`, with `RingSyncModel` split across `RingSyncModel.swift`, `RingSyncModel+Pairing.swift`, `RingSyncModel+Sync.swift`, `RingSyncModel+Notifications.swift`, `RingSyncModel+Backups.swift`, and `RingSyncModel+NearbyAndGesture.swift`) and home-screen widget extension (`RingWidget`) |
 | `tools/make_*_golden.py` | Generators and `--check` verifiers for cross-language golden fixtures |
 | `tests/` | Python unit, property (Hypothesis), doc-rule, and iOS project-rule tests |
 
