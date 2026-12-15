@@ -68,6 +68,8 @@ If you turn on Ring tab > Apple Health, Roshi Ring writes the ring's nights (in 
 
 Once in Health, the data is handled by Health under your own settings. Other apps you allow to read sleep or steps in Health can read it. If Health is set to sync with iCloud, Health copies it to your iCloud account; Apple says Health data is encrypted in iCloud and on the way (support.apple.com/en-us/108779). Apple also says summaries of data that apps save to Health can appear as suggestions in the Journal app.
 
+If you turn off one category while the phone is checking whether it is unlocked, the app checks the switch again before saving. A later export can finish interrupted changes if you turn the category on again. The separate removal action cannot send samples.
+
 Turning the switch off stops new writes and keeps what is in Health. You can also turn off **Export sleep** or **Export steps** separately. During an export, the app checks these switches before each batch it saves or deletes. A request already sent to Health can finish. The other kind can continue. If you turn a kind back on, the next export checks the last 30 days again.
 
 "Remove what Roshi Ring sent to Health" deletes all of it and turns sending off, as long as Health still allows the app to write that kind of data. You can always delete it in the Health app yourself. Each phone has its own switch: the second person's phone sends nothing until they turn it on there and allow it.
