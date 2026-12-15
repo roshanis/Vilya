@@ -2,7 +2,7 @@ import RingDiaryCore
 import SwiftUI
 import WidgetKit
 
-/// Roshi Ring's widget: today's Readiness and Sleep, in a small and a medium size on the Home Screen and in
+/// Raavu's widget: today's Readiness and Sleep, in a small and a medium size on the Home Screen and in
 /// three sizes on the Lock Screen (a round, a rectangular and a one-line one). It reads only
 /// `widget.json`, which the app keeps in the keychain group they share (`ScoresProvider`), and links only
 /// RingDiaryCore, never the ring code (tests/test_ios_project.py). Its rules and texts come from

@@ -28,6 +28,7 @@ STEPS_MIN_DAYS = 7
 STEPS_WINDOW = (2, 15)     # steps "usual": days today-2 ... today-15
 BODY_RHR_BPM = 5
 BODY_TEMP_C = 0.5
+EDGE = 1e-9  # same tolerance as body_drift.EDGE: a value exactly on a limit counts
 PAYLOAD_MAX = 1000
 
 HEADER = "Facts for this morning's note, worked out by a program on the person's own computer."
@@ -174,7 +175,7 @@ def _night_body(db, night):
     store.day_metrics()["resting_hr"] and ["temp_night"], reading only hr and temp."""
     start, end = night[0], night[1]
     hr = [v for _, v in store.series(db, "hr", start, end)]
-    temp = [v for _, v in store.series(db, "temp", start, end)]
+    temp = store._body([v for _, v in store.series(db, "temp", start, end)])
     return store._robust_resting_hr(hr), (sum(temp) / len(temp) if temp else None)
 
 
@@ -257,16 +258,16 @@ def compute(db, today: date, metrics_for=None) -> dict:
             values["usual_bedtime"] = _clock(usual_bed)
 
     steps = get_steps(today - timedelta(days=1))
-    steps = steps if steps and steps > 0 else None   # 0 or less counts as not recorded (ring not worn, or bad data)
-    steps_rec = "recorded" if steps else "not recorded"
+    steps = steps if steps is not None and steps >= 0 else None
+    steps_rec = "recorded" if steps is not None else "not recorded"
     steps_vs = None
-    if steps:
+    if steps is not None:
         values["steps_yesterday"] = "1 step" if steps == 1 else f"{steps:,} steps"
         if stage != "learning":
             earlier = [s for s in (get_steps(today - timedelta(days=i))
-                                   for i in range(STEPS_WINDOW[0], STEPS_WINDOW[1] + 1)) if s and s > 0]
-            if len(earlier) >= STEPS_MIN_DAYS:
-                ratio = steps / statistics.median(earlier)
+                                   for i in range(STEPS_WINDOW[0], STEPS_WINDOW[1] + 1)) if s is not None and s >= 0]
+            if len(earlier) >= STEPS_MIN_DAYS and (usual := statistics.median(earlier)) > 0:
+                ratio = steps / usual
                 steps_vs = "fewer" if ratio < STEPS_FEWER else ("more" if ratio > STEPS_MORE else "about the same")
 
     body, body_inputs = False, None
@@ -283,7 +284,9 @@ def compute(db, today: date, metrics_for=None) -> dict:
             if len(both) >= BASELINE_MAX:
                 rhr_usual = statistics.median(r for r, _ in both)
                 temp_usual = statistics.median(t for _, t in both)
-                body = (rhr - rhr_usual >= BODY_RHR_BPM) and (temp - temp_usual >= BODY_TEMP_C)
+                # EDGE: a value exactly on a limit counts, even when the subtraction is not exact in binary
+                # (35.3 - 35.0 is 0.29999...), as in body_drift (N8).
+                body = (rhr - rhr_usual >= BODY_RHR_BPM - EDGE) and (temp - temp_usual >= BODY_TEMP_C - EDGE)
                 body_inputs = {"resting_hr": round(rhr, 2), "resting_hr_usual": round(rhr_usual, 2),
                                "temp_night": round(temp, 2), "temp_night_usual": round(temp_usual, 2)}
 

@@ -1,4 +1,4 @@
-// RingReportTests: the plain data export (roshi-ring #131). Read back with JSONSerialization; synthetic data only.
+// RingReportTests: the plain data export. Read back with JSONSerialization; synthetic data only.
 import Foundation
 import XCTest
 @testable import RingReport
@@ -15,7 +15,7 @@ final class DataExportTests: XCTestCase {
     func testJSONHeaderNamesFormatVersionWindowAndUnits() throws {
         let report = ReportSample.report(lastDay: lastDay, length: .days30)
         let doc = try parse(try DataExport.json(report))
-        XCTAssertEqual(doc["format"] as? String, "vilya-daily-export")
+        XCTAssertEqual(doc["format"] as? String, "raavu-daily-export")
         XCTAssertEqual(doc["version"] as? Int, 1)
         XCTAssertEqual(doc["made"] as? String, "2026-11-22T08:15")
         XCTAssertEqual(doc["first_day"] as? String, "2026-10-24")

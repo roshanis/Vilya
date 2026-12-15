@@ -123,7 +123,7 @@ KNOWN_ID_FILE = HERE / ".ring_id"
 # the Mac: read_connected.py --pin. The pin step only listens to advertisements; it never connects and sends
 # nothing to any ring.
 PIN_FILE = ring_pin.PIN_FILE
-PIN_QUESTION = ("Open Roshi Ring on the phone of the person who wears this ring, look at Ring tab > Your ring, "
+PIN_QUESTION = ("Open Raavu on the phone of the person who wears this ring, look at Ring tab > Your ring, "
                 "and type the last 4 characters of the ring's name (the 4 characters after the underscore): ")
 RELEASE_STEP = ("run .venv/bin/python tools/unpair_ring.py --unpair in Terminal on this Mac (without --unpair it "
                 "only shows what it would do), or remove the ring in System Settings > Bluetooth")

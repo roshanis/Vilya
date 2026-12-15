@@ -7,7 +7,7 @@ import UIKit
 extension RingSyncModel {
     // MARK: Ring nearby: the "connected now" line and the link held by a page
 
-    /// Ring nearby's "connected now" line (`NearbyRange.decide`): whether Roshi Ring may use Bluetooth,
+    /// Ring nearby's "connected now" line (`NearbyRange.decide`): whether Raavu may use Bluetooth,
     /// whether it is on, and whether iOS holds the chosen ring now. It only asks iOS's own state and makes
     /// no connection. It never makes the link: before there is one (no ring chosen yet, or sample mode) it
     /// says "not known" (or "not allowed"), because making the link just to ask could bring up iOS's

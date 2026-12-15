@@ -1,5 +1,5 @@
 #!/bin/bash
-# Screenshots of Roshi Ring in the iOS Simulator, with sample data only (never a real ring).
+# Screenshots of Raavu in the iOS Simulator, with sample data only (never a real ring).
 # Runs on a Mac in the screenshots job of .github/workflows/ci.yml:
 #     tools/ios_screenshots.sh OUTPUT_FOLDER
 # With NIGHT_ENDS set (for example NIGHT_ENDS="06:10 06:30 06:50 07:10") it takes only the Last night

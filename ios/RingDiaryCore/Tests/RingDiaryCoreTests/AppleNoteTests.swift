@@ -75,6 +75,22 @@ final class AppleNoteTests: XCTestCase {
         XCTAssertEqual(state.shown(tomorrow, switchOn: true).text, today.plain)
     }
 
+    func testPlainNoteIsReadyBeforeAIAnswersAndIfItBecomesUnavailable() {
+        let state = AppleNoteState()
+        XCTAssertEqual(decide(state, modelReady: false, today: today), .wait(.modelNotReady))
+        XCTAssertEqual(state.shown(today, switchOn: true).text, today.plain)
+
+        XCTAssertEqual(decide(state, today: today), .word)
+        XCTAssertEqual(decide(state, inFlight: true, today: today), .wait(.inFlight))
+        let pending = state.shown(today, switchOn: true)
+        XCTAssertEqual(pending.text, today.plain)
+        XCTAssertEqual(pending.author, TodaySummary.Note.phoneAuthor)
+
+        let failure = AppleNoteTry(facts: today.facts, values: today.values, reason: "model_unavailable")
+        let fallback = state.recording(failure, day: today.day).shown(today, switchOn: true)
+        XCTAssertEqual(fallback, pending)
+    }
+
     func testAFailedTryShowsThePlainNote() {
         let state = AppleNoteState().recording(AppleNoteTry(facts: today.facts, values: today.values,
                                                             reason: "model_refused"), day: today.day)

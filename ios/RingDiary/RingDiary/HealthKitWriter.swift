@@ -22,7 +22,7 @@ final class HealthKitWriter: HealthWriting, @unchecked Sendable {
                                   model: HealthDevice.model, hardwareVersion: nil, firmwareVersion: nil,
                                   softwareVersion: nil, localIdentifier: nil, udiDeviceIdentifier: nil)
 
-    /// Apple's sheet: may Roshi Ring write steps and sleep? Nothing is asked to be read. Returns at once,
+    /// Apple's sheet: may Raavu write steps and sleep? Nothing is asked to be read. Returns at once,
     /// with no sheet, once the person has answered for both kinds.
     func requestPermission() async throws {
         try await store.requestAuthorization(toShare: [stepType, sleepType], read: [])

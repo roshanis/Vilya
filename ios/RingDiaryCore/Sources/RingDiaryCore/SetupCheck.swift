@@ -62,7 +62,7 @@ public enum SetupCheck {
 
     /// The lines as text, with a closing count, as `doctor.py` prints them.
     public static func report(_ lines: [Line]) -> String {
-        var out = ["Roshi Ring setup check, iPhone (no readings, names or ids)"]
+        var out = ["Raavu setup check, iPhone (no readings, names or ids)"]
         out += lines.map { $0.status.rawValue.padding(toLength: 8, withPad: " ", startingAt: 0) + " \($0.name): \($0.detail)" }
         let problems = lines.filter { $0.status == .problem }.count
         let checks = lines.filter { $0.status == .check }.count
@@ -88,7 +88,7 @@ public enum SetupCheck {
         case .bluetoothOff?:
             return Line(.problem, "Ring link", "Bluetooth is off")
         case .bluetoothNotAllowed?:
-            return Line(.problem, "Ring link", "Bluetooth is not allowed for Roshi Ring (Settings, Roshi Ring)")
+            return Line(.problem, "Ring link", "Bluetooth is not allowed for Raavu (Settings, Raavu)")
         case .anotherRingPaired?:
             return Line(.check, "Ring link", "another ring is paired to this iPhone")
         case .notFound?:

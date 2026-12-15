@@ -308,15 +308,15 @@ def test_partial_and_unclear_nights_are_not_baseline(tmp_path):
 
 # ---------------------------------------------------------------- test 7: steps
 
-def test_steps_none_and_zero_are_not_recorded(tmp_path):
+def test_missing_steps_and_an_explicit_zero_are_distinct(tmp_path):
     db = _db(tmp_path)
     add_night(db, DAY_B, "23:00", 435)
     assert nf.compute(db, DAY_B)["facts"]["steps_yesterday"] == "not recorded"
     add_steps(db, DAY_B - timedelta(days=1), 0)
     b = nf.compute(db, DAY_B)
-    assert b["facts"]["steps_yesterday"] == "not recorded"
-    assert "steps_yesterday" not in b["values"]
-    assert "steps yesterday" not in nf.payload_text(b["facts"])
+    assert b["facts"]["steps_yesterday"] == "recorded"
+    assert b["values"]["steps_yesterday"] == "0 steps"
+    assert "steps yesterday" in nf.payload_text(b["facts"])
 
 
 def test_six_step_days_give_no_comparison(tmp_path):
@@ -325,12 +325,16 @@ def test_six_step_days_give_no_comparison(tmp_path):
     add_night(db, DAY_B, "23:00", 435)
     for i in range(2, 8):
         add_steps(db, DAY_B - timedelta(days=i), 8000)
-    add_steps(db, DAY_B - timedelta(days=9), 0)              # zero days do not count
     add_steps(db, DAY_B - timedelta(days=16), 8000)          # outside today-2 ... today-15
     add_steps(db, DAY_B - timedelta(days=1), 2000)
     f = nf.compute(db, DAY_B)["facts"]
     assert f["steps_yesterday"] == "recorded"
     assert f["steps_yesterday_vs_usual"] is None
+    add_steps(db, DAY_B - timedelta(days=9), 0)
+    assert nf.compute(db, DAY_B)["facts"]["steps_yesterday_vs_usual"] == "fewer"
+    for i in range(2, 16):
+        add_steps(db, DAY_B - timedelta(days=i), 0)
+    assert nf.compute(db, DAY_B)["facts"]["steps_yesterday_vs_usual"] is None
 
 
 @pytest.mark.parametrize("steps,word", [(5920, "fewer"), (6000, "about the same"), (10000, "about the same"),
@@ -382,6 +386,19 @@ def test_body_signals_both_must_hold(tmp_path, rhr, temp, expected):
     assert b["facts"]["body_signals"] is expected
     assert b["local"]["body_inputs"] == {"resting_hr": rhr, "resting_hr_usual": 50,
                                          "temp_night": temp, "temp_night_usual": 36.0}
+
+
+@pytest.mark.parametrize("usual_temp,tonight", [(34.52, (35.0, 35.04)), (34.6, (35.01, 35.19)),
+                                                (34.63, (35.04, 35.22))])
+def test_body_signals_count_a_rise_exactly_on_the_limit(tmp_path, usual_temp, tonight):
+    """Antigravity's review of PR 90: a rise of exactly 0.5 C can come out a hair short in binary (the
+    night is an average of its samples), so it did not count. It does now, as in the nudge (N8)."""
+    db = _db(tmp_path)
+    add_prior(db, DAY_B, 14, body=(50, usual_temp))
+    s = add_night(db, DAY_B, "23:00", 435)
+    add_body(db, s, 55, tonight[0])
+    store.upsert_series(db, "temp", [(s + timedelta(minutes=90), tonight[1])])
+    assert nf.compute(db, DAY_B)["facts"]["body_signals"] is True
 
 
 def test_body_signals_day(tmp_path):

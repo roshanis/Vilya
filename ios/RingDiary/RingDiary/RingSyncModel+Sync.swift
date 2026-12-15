@@ -58,7 +58,7 @@ extension RingSyncModel {
             return
         }
         if !runSync(userActive: true, profile: desiredLoggingProfile) {
-            message = message ?? "Roshi Ring couldn't start. Wait for the sync to finish, then try again."
+            message = message ?? "Raavu couldn't start. Wait for the sync to finish, then try again."
         }
     }
 
@@ -288,7 +288,7 @@ extension RingSyncModel {
         }
         if loggingAsked {
             if result.settings.isEmpty {
-                message = "Roshi Ring couldn't read the ring's settings. Keep the ring close to the phone and try again."
+                message = "Raavu couldn't read the ring's settings. Keep the ring close to the phone and try again."
             } else if loggingIsOn == true {
                 message = loggingPrefs.appliedMessage
             } else {

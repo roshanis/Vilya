@@ -16,8 +16,8 @@ FACE_RULES = CORE / "Sources" / "RingDiaryCore" / "WidgetFaceRules.swift"
 TESTS = CORE / "Tests" / "RingDiaryCoreTests" / "WidgetTests.swift"
 FIXTURE = CORE / "Tests" / "RingDiaryCoreTests" / "Fixtures" / "widget-demo.json"
 
-TOP_KEYS = {"app_expires", "days", "kind", "last_full_sync", "last_sync", "night_end", "ring_chosen", "schema",
-            "wake_minute", "written_at"}
+TOP_KEYS = {"app_expires", "days", "kind", "last_full_sync", "last_sync", "night_end", "readings_hidden",
+            "ring_chosen", "schema", "wake_minute", "written_at"}
 DAY_KEYS = {"date", "readiness", "sleep", "calibrating", "calibration_nights", "night"}
 DATE_KEYS = {"app_expires", "last_full_sync", "last_sync", "night_end", "written_at"}
 PHYSICIAN = re.compile(r"(?i)\bdocto[r]")
@@ -29,7 +29,7 @@ def _fixture():
 
 def test_the_fixture_holds_exactly_the_snapshot_keys():
     data = _fixture()
-    assert set(data) == TOP_KEYS
+    assert set(data) == TOP_KEYS - {"readings_hidden"}  # written only while Privacy mode is on (P2)
     assert data["schema"] == 1 and data["kind"] == "ring-diary-widget"
     assert 1 <= len(data["days"]) <= 2
     for day in data["days"]:
@@ -137,7 +137,7 @@ def test_the_docs_name_the_file_and_its_keys():
     assert '`"schema": 1` and `"kind": "ring-diary-widget"`' in line
     # docs/PRIVACY.md names the file and where it is.
     privacy = (ROOT / "docs" / "PRIVACY.md").read_text()
-    assert "`widget.json`, kept as one entry in the phone's keychain that only Roshi Ring and its widget can read" in privacy
+    assert "`widget.json`, kept as one entry in the phone's keychain that only Raavu and its widget can read" in privacy
     assert "The widget reads only `widget.json`." in privacy
     # The app writes the entry whether or not a widget was added, and the table row names every key's meaning.
     row = next(ln for ln in privacy.splitlines() if ln.startswith("| For the home screen widget"))

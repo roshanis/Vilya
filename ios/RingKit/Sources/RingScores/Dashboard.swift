@@ -75,14 +75,17 @@ public struct DashboardDay: Equatable, Sendable {
         let daily = Scores.daily(day: day, metricsFor: metricsFor)
         let facts = MorningNote.compute(today: day, metricsFor: metricsFor).facts
         let body = facts.bodySignals
+        let drift = BodyDrift.compute(day: day, metricsFor: metricsFor)
+        // The early-warning nudge also says take it easy, so it caps Readiness's line too (promise S12).
         return DashboardDay(scores: daily,
-                            insights: Scores.insights(daily, sleepRecord: daily.metrics.sleep, bodySignals: body),
+                            insights: Scores.insights(daily, sleepRecord: daily.metrics.sleep,
+                                                      bodySignals: body || drift != nil),
                             baseline: DayBaseline.compute(day: day, metricsFor: metricsFor),
                             stageTotals: stageTotals(daily.metrics.sleep?.stages ?? []),
                             hasData: hasData(daily),
                             rangeText: rangeTexts(daily.readiness),
                             bodySignals: body, noteSuggestion: facts.suggestion,
-                            drift: BodyDrift.compute(day: day, metricsFor: metricsFor))
+                            drift: drift)
     }
 
     /// `{k: scores.range_text(k, ranges[k])}` without the kinds that have no line.
@@ -107,19 +110,21 @@ public struct DashboardDay: Equatable, Sendable {
         return out
     }
 
-    /// `any(v not in (None, 0) for k, v in metrics.items() if k != "date") or hypnogram`.
+    /// A recorded step count of zero is still a scored day. Missing slots have no count.
     public static func hasData(_ s: DailyScores) -> Bool {
         let m = s.metrics
-        let ints: [Int?] = [m.steps, m.distanceM, m.activeHours]
+        if let steps = m.steps, steps >= 0 { return true }
+        let ints: [Int?] = [m.distanceM, m.activeHours]
         let doubles: [Double?] = [m.restingHR, m.hrvNight, m.tempNight, m.spo2Night, m.stressDay]
         return ints.contains { $0 != nil && $0 != 0 } || doubles.contains { $0 != nil && $0 != 0 }
             || !s.hypnogram.isEmpty
     }
 
-    /// `totals[stg] = totals.get(stg, 0) + m`, keeping the order in which each stage first appears.
+    /// `totals[stg] = totals.get(stg, 0) + m`, keeping the order in which each stage first appears. A stage
+    /// of 0 minutes or below is left out, as in the scores (S3).
     public static func stageTotals(_ stages: [SleepStage]) -> [StageTotal] {
         var out: [StageTotal] = []
-        for s in stages {
+        for s in stages where s.minutes > 0 {
             if let i = out.firstIndex(where: { $0.stage == s.stage }) {
                 out[i].minutes += s.minutes
             } else {

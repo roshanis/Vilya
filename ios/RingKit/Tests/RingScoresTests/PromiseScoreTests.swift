@@ -3,7 +3,7 @@ import RingTime
 @testable import RingScores
 
 /// The promises in docs/PROMISES.md on the phone, with answers worked out by hand and synthetic
-/// histories: no generated answers or files. Adapted from Codex's IPhonePromiseTests (vilya PR 71)
+/// histories: no generated answers or files. Adapted from Codex's IPhonePromiseTests (PR 71)
 /// to the combined list. Each test name carries the promises it checks.
 final class PromiseScoreTests: XCTestCase {
     private let day = RingDay(iso: "2026-11-30")!
@@ -20,15 +20,43 @@ final class PromiseScoreTests: XCTestCase {
         }
     }
 
+    func test_S3_S13_recordedZeroSurvivesTheDashboardAndNote() {
+        let read = { (d: RingDay) -> DayMetrics in
+            let back = self.day.days(since: d)
+            return DayMetrics(date: d, steps: (1...8).contains(back) ? (back - 1) * 1000 : nil)
+        }
+        let history = DashboardDay.days(through: day, count: 10, metricsFor: read)
+        let prior = history.dropLast().compactMap { $0.scores.activity.score }
+        XCTAssertEqual(prior.sorted(), [0, 10, 20, 30, 40, 50, 60, 70])
+        XCTAssertEqual(Py.median(prior), 35)
+        let note = MorningNote.compute(today: day, metricsFor: read)
+        XCTAssertEqual(note.facts.stepsYesterday, "recorded")
+        XCTAssertEqual(note.values.stepsYesterday, "0 steps")
+        XCTAssertNil(history.last?.scores.readiness.part("activity_balance"))
+    }
+
+    func test_S4_progressCountsTheMostCompleteSingleSignal() {
+        let hrv = DayMetrics(date: day, hrvNight: 40)
+        let temp = DayMetrics(date: day, tempNight: 35)
+        let hr = DayMetrics(date: day, restingHR: 55)
+        for (prior, count) in [([hrv, hrv], 2), ([temp, temp, temp], 3), ([hrv, hr, temp], 1)] {
+            let result = Scores.readinessScore(today: hr, baseline: Scores.baseline(prior),
+                                               sleep: 70, previousSteps: nil)
+            XCTAssertEqual(result.nights, count)
+            XCTAssertEqual(result.calibrating, count < 3)
+        }
+    }
+
     func test_S1_S2_S3_boundsRepeatabilityAndMissingParts() {
         for steps in [nil, -1, 0, 1000, 10000, 400000] as [Int?] {
             for hours in [nil, 0, 1, 10, 24] as [Int?] {
                 let read = { (d: RingDay) in DayMetrics(date: d, steps: steps, activeHours: hours) }
                 let a = Scores.daily(day: day, metricsFor: read)
                 XCTAssertEqual(a, Scores.daily(day: day, metricsFor: read))
-                XCTAssertEqual(a.activity.part("steps") == nil, steps == nil)
+                let noSteps = steps.map { $0 < 0 } ?? true   // below 0 is no reading (S3)
+                XCTAssertEqual(a.activity.part("steps") == nil, noSteps)
                 XCTAssertEqual(a.activity.part("movement") == nil, hours == nil)
-                XCTAssertEqual(a.activity.score == nil, steps == nil && hours == nil)
+                XCTAssertEqual(a.activity.score == nil, noSteps && hours == nil)
                 if hours == nil { XCTAssertEqual(a.activity.score, a.activity.part("steps")) }
                 XCTAssertNil(a.sleep.score)
                 XCTAssertNil(a.readiness.score)
@@ -75,9 +103,23 @@ final class PromiseScoreTests: XCTestCase {
         }
     }
 
+    func test_S10_learningHRVUsesTheSamePercentageAtDifferentBaselines() {
+        for usual in [25.0, 80.0] {
+            for (factor, expected) in [(0.1, 0), (0.8, 61), (0.85, 67), (1.0, 85), (1.125, 100), (1.5, 100)] {
+                let result = Scores.daily(day: day) { d in
+                    guard d >= self.day.adding(days: -3)! else { return DayMetrics(date: d) }
+                    return DayMetrics(date: d, hrvNight: d == self.day ? usual * factor : usual)
+                }.readiness
+                XCTAssertEqual(result.ranges?.hrv.method, .fourteenDay)
+                XCTAssertEqual(result.part("hrv"), expected)
+                XCTAssertEqual(result.score, expected)
+            }
+        }
+    }
+
     func test_S5_handWorkedExamples() {
         // Activity: 50 at 60% plus 80 at 40%. Readiness: only two 25-weight parts,
-        // 85 for unchanged heart rate and 70 for HRV down by five. 77.5 rounds to 78.
+        // 85 for unchanged heart rate and 70 for HRV down 12.5%. 77.5 rounds to 78.
         let r = Scores.daily(day: day) { d in
             guard d >= self.day.adding(days: -3)! else { return DayMetrics(date: d) }
             return DayMetrics(date: d, steps: d == self.day ? 5000 : nil, activeHours: 8,
@@ -135,6 +177,29 @@ final class PromiseScoreTests: XCTestCase {
         XCTAssertEqual(mixed["unreadable"], 45)
         let record = SleepRecord(start: start, end: start.adding(minutes: 45)!, stages: [unknown])
         XCTAssertNil(Scores.sleepScore(record).score)
+    }
+
+    func test_S8_sleepInsightDistinguishesAnUnreadableSessionFromMissingSleep() {
+        let start = day.midnight
+        func dashboard(_ record: SleepRecord?) -> DashboardDay {
+            DashboardDay.compute(day: day) { d in DayMetrics(date: d, sleep: d == self.day ? record : nil) }
+        }
+        let unknown = SleepStage(start: start.adding(minutes: 360)!, stage: "0x05", minutes: 120)
+        let end = start.adding(minutes: 480)!
+        let partial = dashboard(SleepRecord(start: start, end: end, stages: [
+            SleepStage(start: start, stage: "light", minutes: 210),
+            SleepStage(start: start.adding(minutes: 210)!, stage: "deep", minutes: 75),
+            SleepStage(start: start.adding(minutes: 285)!, stage: "rem", minutes: 75), unknown
+        ]))
+        // 360 / 480 is 75%, a quarter of the way from 70% to 90%.
+        XCTAssertEqual(partial.scores.sleep.part("efficiency"), 25)
+        XCTAssertTrue(partial.insights.sleep.contains("low sleep efficiency"))
+        XCTAssertTrue(partial.insights.sleep.contains("full time in bed, including unreadable minutes"))
+        XCTAssertFalse(partial.insights.sleep.contains("awake"))
+        let unread = dashboard(SleepRecord(start: unknown.start, end: end, stages: [unknown]))
+        XCTAssertNil(unread.scores.sleep.score)
+        XCTAssertTrue(unread.insights.sleep.contains("unreadable"))
+        XCTAssertTrue(dashboard(nil).insights.sleep.hasPrefix("No sleep recorded."))
     }
 
     func test_N1_N2_N4_N5_N6_countHistoryBreaksAndWording() {
@@ -243,5 +308,62 @@ final class PromiseScoreTests: XCTestCase {
             }
             XCTAssertEqual(BodyDrift.compute(day: day, metricsFor: read) != nil, off, "\(signal) \(usual) \(value)")
         }
+    }
+
+    /// S12 (part 4): the early-warning nudge also says take it easy, so Readiness's line never says
+    /// "Good to go." beside it. 18 usual nights (55 bpm, 40 ms, 35.0 C) on days 10 to 27 back, so the
+    /// normal range is still learning, then 3 nights at 58 bpm, 40 ms and 35.3 C: Readiness 85 and the
+    /// nudge (heart rate and temperature). Same history as the Mac's test_S12_the_nudge_never_sits_beside_good_to_go.
+    func test_S12_theNudgeNeverSitsBesideGoodToGo() throws {
+        let metrics: (RingDay) -> DayMetrics = { d in
+            let back = self.day.days(since: d)
+            let v: (Double, Double, Double)?
+            if back < 3 { v = (58, 40, 35.3) } else if (10...27).contains(back) { v = (55, 40, 35.0) } else { v = nil }
+            return DayMetrics(date: d, steps: 8000, activeHours: 6, restingHR: v?.0, hrvNight: v?.1, tempNight: v?.2)
+        }
+        let daily = Scores.daily(day: day, metricsFor: metrics)
+        XCTAssertEqual(daily.readiness.score, 85)
+        XCTAssertNotNil(BodyDrift.compute(day: day, metricsFor: metrics))
+        // The clash this fixes: without the nudge, the line says "Good to go."
+        XCTAssertTrue(Scores.insights(daily, sleepRecord: nil, bodySignals: false).readiness.hasPrefix("Good to go."))
+        let page = DashboardDay.compute(day: day, metricsFor: metrics)
+        XCTAssertNotNil(page.drift)
+        XCTAssertFalse(page.insights.readiness.hasPrefix("Good to go."), page.insights.readiness)
+    }
+
+    /// S3 (part 4): a stage length of 0 or below is left out of the night's minutes, as the Mac does.
+    func test_S3_aNegativeStageLengthIsLeftOut() throws {
+        let t = try XCTUnwrap(WallMinute(iso: "2026-11-30T00:00"))
+        let good = [SleepStage(start: t, stage: "light", minutes: 300), SleepStage(start: t, stage: "deep", minutes: 60)]
+        let odd = good + [SleepStage(start: t, stage: "deep", minutes: -45), SleepStage(start: t, stage: "awake", minutes: 0)]
+        XCTAssertEqual(Scores.stageMinutes(odd), Scores.stageMinutes(good))
+        XCTAssertEqual(Scores.stageMinutes(odd)["deep"], 60)
+        // The page's stage totals leave them out too.
+        XCTAssertEqual(DashboardDay.stageTotals(odd).map(\.minutes), [300, 60])
+    }
+
+    /// S3 (Codex's review of PR 111): a negative step count is no reading on its own day and never counts
+    /// towards the steps usual; 0 stays a real count. Same case as the Mac's test.
+    func test_S3_aNegativeStepCountIsNoReadingInTheWholeDay() {
+        func week(_ seventh: Int?) -> ReadinessScore {
+            Scores.daily(day: day) { d in
+                guard let back = (1...7).first(where: { self.day.adding(days: -$0) == d }) else {
+                    return DayMetrics(date: d, restingHR: d == self.day ? 60 : nil)
+                }
+                return DayMetrics(date: d, steps: back <= 6 ? 8000 : seventh, restingHR: 55)
+            }.readiness
+        }
+        let missing = week(nil), negative = week(-100), zero = week(0)
+        XCTAssertEqual(missing.score, 60)
+        XCTAssertFalse(missing.parts.contains { $0.name == "activity_balance" })
+        XCTAssertEqual(negative.score, missing.score)
+        XCTAssertEqual(negative.parts, missing.parts)
+        XCTAssertTrue(zero.parts.contains { $0.name == "activity_balance" })
+        func activity(_ steps: Int?) -> Int? {
+            Scores.activityScore(DayMetrics(date: day, steps: steps, activeHours: 10)).score
+        }
+        XCTAssertEqual(activity(nil), 100)
+        XCTAssertEqual(activity(-100), 100)
+        XCTAssertEqual(activity(0), 40)
     }
 }

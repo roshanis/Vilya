@@ -11,6 +11,7 @@ SCORES_DOC = REPO / "docs" / "SCORES.md"
 def test_activity_card_passes_body_signals_and_keeps_the_10000_steps_bar():
     src = CARDS.read_text(encoding="utf-8")
     assert "flagged: page.bodySignals || !page.readiness.flagged.isEmpty" in src
+    assert "earlyWarning: page.drift != nil" in src  # promise S12
     assert "let target = dailyTarget" in src
     assert "PercentBar(value: min(steps * 100 / DashboardWording.stepGoal, 100)" in src
     assert "CardioStrainWording.targetOnlyLine(target: target)" in src
