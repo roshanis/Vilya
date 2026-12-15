@@ -1,12 +1,12 @@
-"""Command line for the Mac side of Vilya (Roshi Ring).
+"""Command line for the Mac side of Raavu.
 
 The iPhone app is the product; on a Mac only the spare manual sync and a few tools are left
 (AGENTS.md):
-  ./vilya pin                      pin the ring this Mac may sync
-  ./vilya sync [args...]           sync ring -> ring.db -> verified local backup
-  ./vilya backup                   verified gzipped local backup of ring.db
-  ./vilya settings [NAME VALUE]    show or change the ring logging settings the Mac sync writes
-  ./vilya probe [--json]           sanitized environment report (no paths, names, or readings)
+  ./raavu pin                      pin the ring this Mac may sync
+  ./raavu sync [args...]           sync ring -> ring.db -> verified local backup
+  ./raavu backup                   verified gzipped local backup of ring.db
+  ./raavu settings [NAME VALUE]    show or change the ring logging settings the Mac sync writes
+  ./raavu probe [--json]           sanitized environment report (no paths, names, or readings)
 """
 from __future__ import annotations
 
@@ -77,14 +77,14 @@ def _cmd_settings(args: list[str]) -> int:
 
 
 def _cmd_probe(args: list[str]) -> int:
-    ap = argparse.ArgumentParser(prog="vilya probe", description="Print sanitized environment info.")
+    ap = argparse.ArgumentParser(prog="raavu probe", description="Print sanitized environment info.")
     ap.add_argument("--json", dest="as_json", action="store_true", help="Print JSON output")
     parsed = ap.parse_args(args)
     info = probe_report()
     if parsed.as_json:
         print(json.dumps(info, indent=2, sort_keys=True))
     else:
-        print("Vilya environment report (sanitized, no personal data or paths):")
+        print("Raavu environment report (sanitized, no personal data or paths):")
         for k, v in info.items():
             print(f"  {k:<12} {v if v is not None else 'not installed'}")
     return 0
@@ -102,13 +102,13 @@ COMMANDS = {
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help"):
-        print("Usage: ./vilya <command> [options]\n\nCommands:")
+        print("Usage: ./raavu <command> [options]\n\nCommands:")
         for name, (desc, _fn) in COMMANDS.items():
             print(f"  {name:<14} {desc}")
         return 0
     cmd, rest = args[0], args[1:]
     if cmd not in COMMANDS:
-        print(f"vilya: unknown command {cmd!r}. Run './vilya --help' for available commands.", file=sys.stderr)
+        print(f"raavu: unknown command {cmd!r}. Run './raavu --help' for available commands.", file=sys.stderr)
         return 2
     return COMMANDS[cmd][1](rest)
 

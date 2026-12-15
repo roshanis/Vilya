@@ -1,6 +1,6 @@
 import Foundation
 
-// DailyTimeline: builds one chronological daily timeline from measurements Vilya already records
+// DailyTimeline: builds one chronological daily timeline from measurements Raavu already records
 // (wake time and sleep length, hourly steps, daytime heart rate, daytime stress, and daily tags),
 // with minute-level scrubbing across 00:00 to 24:00.
 // Pure local wellness logic; no network, no Bluetooth, no score changes, no medical claims.

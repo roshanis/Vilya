@@ -1,6 +1,6 @@
-# Scores, version 2
+# Scores, version 2.1
 
-This page describes what `reference/scores.py` computes today (and the phone's port of it, `ios/RingKit/Sources/RingScores`, which must give the same numbers). The rules every score and the early-warning nudge must always keep, and the random-input tests that check them, are in [PROMISES.md](PROMISES.md). The method is version 2. Version 2 changed only the HRV and resting heart rate contributors of Readiness; everything else is as in version 1. The method may change again. The scores are simple heuristics chosen for this project. Nobody has checked whether they mean anything beyond the arithmetic below.
+This page describes what `reference/scores.py` computes today (and the phone's port of it, `ios/RingKit/Sources/RingScores`, which must give the same numbers). The rules every score and the early-warning nudge must always keep, and the random-input tests that check them, are in [PROMISES.md](PROMISES.md). Version 2.1 changes the HRV comparison while learning. Recomputing those days can change past Readiness scores. Version 2 changed only the HRV and resting heart rate contributors of Readiness; everything else is as in version 1. The method may change again. The scores are simple heuristics chosen for this project. Nobody has checked whether they mean anything beyond the arithmetic below.
 
 All three scores run from 0 to 100. Each is a weighted mean of a few contributors, each also 0 to 100. If a contributor's inputs are missing, it is left out and the remaining weights are scaled up to fill the gap. If every contributor is missing, the score is empty (shown as no score, not as 0). Scores and contributors are rounded to whole numbers.
 
@@ -14,7 +14,7 @@ These come from `store.day_metrics`. For the scores, your usual, the normal rang
 - **Resting heart rate:** the median of the lowest 3 valid heart-rate readings in the night (protects against a single loose-fit low reading; with 2 readings their mean, with 1 that reading).
 - **Night HRV:** the mean of the HRV readings in the night.
 - **Night temperature:** the mean skin temperature in the night.
-- **Steps:** the sum of all 15-minute step slots of the day.
+- **Steps:** the sum of all 15-minute step slots of the day. An explicit zero counts in Activity history and the morning note. Missing slots for the entire day give no count. A zero median cannot support a ratio. The separate activity balance rule still excludes yesterday’s zero.
 - **Active hours:** the number of clock hours with at least 250 steps.
 
 ## Sleep score
@@ -24,7 +24,7 @@ Needs a sleep session with at least one recognised sleep stage ("asleep" > 0). "
 | Contributor | Weight | How it is scored |
 |---|---|---|
 | Total sleep | 35 | 100 for 7 to 9 hours asleep. Below 7 hours: ramp from 4 hours (0) to 7 hours (100). Above 9 hours: ramp from 12 hours (0) to 9 hours (100). |
-| Efficiency | 15 | Asleep divided by in bed: ramp from 0.70 to 0.90. |
+| Efficiency | 15 | Divide confirmed sleep by the full session duration, at least the sum of known sleep and awake minutes. Ramp from 0.70 to 0.90. Unreadable time within that window can lower efficiency without counting as awake. A session with unreadable stages and no confirmed sleep has no score. |
 | Deep sleep | 15 | Deep minutes as a share of asleep: ramp from 5% to 16%. |
 | REM sleep | 15 | REM minutes as a share of asleep: ramp from 8% to 20%. |
 | Restfulness | 10 | Awake minutes: ramp from 90 minutes (0) to 15 minutes (100). |
@@ -55,7 +55,7 @@ The dashboard's vitals tiles and the shaded bands on the trend charts use the 14
 | Contributor | Weight | How it is scored |
 |---|---|---|
 | Resting heart rate | 25 | With a normal range: 100 when the 7-night average is within the range or up to 2 half-widths below it. Above it: 100 minus 20 for each half-width above the top edge, down to 0. More than 2 half-widths below the bottom edge (unusually low for you): 100 minus 10 for each additional half-width below, down to 0, with a ring-fit note. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 5 points per bpm, clamped to 0 to 100. |
-| HRV | 25 | With a normal range: 100 when the 7-night average is within or above it. Below it: 100 minus 20 for each half-width below the bottom edge, down to 0. While learning: the version 1 rule, 85 when last night equals the 14-day baseline, 3 points per ms, clamped to 0 to 100. |
+| HRV | 25 | With a normal range: 100 when the 7-night average is within or above it. Below it: 100 minus 20 for each half-width below the bottom edge, down to 0. While learning, start at 85 and add 1.2 points for each percentage point above the 14-day mean or subtract 1.2 for each point below it. Clamp to 0–100. A fall from 25 to 20 ms or from 80 to 64 ms earns 61 points. |
 | Temperature | 15 | The size of the difference from your 14-day mean, in either direction: full marks within your personal half-width (the sample standard deviation of up to 28 prior nights once at least 14 exist, excluding outlier nights more than 2 SD from the median, kept between 0.15 °C and 0.50 °C; 0.20 °C while learning), ramping linearly down to 0 at 0.80 °C past that edge. |
 | Sleep | 25 | That day's sleep score. (unchanged) |
 | Activity balance | 10 | The previous day's steps divided by the steps baseline. 100 for a ratio from 0.6 to 1.5. Outside that band, 100 minus 60 times the distance past the nearer edge (0.6 below, 1.5 above), down to 0, so the score changes smoothly at both edges. Left out when there is no steps baseline (fewer than 7 of the 14 days have steps), or when the previous day had no step data or 0 steps (0 is taken to mean the ring was not worn). |
@@ -87,7 +87,7 @@ The ring's HRV number is a nightly mean of the firmware's own HRV values, which 
 
 ### "Calibrating"
 
-Readiness is marked as calibrating while none of resting heart rate, night HRV and night temperature has a baseline yet, that is, before any of them was recorded on 3 of the previous 14 days. A calibrating Readiness score is still computed from the contributors that are available, usually sleep; when yesterday's activity balance is the only available contributor (no sleep or overnight body signals), Readiness is withheld (no score). The dashboard text says how many of the 3 nights exist so far.
+The progress count uses the largest number of valid nights for any one of the three body signals. It never pools nights across signals. The phone refuses summaries containing scores outside 0 to 100. Readiness is marked as calibrating while none of resting heart rate, night HRV and night temperature has a baseline yet, that is, before any of them was recorded on 3 of the previous 14 days. A calibrating Readiness score is still computed from the contributors that are available, usually sleep; when yesterday's activity balance is the only available contributor (no sleep or overnight body signals), Readiness is withheld (no score). The dashboard text says how many of the 3 nights exist so far.
 
 ### How much data a Readiness score rests on
 
@@ -205,7 +205,8 @@ iPhone app only, not part of any score. Source of truth: `body_drift.py`; the ph
 - **When it shows:** on a day whose night and the nights just before it are off at least 3 nights in a row (at most 14 are counted). A missing night ends the run. With the 7-day gap, the first possible nudge comes after about 24 nights of readings.
 - **What it says:** "Your body seems to be working harder than usual for the last N nights. Consider extra rest today." From 5 nights in a row it adds: "If this continues, a chat with your doctor may help." "What changed" lists the signals off on that night.
 - **Wording rules:** fixed sentences only. It names no condition, never calls a value abnormal, gives no treatment advice and changes no score (FDA general wellness guidance, January 2026). Everything is worked out on the phone; nothing is sent anywhere.
-- **Optional notice:** Ring tab > Mornings > **Early-warning notice**, off unless turned on (it asks for notification permission then). After the phone reads its data, when today has the nudge, one notification: "Open the app to see your overnight summary." No numbers, no signal names and no word of a change, so nothing personal shows on a locked screen. It is shown also when the app is open (the only notification that is), and the phone saves its day only once iOS has taken it with notifications allowed, so a refused one (or one while notifications are off in Settings) is tried again at a later read; two reads at once send one. Only from the wake time to 21:00 (a read outside those hours waits for the next one), and at most once per run of nights: a new notice needs a run that began after the day of the last one (a run counted at its 14-night maximum never gets a second one); a tap opens Today (`DriftNotice` in RingDiaryCore, `RingHistory.bodyDrift`).
+- **Optional notice.** Enable Early-warning notice under Ring > Mornings. It starts off. If today has a nudge, the phone requests immediate delivery of “Open the app to see your overnight summary.” A tap opens Today. The app checks the current date, nudge, switch and local time again after iOS answers. It submits from wake time up to but excluding 21:00. iOS controls actual delivery.
+- **One notice per run.** Only a successful submission records a receipt. If the app sees a new run of 3 to 13 nights starting after the last receipt, it clears the old receipt before submission. A refusal can then be retried even after the count reaches 14. When the first observation is already capped and a receipt exists, the phone cannot prove a break and suppresses a possible repeat.
 
 ## The one-line explanations
 

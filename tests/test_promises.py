@@ -108,7 +108,7 @@ def test_S3_a_missing_reading_is_left_out_never_counted_as_zero(seed):
     _, get = month_and_get(seed)
     for d in last_days():
         m, day = get(d), scores.daily(get, d)
-        if m["steps"] is None:
+        if m["steps"] is None or m["steps"] < 0:
             assert "steps" not in day["activity"]["parts"]
         if m["active_hours"] is None:
             assert "movement" not in day["activity"]["parts"]
@@ -152,7 +152,7 @@ def test_S4_readiness_waits_for_enough_nights(seed, keep_days):
                 # A body reading of 0, below 0 or not a real number is a missing night (S6); steps of
                 # 0 still count as a day of steps.
                 if key == "steps":
-                    return sum(1 for h in hist if h.get(key) is not None)
+                    return sum(1 for h in hist if h.get(key) is not None and h[key] >= 0)
                 return sum(1 for h in hist if _valid(h.get(key)))
             # Still learning while no body reading has 3 usable nights in the 14 days before.
             learning = all(seen(k) < 3 for k in ("resting_hr", "hrv_night", "temp_night"))

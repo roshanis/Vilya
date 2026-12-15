@@ -6,7 +6,7 @@ import Foundation
 // every text of the page. Pure: no clock is read here. Every time comes in as an argument, in seconds on
 // the session's clock (0 at the tap), so the tests use made-up numbers only.
 //
-// Nothing here talks to the ring. Roshi Ring sends no command to the ring for Ring nearby: the phone only
+// Nothing here talks to the ring. Raavu sends no command to the ring for Ring nearby: the phone only
 // reads the strength of the signal on its own side, over the link iOS already holds.
 
 // MARK: - The meter
@@ -304,7 +304,7 @@ public enum NearbyPolicy {
 
 /// The "connected now" line (design 5.7).
 public enum NearbyRange: Equatable, Sendable {
-    /// Roshi Ring may not use Bluetooth.
+    /// Raavu may not use Bluetooth.
     case allowedNot
     /// Bluetooth is off.
     case off
@@ -344,7 +344,7 @@ public enum NearbyEnd: Equatable, Sendable {
     case notReached
     /// The connect failed because Bluetooth is off.
     case bluetoothOff
-    /// The connect failed because Roshi Ring may not use Bluetooth.
+    /// The connect failed because Raavu may not use Bluetooth.
     case bluetoothNotAllowed
     /// The connection dropped.
     case linkDropped
@@ -362,7 +362,7 @@ public enum NearbyWording {
     public static let entry = "Ring nearby"
     public static let title = "Ring nearby"
     public static let about =
-        "Walk around slowly with your phone. About once a second, Roshi Ring reads how strong your ring's Bluetooth signal is and gives a rough idea whether you are getting closer or further. Roshi Ring sends no command to the ring for this."
+        "Walk around slowly with your phone. About once a second, Raavu reads how strong your ring's Bluetooth signal is and gives a rough idea whether you are getting closer or further. Raavu sends no command to the ring for this."
     public static let limits =
         "It works only while your ring is paired to this iPhone and within Bluetooth range. It shows no map and no distance, and it can't find a ring that is out of range, out of battery or connected to your Mac. Walls, your body and how you hold the phone change the signal, so give it a few seconds."
     public static let inRange = "This iPhone is connected to your ring now, so it is within Bluetooth range."
@@ -381,7 +381,7 @@ public enum NearbyWording {
     public static let hintSteady = "Move a few steps and watch the word."
     public static let timeUp = "Stopped after 3 minutes to save battery. Tap Look again to go on."
     public static let notReached =
-        "Roshi Ring couldn't reach your ring. It may be out of range, out of battery or connected to your Mac. Try again from another room."
+        "Raavu couldn't reach your ring. It may be out of range, out of battery or connected to your Mac. Try again from another room."
     public static let linkLost =
         "The connection to your ring dropped. It may now be out of range. Go back to where the signal was stronger and tap Look again."
     public static let unreadable =

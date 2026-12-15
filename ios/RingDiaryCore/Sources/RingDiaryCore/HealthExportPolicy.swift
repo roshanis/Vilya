@@ -55,7 +55,7 @@ public struct HealthSwitch: Equatable, Sendable, Codable {
         on = false
     }
 
-    /// After "Remove what Roshi Ring sent to Health": the switch is off, so nothing runs until it is
+    /// After "Remove what Raavu sent to Health": the switch is off, so nothing runs until it is
     /// turned on again.
     public mutating func removed() {
         on = false
@@ -82,7 +82,7 @@ public struct HealthSwitch: Equatable, Sendable, Codable {
     }
 }
 
-/// When a run may start: only while Roshi Ring is on screen and the phone is unlocked, never in the
+/// When a run may start: only while Raavu is on screen and the phone is unlocked, never in the
 /// background.
 public enum HealthExportPolicy {
     /// A run on opening the app (`.appActive`) waits at least this many seconds after the start of the

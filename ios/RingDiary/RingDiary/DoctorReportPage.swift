@@ -45,6 +45,8 @@ struct DoctorReportPage: View {
     @EnvironmentObject var model: SummaryModel
     @StateObject private var report = DoctorReportModel()
     @FocusState private var nameFocused: Bool
+    /// Privacy mode (P2): the preview is covered and the share buttons wait until it is off.
+    @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
 
     var body: some View {
         ScrollViewReader { scroller in
@@ -77,6 +79,7 @@ struct DoctorReportPage: View {
 
                 Section {
                     preview
+                        .privacyCover(privacyMode)
                 } header: {
                     Text(DoctorReportWording.previewHeader).foregroundStyle(Ink.secondary)
                 }
@@ -95,17 +98,20 @@ struct DoctorReportPage: View {
                                   systemImage: "square.and.arrow.up")
                                 .labelStyle(.titleAndIcon)
                         }
-                        .foregroundStyle(report.canShare ? Ink.onProminent : Ink.secondary)
+                        .foregroundStyle(report.canShare && !privacyMode ? Ink.onProminent : Ink.secondary)
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Surface.prominent)
                     .controlSize(.large)
-                    .disabled(!report.canShare)
+                    .disabled(!report.canShare || privacyMode)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     if report.writeFailed {
                         Text(DoctorReportWording.writeFailed).foregroundStyle(Status.fairInk)
+                    }
+                    if privacyMode {
+                        Text(DoctorReportWording.privacyFooter).foregroundStyle(Ink.secondary)
                     }
                 } footer: {
                     Text(DoctorReportWording.filesFooter)
@@ -129,7 +135,7 @@ struct DoctorReportPage: View {
                         .frame(maxWidth: .infinity)
                     }
                     .tint(Ink.primary)
-                    .disabled(!report.canShare || report.makingData)
+                    .disabled(!report.canShare || report.makingData || privacyMode)
                 } footer: {
                     Text(DoctorReportWording.dataFooter).foregroundStyle(Ink.secondary)
                 }
@@ -154,7 +160,7 @@ struct DoctorReportPage: View {
             }
         }
         .onAppear {
-            DoctorReportFiles.removeAll()
+            // Each share removes only its own files (D5); leftovers from an app stopped midway go at launch.
             report.load(store: ring.dashboardStore)
         }
         .onChange(of: report.length) { _, _ in report.load(store: ring.dashboardStore) }
@@ -164,7 +170,6 @@ struct DoctorReportPage: View {
         }
         .onDisappear {
             report.cancel()
-            DoctorReportFiles.removeAll()
         }
     }
 
@@ -319,7 +324,8 @@ final class DoctorReportModel: ObservableObject {
 }
 
 /// The report's two temporary files, in their own folder in the app's temporary directory, protected while
-/// the phone is locked, and removed after sharing and whenever the report page opens or closes.
+/// the phone is locked, removed after sharing (each request only its own) and, for an app stopped midway,
+/// at the next launch (`TempCopiesOnDisk.removeAtLaunch`).
 enum DoctorReportFiles {
     static var folder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("Ring report", isDirectory: true)
@@ -359,7 +365,7 @@ enum DoctorReportFiles {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    /// Removes every request's folder (the page opening or closing).
+    /// Removes every request's folder (once per launch, before any report is made).
     static func removeAll() {
         try? FileManager.default.removeItem(at: folder)
     }
