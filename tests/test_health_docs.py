@@ -27,7 +27,7 @@ def _swift_string(name: str) -> str:
 
 PRIVACY_SECTION = [
     "### Apple Health (off unless you switch it on)",
-    "If you turn on Ring tab > Apple Health, Roshi Ring writes the ring's nights (in bed and the light, deep, REM and "
+    "If you turn on Ring tab > Apple Health, Raavu writes the ring's nights (in bed and the light, deep, REM and "
     "awake stages) and the ring's steps per 15 minutes to the Health app on the same iPhone, for the last 30 days and "
     "from then on.",
     "Apple's own screen asks which of the two it may write.",
@@ -43,14 +43,14 @@ PRIVACY_SECTION = [
     "encrypted in iCloud and on the way (support.apple.com/en-us/108779).",
     "Apple also says summaries of data that apps save to Health can appear as suggestions in the Journal app.",
     "Turning the switch off stops new writes and keeps what is in Health.",
-    '"Remove what Roshi Ring sent to Health" deletes all of it and turns sending off, as long as Health still allows '
+    '"Remove what Raavu sent to Health" deletes all of it and turns sending off, as long as Health still allows '
     "the app to write that kind of data.",
     "You can always delete it in the Health app yourself.",
     "Each phone has its own switch: the second person's phone sends nothing until they turn it on there and allow it.",
 ]
 
 PRIVACY_SENTENCES = [
-    "Your ring data stays in the Roshi Ring app on your iPhone (and on your Mac, if you use the spare Mac sync), "
+    "Your ring data stays in the Raavu app on your iPhone (and on your Mac, if you use the spare Mac sync), "
     "with two exceptions described below, both off unless you switch them on: the phone's backups if you choose a "
     "folder for them, and the copy of sleep and steps to Apple Health on the iPhone.",
     "Nothing of this leaves the app by itself: the app has no network code (a test checks this). It writes outside "
@@ -73,7 +73,7 @@ def test_privacy_has_the_apple_health_section_and_sentences():
     for sentence in PRIVACY_SECTION + PRIVACY_SENTENCES:
         assert sentence in text, sentence
     # The section sits in the iPhone part, before the phone's morning note, and each table row is listed once.
-    assert text.index("### The iPhone app (Roshi Ring)") < text.index(PRIVACY_SECTION[0]) < text.index(
+    assert text.index("### The iPhone app (Raavu)") < text.index(PRIVACY_SECTION[0]) < text.index(
         "### The morning note on the iPhone")
     assert text.count("Each time the app set the ring's clock") == 1
     assert text.count("health-export.db") == 1
@@ -129,7 +129,7 @@ def test_the_about_card_says_it_writes_to_health_only_when_turned_on():
     screen = (APP / "RingScreen.swift").read_text(encoding="utf-8")
     assert "\\(PhoneBackupWording.aboutInternet) \\(HealthWording.aboutSentence)\")" in screen
     assert _swift_string("aboutSentence") == (
-        "If you turn on Apple Health, Roshi Ring also writes sleep and steps to the Health app on this iPhone.")
+        "If you turn on Apple Health, Raavu also writes sleep and steps to the Health app on this iPhone.")
     # The card comes right after the ring's settings, before the Mac's section.
     assert screen.index("RingSettingsSection()") < screen.index("HealthSection()") < screen.index('Text("Your Mac")')
 

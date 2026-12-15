@@ -1,8 +1,8 @@
-// RingScores: the three daily scores (Sleep, Readiness, Activity), version 2.
+// RingScores: the three daily scores (Sleep, Readiness, Activity), version 2.1.
 // Source of truth: scores.py, described in docs/SCORES.md. Transparent heuristics, not the
 // algorithm of any ring maker. Same arithmetic as the Mac, operation for operation.
 // Version 2 changed only Readiness's HRV and resting heart rate contributors: the 7-night average
-// against the person's normal range (`Scores.normalRange`), with version 1 as the fallback.
+// against the person's normal range (`Scores.normalRange`), with a 14-day baseline while learning.
 import Foundation
 import RingTime
 
@@ -58,7 +58,7 @@ public enum NormalRangeState: String, Equatable, Sendable {
 public enum ContributorMethod: String, Equatable, Sendable {
     /// The 7-night average against the normal range.
     case normalRange = "normal_range"
-    /// Version 1 while the range is learning: last night against the 14-day baseline.
+    /// While the range is learning, compare last night against the 14-day baseline.
     case fourteenDay = "14_day"
 }
 
@@ -149,7 +149,7 @@ public struct Baseline: Equatable, Sendable {
     public var hrvNight: Double?
     public var tempNight: Double?
     public var steps: Double?
-    /// Days with a resting heart rate.
+    /// Largest valid night count for any one eligible signal.
     public var nights: Int
 
     public init(restingHR: Double? = nil, hrvNight: Double? = nil, tempNight: Double? = nil,
@@ -285,7 +285,7 @@ public enum Scores {
     /// Stage minutes by stage name, in first-seen order.
     static func stageMinutes(_ stages: [SleepStage]) -> [String: Int] {
         var mins: [String: Int] = [:]
-        for s in stages { mins[s.stage, default: 0] += s.minutes }
+        for s in stages where s.minutes > 0 { mins[s.stage, default: 0] += s.minutes }   // 0 or below: left out (S3)
         return mins
     }
 
@@ -396,7 +396,8 @@ public enum Scores {
     /// `scores.activity_score`.
     public static func activityScore(_ m: DayMetrics) -> Score {
         combine([
-            ("steps", m.steps.map { PyNum.float(ramp($0, 0, 10000)) }, 60),
+            // S3: a negative count is no reading; 0 is a real count.
+            ("steps", m.steps.flatMap { $0 >= 0 ? PyNum.float(ramp($0, 0, 10000)) : nil }, 60),
             ("movement", m.activeHours.map { PyNum.float(ramp($0, 0, 10)) }, 40),
         ])
     }
@@ -464,22 +465,17 @@ public enum Scores {
 
     /// `scores.readiness_score`. `sleep` is the day's Sleep score; `previousSteps` the day before's steps.
     /// With `ranges`, an established range (below, within, above) scores its contributor, a missing
-    /// night leaves it out, and a learning range keeps version 1; without, the result is version 1.
+    /// night leaves it out, and a learning or absent range uses the 14-day comparison.
     public static func readinessScore(today: DayMetrics, baseline: Baseline, sleep: Int?,
                                       previousSteps: Int?, ranges: ReadinessRanges? = nil,
                                       tempTolerance: Double? = nil) -> ReadinessScore {
-        func rel(_ v: Double?, _ b: Double?, _ goodDir: Double, _ span: Double) -> PyNum? {
-            guard let v = bodyValue(v), let b = bodyValue(b) else { return nil }
-            let delta = (v - b) * goodDir   // positive = better than baseline
-            return .float(clamp(85 + delta / span * 15))
-        }
         var temp: PyNum?
         if let t = bodyValue(today.tempNight), let b = bodyValue(baseline.tempNight) {
             let tol = tempTolerance ?? tempTolDefault
             temp = .float(ramp(abs(t - b), tol + tempRampSpan, tol))
         }
         var balance: PyNum?
-        if let prev = previousSteps, prev != 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn
+        if let prev = previousSteps, prev > 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn; below 0: left out (S3)
             let ratio = Double(prev) / b
             if 0.6 <= ratio && ratio <= 1.5 {
                 balance = .int(100)
@@ -488,8 +484,15 @@ public enum Scores {
                 balance = .float(clamp(100 - deviation * 60))
             }
         }
-        var restingPart = rel(today.restingHR, baseline.restingHR, -1, 3)   // 3 bpm below -> 100
-        var hrvPart = rel(today.hrvNight, baseline.hrvNight, 1, 5)            // 5 ms above -> 100
+        var restingPart: PyNum?
+        if let value = bodyValue(today.restingHR), let usual = bodyValue(baseline.restingHR) {
+            restingPart = .float(clamp(85 + (usual - value) / 3 * 15))
+        }
+        // S10. A 12.5% drop costs 15 points at any baseline, preserving the 40 to 35 ms example.
+        var hrvPart: PyNum?
+        if let value = bodyValue(today.hrvNight), let usual = bodyValue(baseline.hrvNight) {
+            hrvPart = .float(clamp(85 + (value / usual - 1) * 120))
+        }
         var outRanges: ReadinessRanges?
         if var r = ranges {
             func apply(_ status: inout NormalRangeStatus, _ part: inout PyNum?) {
@@ -529,13 +532,15 @@ public enum Scores {
             xs.count >= minBaselineNights ? Py.mean(xs) : nil
         }
         let resting = history.compactMap { bodyValue($0.restingHR) }
-        let steps = history.compactMap(\.steps)
+        let steps = history.compactMap(\.steps).filter { $0 >= 0 }
+        let hrv = history.compactMap { bodyValue($0.hrvNight) }
+        let temperature = history.compactMap { bodyValue($0.tempNight) }
         return Baseline(
             restingHR: floatMean(resting),
-            hrvNight: floatMean(history.compactMap { bodyValue($0.hrvNight) }),
-            tempNight: floatMean(history.compactMap { bodyValue($0.tempNight) }),
+            hrvNight: floatMean(hrv),
+            tempNight: floatMean(temperature),
             steps: steps.count >= stepsMinBaselineDays ? Py.sum(steps).double / Double(steps.count) : nil,
-            nights: resting.count)
+            nights: max(resting.count, hrv.count, temperature.count))
     }
 
     /// `scores.daily`: all three scores for `day`. `metricsFor` gives `DayMetrics` for any day (the

@@ -258,16 +258,16 @@ def compute(db, today: date, metrics_for=None) -> dict:
             values["usual_bedtime"] = _clock(usual_bed)
 
     steps = get_steps(today - timedelta(days=1))
-    steps = steps if steps and steps > 0 else None   # 0 or less counts as not recorded (ring not worn, or bad data)
-    steps_rec = "recorded" if steps else "not recorded"
+    steps = steps if steps is not None and steps >= 0 else None
+    steps_rec = "recorded" if steps is not None else "not recorded"
     steps_vs = None
-    if steps:
+    if steps is not None:
         values["steps_yesterday"] = "1 step" if steps == 1 else f"{steps:,} steps"
         if stage != "learning":
             earlier = [s for s in (get_steps(today - timedelta(days=i))
-                                   for i in range(STEPS_WINDOW[0], STEPS_WINDOW[1] + 1)) if s and s > 0]
-            if len(earlier) >= STEPS_MIN_DAYS:
-                ratio = steps / statistics.median(earlier)
+                                   for i in range(STEPS_WINDOW[0], STEPS_WINDOW[1] + 1)) if s is not None and s >= 0]
+            if len(earlier) >= STEPS_MIN_DAYS and (usual := statistics.median(earlier)) > 0:
+                ratio = steps / usual
                 steps_vs = "fewer" if ratio < STEPS_FEWER else ("more" if ratio > STEPS_MORE else "about the same")
 
     body, body_inputs = False, None

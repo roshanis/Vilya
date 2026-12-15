@@ -188,6 +188,6 @@ public enum SampleTour {
         }
     }
 
-    public static let tourBanner = "Sample data · Explore how Roshi Ring adapts through your day."
-    public static let privacyDisclosure = "Your history stays on this iPhone with no account or server. Note: the ring itself uses open Bluetooth while unconnected."
+    public static let tourBanner = "Sample data · Explore how Raavu adapts through your day."
+    public static let privacyDisclosure = "Your history stays on this iPhone with no account or server."
 }

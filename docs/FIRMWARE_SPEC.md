@@ -1,6 +1,6 @@
-# Vilya Ring Firmware Specification (v1 Draft)
+# Raavu Ring Firmware Specification (v1 Draft)
 
-This document defines the firmware requirements for a future custom or ODM-commissioned smart ring running with Vilya. Retail off-the-shelf Colmi rings (`R02`/`R06`/`R09`) run closed-source factory firmware that Vilya reads over the legacy BLE protocol in [PROTOCOL.md](PROTOCOL.md). Every requirement below directly addresses a concrete limitation observed on stock firmware (documented in [PROTOCOL.md](PROTOCOL.md) and [ACCURACY.md](ACCURACY.md)).
+This document defines the firmware requirements for a future custom or ODM-commissioned smart ring running with Raavu. Retail off-the-shelf Colmi rings (`R02`/`R06`/`R09`) run closed-source factory firmware that Raavu reads over the legacy BLE protocol in [PROTOCOL.md](PROTOCOL.md). Every requirement below directly addresses a concrete limitation observed on stock firmware (documented in [PROTOCOL.md](PROTOCOL.md) and [ACCURACY.md](ACCURACY.md)).
 
 Nothing in this document changes the commands sent to existing retail rings.
 
@@ -75,7 +75,7 @@ Nothing in this document changes the commands sent to existing retail rings.
 
 - **Problem on stock rings**: Tiny 16-byte UART packets re-fetch whole days on every sync, Stress (`0x37`) keeps only today, and history holds ~7 days.
 - **Requirement**:
-  - Expose a dedicated Vilya GATT Sync Service supporting **BLE 5.x Data Length Extension (DLE)** and **247-byte ATT MTU** (244-byte payload per notification).
+  - Expose a dedicated Raavu GATT Sync Service supporting **BLE 5.x Data Length Extension (DLE)** and **247-byte ATT MTU** (244-byte payload per notification).
   - Assign every stored telemetry record a monotonic `uint64` **sequence number (`seq_id`)**.
   - Provide a single delta-sync request: `READ_SINCE(last_seq_id, max_records)` returning framed, CRC-32-checked batches of new records across all metrics (steps, HR, HRV, temperature, SpO2, stress, epochs, battery events) in chronological order.
   - Buffer at least **14 full days** uniformly across every metric in circular flash storage.
@@ -95,7 +95,7 @@ Nothing in this document changes the commands sent to existing retail rings.
 
 - **Problem on stock rings**: Advertising HID-over-GATT causes macOS and occasionally iOS to pair the ring as a Bluetooth mouse, interfering with background health syncs.
 - **Requirement**:
-  - Advertise **GATT wellness services only** (Device Information `0x180A`, Battery `0x180F`, and Vilya Sync Service) by default.
+  - Advertise **GATT wellness services only** (Device Information `0x180A`, Battery `0x180F`, and Raavu Sync Service) by default.
   - Keep any touch/gesture HID-over-GATT profile strictly disabled at the factory and opt-in only via an explicit user setting.
   - Use consistent advertising intervals (e.g., 500-1000 ms idle, 100 ms briefly after charger removal) so iOS background reconnection stays fast and low-power.
 
@@ -115,9 +115,9 @@ Nothing in this document changes the commands sent to existing retail rings.
 |---|---|---|
 | `Device Information (0x180A)` | Read | Hardware revision (`2A27`), Firmware revision (`2A26`), Protocol version |
 | `Battery Service (0x180F)` | Read, Notify | Standard battery level + custom telemetry characteristic (`voltage_mv`, `soc_pct_x10`, `charge_state`) |
-| `Vilya Control` | Write, Indicate (encrypted) | Time sync (UTC + tz offset), sensor profile config, `READ_SINCE(seq_id)`, factory reset |
-| `Vilya Data Stream` | Notify (encrypted, 247 MTU) | Framed, CRC-32-checked binary record batches streamed in `seq_id` order |
-| `Vilya DFU` | Write, Notify (encrypted) | Dual-bank signed firmware image transfer & activation |
+| `Raavu Control` | Write, Indicate (encrypted) | Time sync (UTC + tz offset), sensor profile config, `READ_SINCE(seq_id)`, factory reset |
+| `Raavu Data Stream` | Notify (encrypted, 247 MTU) | Framed, CRC-32-checked binary record batches streamed in `seq_id` order |
+| `Raavu DFU` | Write, Notify (encrypted) | Dual-bank signed firmware image transfer & activation |
 
 ---
 

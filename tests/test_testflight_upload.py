@@ -1,0 +1,226 @@
+"""tools/testflight_upload.sh: builds a TestFlight copy and uploads only with --upload.
+
+Each test runs the real script in a small made-up repository (with its own origin), with a stand-in
+`xcodebuild` that records what it was asked to do. No Apple tool, team or real id is used.
+"""
+import os
+import plistlib
+import re
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent.parent
+SCRIPT = HERE / "tools" / "testflight_upload.sh"
+PBXPROJ = HERE / "ios" / "RingDiary" / "RingDiary.xcodeproj" / "project.pbxproj"
+TEAM = "ZZTEAM0001"          # made up, 10 capitals and digits like a real team id
+BUNDLE = "local.ringdiary.0000000000"
+
+pytestmark = pytest.mark.skipif(shutil.which("bash") is None or shutil.which("git") is None,
+                                reason="needs bash and git")
+
+STUB = """#!/bin/bash
+printf '%s\\n' "$*" >> "$CALLS_DIR/calls.txt"
+if [ "$1" = "archive" ]; then cp Config/Local.xcconfig "$CALLS_DIR/staged.xcconfig"; fi
+if [ "$1" = "archive" ]; then cp Config/Local.xcconfig "$CALLS_DIR/staged.xcconfig"; fi
+for ((i=1; i<=$#; i++)); do
+  if [ "${!i}" = "-exportOptionsPlist" ]; then j=$((i+1)); cp "${!j}" "$CALLS_DIR/ExportOptions.plist"; fi
+done
+if [ -n "${STUB_FAIL:-}" ]; then echo "error: signing failed for team ZZTEAM0001"; exit 65; fi
+if [ -n "${STUB_FAIL_EXPORT:-}" ] && [ "$1" = "-exportArchive" ]; then echo "error: export for ZZTEAM0001 refused"; exit 70; fi
+exit 0
+"""
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
+                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "noreply@example.com",
+                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "noreply@example.com"})
+
+
+@pytest.fixture
+def repo(tmp_path, request):
+    versions = getattr(request, "param", "\t\t\t\tMARKETING_VERSION = 0.3.0;\n" * 2)
+    origin = tmp_path / "origin.git"
+    work = tmp_path / "work"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    (work / "tools").mkdir(parents=True)
+    shutil.copy(SCRIPT, work / "tools" / "testflight_upload.sh")
+    proj = work / "ios" / "RingDiary" / "RingDiary.xcodeproj"
+    proj.mkdir(parents=True)
+    (proj / "project.pbxproj").write_text(versions)
+    (work / ".gitignore").write_text("ios/RingDiary/Config/Local.xcconfig\n")
+    (work / "ios" / "RingDiary" / "Config").mkdir()
+    (work / "ios" / "RingDiary" / "Config" / "Shared.xcconfig").write_text("#include? \"Local.xcconfig\"\n")
+    _git(tmp_path, "init", "-q", "-b", "main", str(work))
+    _git(work, "add", ".")
+    _git(work, "commit", "-q", "-m", "start")
+    _git(work, "remote", "add", "origin", str(origin))
+    _git(work, "push", "-q", "origin", "main")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "xcodebuild"
+    stub.write_text(STUB)
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    calls = tmp_path / "calls"
+    calls.mkdir()
+    return work, bin_dir, calls, tmp_path
+
+
+def _local(work, team=TEAM, bundle=BUNDLE):
+    (work / "ios" / "RingDiary" / "Config" / "Local.xcconfig").write_text(
+        f"DEVELOPMENT_TEAM = {team}\nRING_BUNDLE_ID = {bundle}\n")
+
+
+def _run(repo, *args, **env):
+    work, bin_dir, calls, tmp = repo
+    full = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "CALLS_DIR": str(calls),
+            "TMPDIR": str(tmp), **env}
+    return subprocess.run(["bash", str(work / "tools" / "testflight_upload.sh"), *args], cwd=tmp,
+                          capture_output=True, text=True, env=full)
+
+
+def _calls(repo):
+    f = repo[2] / "calls.txt"
+    return f.read_text().splitlines() if f.exists() else []
+
+
+def test_unknown_option_stops_before_anything():
+    out = subprocess.run(["bash", str(SCRIPT), "--yes"], capture_output=True, text=True)
+    assert out.returncode == 2 and "Unknown option" in out.stderr
+
+
+def test_extra_options_stop_before_anything(repo):
+    _local(repo[0])
+    out = _run(repo, "--upload", "--upload")
+    assert out.returncode == 2 and "Too many options" in out.stderr
+    assert _calls(repo) == []
+
+
+def test_no_local_config_builds_nothing(repo):
+    out = _run(repo)
+    assert out.returncode == 1 and "Local.xcconfig" in out.stderr
+    assert _calls(repo) == []
+
+
+@pytest.mark.parametrize("team,bundle", [("CHANGE-ME", BUNDLE), (TEAM, "local.ringdiary.CHANGE-ME"), (TEAM, "")])
+def test_an_unfilled_local_config_builds_nothing(repo, team, bundle):
+    _local(repo[0], team, bundle)
+    out = _run(repo)
+    assert out.returncode == 1 and "Nothing was built" in out.stderr
+    assert _calls(repo) == []
+
+
+def test_only_merged_main_is_built(repo):
+    work = repo[0]
+    _local(work)
+    (work / "extra.txt").write_text("not merged\n")
+    _git(work, "add", "extra.txt")
+    _git(work, "commit", "-q", "-m", "local only")
+    out = _run(repo)
+    assert out.returncode == 1 and "HEAD is not origin's main" in out.stderr
+    assert _calls(repo) == []
+
+
+def test_the_build_copy_gets_only_the_team_and_bundle_id(repo):
+    (repo[0] / "ios" / "RingDiary" / "Config" / "Local.xcconfig").write_text(
+        f"DEVELOPMENT_TEAM = {TEAM}\nRING_BUNDLE_ID = {BUNDLE}\n"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) RING_GESTURE_TEST\n")
+    out = _run(repo)
+    assert out.returncode == 0, out.stderr
+    assert (repo[2] / "staged.xcconfig").read_text() == f"DEVELOPMENT_TEAM = {TEAM}\nRING_BUNDLE_ID = {BUNDLE}\n"
+
+
+def test_a_stale_origin_main_is_not_trusted(repo):
+    work, _, _, tmp = repo
+    _local(work)
+    # Main moves on GitHub; this checkout's origin/main is not updated by the fetch.
+    other = tmp / "other"
+    _git(tmp, "clone", "-q", str(tmp / "origin.git"), str(other))
+    (other / "newer.txt").write_text("merged later\n")
+    _git(other, "add", "newer.txt")
+    _git(other, "commit", "-q", "-m", "newer main")
+    _git(other, "push", "-q", "origin", "main")
+    _git(work, "config", "--unset-all", "remote.origin.fetch")
+    out = _run(repo, "--upload")
+    assert out.returncode == 1 and "HEAD is not origin's main" in out.stderr
+    assert _calls(repo) == []
+
+
+def test_build_only_archives_release_and_exports_without_uploading(repo):
+    _local(repo[0])
+    out = _run(repo)
+    assert out.returncode == 0, out.stderr
+    assert "BUILT, NOT UPLOADED: app 0.3.0" in out.stdout
+    archive, export = _calls(repo)
+    assert archive.startswith("archive ") and "-configuration Release" in archive
+    assert "-allowProvisioningUpdates" in archive and "SWIFT_ACTIVE_COMPILATION_CONDITIONS" not in archive
+    build = re.search(r"CURRENT_PROJECT_VERSION=(\d+)", archive).group(1)
+    assert len(build) == 12 and build.startswith("20")      # UTC YYYYMMDDHHMM, only goes up
+    assert export.startswith("-exportArchive ")
+    options = plistlib.loads((repo[2] / "ExportOptions.plist").read_bytes())
+    assert options["destination"] == "export" and options["method"] == "app-store-connect"
+    assert options["teamID"] == TEAM and options["manageAppVersionAndBuildNumber"] is False
+    assert TEAM not in out.stdout + out.stderr
+
+
+def test_upload_only_with_the_upload_option(repo):
+    _local(repo[0])
+    out = _run(repo, "--upload")
+    assert out.returncode == 0, out.stderr
+    assert "UPLOADED: app 0.3.0" in out.stdout
+    assert plistlib.loads((repo[2] / "ExportOptions.plist").read_bytes())["destination"] == "upload"
+
+
+def test_a_failed_archive_never_prints_the_team(repo):
+    _local(repo[0])
+    out = _run(repo, "--upload", STUB_FAIL="1")
+    assert out.returncode == 1 and "The archive failed" in out.stderr
+    assert TEAM not in out.stdout + out.stderr and "team X" in out.stderr
+    assert len(_calls(repo)) == 1            # no export, so no upload
+
+
+def test_local_config_with_spaces_and_comments_is_read(repo):
+    (repo[0] / "ios" / "RingDiary" / "Config" / "Local.xcconfig").write_text(
+        f"// made by the tool\r\n  DEVELOPMENT_TEAM = CHANGE-ME\r\n\tDEVELOPMENT_TEAM = {TEAM}   // the paid team\r\n"
+        f"RING_BUNDLE_ID = {BUNDLE} // never change\r\n")
+    out = _run(repo)
+    assert out.returncode == 0, out.stderr
+    assert plistlib.loads((repo[2] / "ExportOptions.plist").read_bytes())["teamID"] == TEAM
+
+
+@pytest.mark.parametrize("repo", ["// no version here\n",
+                                  "\tMARKETING_VERSION = 0.3.0;\n\tMARKETING_VERSION = 0.2.0;\n",
+                                  "\tMARKETING_VERSION = 0.3;\n"], indirect=True)
+def test_a_missing_or_unclear_version_builds_nothing(repo):
+    _local(repo[0])
+    out = _run(repo, "--upload")
+    assert out.returncode == 1 and "MARKETING_VERSION" in out.stderr
+    assert _calls(repo) == []
+
+
+def test_a_failed_export_never_prints_the_team_and_uploads_nothing(repo):
+    _local(repo[0])
+    out = _run(repo, "--upload", STUB_FAIL_EXPORT="1")
+    assert out.returncode == 1 and "The export failed" in out.stderr
+    assert TEAM not in out.stdout + out.stderr and "export for X refused" in out.stderr
+    assert "UPLOADED" not in out.stdout
+
+
+def test_the_app_says_it_uses_only_the_systems_encryption():
+    # So App Store Connect does not ask the export-compliance question for every build. App target only.
+    text = PBXPROJ.read_text()
+    assert text.count("INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;") == 2   # Debug and Release
+    blocks = re.findall(r"/\* (?:Debug|Release) \*/ = \{(.*?)name = (?:Debug|Release);", text, re.S)
+    for body in blocks:
+        if "RingWidget-Info.plist" in body:
+            assert "ITSAppUsesNonExemptEncryption" not in body
+
+
+def test_the_docs_say_how_to_upload():
+    iphone = (HERE / "docs" / "IPHONE.md").read_text()
+    assert "## TestFlight" in iphone and "tools/testflight_upload.sh --upload" in iphone
+    assert "tools/testflight_upload.sh" in (HERE / "README.md").read_text()

@@ -92,12 +92,17 @@ def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: date
     for i in range(days - 1, -1, -1):
         d = today - timedelta(days=i)
         r = scores.daily(metrics_for, d)
-        has = any(v not in (None, 0) for k, v in r["metrics"].items() if k != "date") or r["hypnogram"]
+        steps = r["metrics"].get("steps")
+        has = ((steps is not None and steps >= 0)
+               or any(v not in (None, 0) for k, v in r["metrics"].items() if k not in ("date", "steps"))
+               or r["hypnogram"])
         if not (has or i == 0):
             continue
         sl = metrics_for(d)["sleep"]
         totals = {}
         for _, stg, m in (sl or {}).get("stages", []):
+            if m is None or m <= 0:  # S3: a stage of 0 or below is left out, as in the scores
+                continue
             totals[stg] = totals.get(stg, 0) + m
         ins = scores.insights({**r, "sleep_raw": sl}, body_signals=_ease_off(db, d, metrics_for))
         rg = r["readiness"].get("ranges") or {}

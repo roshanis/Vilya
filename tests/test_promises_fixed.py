@@ -43,6 +43,12 @@ def days_before(n_with, key, value, total=34, extra=None):
 
 # ------------------------------------------------------------------ S4 at its thresholds
 
+def test_S4_learning_progress_does_not_pool_signals():
+    assert scores.baseline([{"hrv_night": 40}] * 2)["nights"] == 2
+    assert scores.baseline([{"temp_night": 35}] * 3)["nights"] == 3
+    assert scores.baseline([{"temp_night": 35}, {"hrv_night": 40}, {"resting_hr": 55}])["nights"] == 1
+
+
 @pytest.mark.parametrize("key", ["resting_hr", "hrv_night", "temp_night"])
 def test_S4_learning_ends_at_3_prior_nights_not_before(key):
     value = {"resting_hr": 55.0, "hrv_night": 45.0, "temp_night": 35.2}[key]
@@ -126,7 +132,7 @@ def test_S5_hand_worked_examples():
     assert scores.sleep_score(_night(datetime(2026, 11, 30, 0, 0), 480))["score"] == 70
     # Activity: 5,000 steps = 50 (60 %), 8 active hours = 80 (40 %): 30 + 32 = 62.
     assert scores.activity_score({"steps": 5000, "active_hours": 8})["score"] == 62
-    # Readiness: resting HR at usual = 85, HRV 5 ms below usual = 70, equal weights: 77.5 -> 78.
+    # Readiness: resting HR at usual = 85, HRV 12.5% below usual = 70, equal weights: 77.5 -> 78.
     base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": None, "nights": 3}
     r = scores.readiness_score({"resting_hr": 55.0, "hrv_night": 35.0}, base, None, None)
     assert r["parts"] == {"resting_hr": 85, "hrv": 70} and r["score"] == 78
@@ -194,6 +200,32 @@ def test_S8_unknown_minutes_never_count_in_a_mixed_night():
     mixed = {**clean, "stages": clean["stages"] + [(bed + timedelta(minutes=240), "0x05", 120)]}
     assert scores.sleep_score(mixed)["parts"]["total"] == scores.sleep_score(clean)["parts"]["total"]
     assert scores.sleep_score(_night(bed, 420, "stage_9"))["score"] is None
+
+
+def test_S8_explain_the_full_sleep_window_without_calling_unreadable_time_awake():
+    bed = datetime(2026, 11, 30)
+    def insight(raw):
+        daily = scores.daily(days_before(0, "steps", None, extra={"sleep": raw}), DAY)
+        return scores.insights({**daily, "sleep_raw": raw})["sleep"]
+
+    partial = {"start": bed, "end": bed + timedelta(minutes=480),
+               "stages": [(bed + timedelta(minutes=m), s, n) for m, s, n in
+                          [(0, "light", 210), (210, "deep", 75), (285, "rem", 75), (360, "0x05", 120)]]}
+    assert scores.sleep_score(partial)["parts"]["efficiency"] == 25
+    line = insight(partial)
+    assert "low sleep efficiency" in line and "awake" not in line
+    assert "full time in bed, including unreadable minutes" in line
+    assert "unreadable" in insight(_night(bed, 480, "0x05"))
+    assert insight(None).startswith("No sleep recorded.")
+
+
+@pytest.mark.parametrize("usual", [25.0, 80.0])
+def test_S10_learning_hrv_uses_percentage_change(usual):
+    for factor, expected in [(0.1, 0), (0.8, 61), (0.85, 67), (1, 85), (1.125, 100), (1.5, 100)]:
+        read = days_before(3, "hrv_night", usual, extra={"hrv_night": usual * factor})
+        result = scores.daily(read, DAY)["readiness"]
+        assert result["ranges"]["hrv"]["method"] == "14_day"
+        assert result["parts"] == {"hrv": expected} and result["score"] == expected
 
 
 def test_S10_compared_only_with_you():
@@ -342,6 +374,53 @@ def test_S6_the_note_body_rule_leaves_out_impossible_temperatures(tmp_path):
     assert temp == 35.4
 
 
+def test_S3_a_negative_count_is_left_out_not_used():
+    """Antigravity's review of PR 90: -100 steps yesterday made activity balance 63, and a negative stage
+    length was summed into the night. Both are now left out, like a missing reading."""
+    base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": 8000.0, "nights": 14}
+    today = {"resting_hr": 55.0, "hrv_night": 40.0}
+    r = scores.readiness_score(today, base, None, -100)
+    assert "activity_balance" not in r["parts"]
+    assert r["score"] == scores.readiness_score(today, base, None, None)["score"]
+    start = datetime(2026, 11, 30, 0, 0)
+    good = [(start, "light", 300), (start + timedelta(minutes=300), "deep", 60), (start + timedelta(minutes=360), "rem", 90)]
+    night = {"start": start, "end": start + timedelta(minutes=450), "stages": good}
+    odd = {**night, "stages": good + [(start + timedelta(minutes=450), "deep", -45), (start, "awake", -10)]}
+    assert scores.sleep_score(odd) == scores.sleep_score(night)
+
+
+def _steps_week(seventh):
+    """Codex's case on PR 111: 8,000 steps on the six days before DAY, `seventh` on the day before
+    those; resting heart rate 55 on those seven days and 60 on DAY; nothing else."""
+    rows = {}
+    for i in range(1, 8):
+        d = DAY - timedelta(days=i)
+        rows[d] = {"steps": 8000 if i <= 6 else seventh, "resting_hr": 55.0}
+    rows[DAY] = {"resting_hr": 60.0}
+
+    def get(d):
+        r = {"date": d.isoformat(), "steps": None, "distance_m": None, "active_hours": None,
+             "resting_hr": None, "hrv_night": None, "temp_night": None, "sleep": None}
+        r.update(rows.get(d, {}))
+        return r
+    return get
+
+
+def test_S3_a_negative_step_count_is_no_reading_in_the_whole_day():
+    """Codex's review of PR 111: -100 steps on an old day made the steps usual ready (Readiness 60 -> 71),
+    and -100 steps today scored as 0 (Activity 100 -> 40). Both now count as missing; 0 stays a count."""
+    missing = scores.daily(_steps_week(None), DAY)["readiness"]
+    negative = scores.daily(_steps_week(-100), DAY)["readiness"]
+    zero = scores.daily(_steps_week(0), DAY)["readiness"]
+    assert missing["score"] == 60 and "activity_balance" not in missing["parts"]
+    assert negative["score"] == missing["score"] and negative["parts"] == missing["parts"]
+    assert "activity_balance" in zero["parts"]          # a real 0 counts towards the usual
+    active = {"active_hours": 10}
+    assert scores.activity_score({**active, "steps": None})["score"] == 100
+    assert scores.activity_score({**active, "steps": -100})["score"] == 100
+    assert scores.activity_score({**active, "steps": 0})["score"] == 40
+
+
 # ------------------------------------------------------------------ S5 and the list itself
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="sum() of floats changed in Python 3.12")
@@ -373,6 +452,7 @@ def test_promises_doc_lists_every_promise_tested():
     waiting = _ids(waiting_line.split(":", 1)[1]) if waiting_line else set()
     tested = set()
     paths = sorted((ROOT / "tests").glob("test_promises*.py"))
+    paths.extend(ROOT / "tests" / name for name in ("test_ambient_look.py", "test_repo_privacy.py"))
     paths += sorted((ROOT / "ios").glob("*/Tests/*/*.swift"))
     for path in paths:
         for name in re.findall(r"(?:def|func) test_(\w+)", path.read_text(encoding="utf-8")):

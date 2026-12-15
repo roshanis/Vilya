@@ -15,6 +15,8 @@ public enum FHIRReport {
     public static let ucum = "http://unitsofmeasure.org"
     public static let categorySystem = "http://terminology.hl7.org/CodeSystem/observation-category"
     /// The code system for the measures that get no standard code (the ring's own HRV and SpO2 values).
+    /// An identifier, not a link: it keeps the spelling from before the rename so a reader matching
+    /// (system, code) sees the same key in reports made before and after it.
     public static let localSystem = "https://github.com/roshanis/vilya/fhir/measure"
 
     /// The codes of each measure. HRV has no LOINC code on purpose: the ring does not publish how it

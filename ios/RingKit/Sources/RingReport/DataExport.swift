@@ -1,5 +1,5 @@
 // RingReport: plain daily numbers as a small, versioned JSON file and a CSV file, for a spreadsheet or an
-// AI tool the person chooses (roshi-ring #131). Source of truth: docs/EXPORT.md.
+// AI tool the person chooses. Source of truth: docs/EXPORT.md.
 // The same days as the report for the doctor (`DoctorReport`), but never a name, a ring name or address,
 // an identifier of any kind, or a raw reading: one row per day, fixed field names, at most 90 days.
 import RingTime
@@ -7,7 +7,7 @@ import RingTime
 public enum DataExport {
     /// The format's name and version, written at the top of the JSON file. A change that renames, removes or
     /// changes the meaning of a field gets a new version; a new field added at the end does not.
-    public static let format = "vilya-daily-export"
+    public static let format = "raavu-daily-export"
     public static let version = 1
     /// The longest export: the longest report (90 days).
     public static let maxDays = 90
@@ -57,6 +57,9 @@ public enum DataExport {
         case "bed_end": return day.night?.end.iso
         default:
             guard let metric = field.metric, let v = day.value(metric), v.isFinite else { return nil }
+            // A body reading or time in bed of 0 or below is no reading (S6, D6): empty, never a zero. Steps of
+            // 0 are a real count; below 0 they are not.
+            if metric == .steps ? v < 0 : v <= 0 { return nil }
             return ReportFormat.number(v, decimals: field.decimals)
         }
     }

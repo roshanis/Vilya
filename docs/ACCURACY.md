@@ -8,12 +8,12 @@ The decoder (`reference/parsers.py`, mirrored in `ios/RingKit/Sources/RingDecode
 
 ## What each number is
 
-All times are the ring's own clock, which the iPhone app sets to the phone's local time (once a day or when the UTC offset changes) and the spare Mac sync sets to the Mac's local time, in both cases after reading history. The ring keeps about 7 days of history. The default recording intervals below come from the default logging profile (configurable in the iPhone Ring tab or with `./vilya settings` on Mac) and from [PROTOCOL.md](PROTOCOL.md).
+All times are the ring's own clock, which the iPhone app sets to the phone's local time (once a day or when the UTC offset changes) and the spare Mac sync sets to the Mac's local time, in both cases after reading history. The ring keeps about 7 days of history. The default recording intervals below come from the default logging profile (configurable in the iPhone Ring tab or with `./raavu settings` on Mac) and from [PROTOCOL.md](PROTOCOL.md).
 
 | Number | Where it comes from | How often |
 |---|---|---|
 | Steps, calories, distance | The ring's activity history (command 0x43), computed by the firmware. | One value per 15-minute slot with activity. |
-| Heart rate | The ring's heart-rate log (0x15). | Every 30 minutes by default (configurable to 5, 10, 15, or 30 minutes on iPhone, or 5 to 60 minutes in steps of 5 via `./vilya settings`). Only 10 and 30 minutes have been tested on physical R09 hardware. |
+| Heart rate | The ring's heart-rate log (0x15). | Every 30 minutes by default (configurable to 5, 10, 15, or 30 minutes on iPhone, or 5 to 60 minutes in steps of 5 via `./raavu settings`). Only 10 and 30 minutes have been tested on physical R09 hardware. |
 | Resting heart rate | Computed here: the median of the lowest 3 valid heart-rate readings during the night (see [SCORES.md](SCORES.md)). | Once per night. Protects against a single loose-fit low reading. |
 | HRV | The ring's HRV history (0x39), in milliseconds. How the firmware computes it is not documented. | 30-minute slots. |
 | Stress | The ring's stress history (0x37), a value from 1 to 100. Its meaning is not documented. | 30-minute slots. The sync asks for the current day only, so days without a sync have no stress data. Whether this firmware answers for earlier days has not been tested. |
