@@ -294,7 +294,7 @@ def _persona_fairness_benchmark() -> dict:
 
 
 def _print_table(report: dict) -> None:
-    print(f"Vilya Historical Score Replay ({report['days']} synthetic days, seed={report['seed']}, {report['elapsed_ms']} ms)")
+    print(f"Raavu Historical Score Replay ({report['days']} synthetic days, seed={report['seed']}, {report['elapsed_ms']} ms)")
     print("-" * 74)
     print(f"{'Metric':<34} {'Legacy V2':>12} {'Current':>12} {'RHR Med-3':>12}")
     print("-" * 74)

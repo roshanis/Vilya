@@ -4,6 +4,7 @@ import os
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -63,6 +64,19 @@ def _configurations(text, target):
     return {re.search(r"\bname = (\w+);", configs[i]).group(1): configs[i] for i in ids}
 
 
+def test_default_iphone_icon_is_a_1024_square_rgb_png():
+    catalog = APP / "Assets.xcassets" / "AppIcon.appiconset"
+    images = json.loads((catalog / "Contents.json").read_text())["images"]
+    icon = next(item for item in images if item["platform"] == "ios"
+                and item["idiom"] == "universal" and not item.get("appearances"))
+    assert icon["size"] == "1024x1024"
+    with (catalog / icon["filename"]).open("rb") as png:
+        assert png.read(16) == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+        width, height, depth, color_type = struct.unpack(">IIBB", png.read(10))
+    assert (width, height) == (1024, 1024)
+    assert (depth, color_type) == (8, 2)  # 8-bit RGB without an alpha channel
+
+
 def test_project_file_holds_no_team_or_bundle_id():
     text = PBXPROJ.read_text()
     assert "DEVELOPMENT_TEAM" not in text, "choose the team in Local.xcconfig, not in Xcode's Signing tab"
@@ -108,7 +122,7 @@ def test_the_app_links_ringkit_and_ringsync_from_the_local_package():
 def test_info_plist_has_the_bluetooth_and_background_keys():
     info = plistlib.loads(INFO.read_bytes())
     assert info["NSBluetoothAlwaysUsageDescription"] == (
-        "Roshi Ring reads your ring's data over Bluetooth to work out your scores on this phone.")
+        "Raavu reads your ring's data over Bluetooth to work out your scores on this phone.")
     assert info["UIBackgroundModes"] == ["bluetooth-central", "fetch"]
     ids = info["BGTaskSchedulerPermittedIdentifiers"]
     assert ids == ["ringdiary.morning-sync"]
@@ -120,9 +134,9 @@ def test_info_plist_has_the_bluetooth_and_background_keys():
                          "BGTaskSchedulerPermittedIdentifiers", "UILaunchScreen",
                          "NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription"}
     # Both Health usage texts are set (HealthKit stops an app that asks without them), word for word.
-    assert info["NSHealthShareUsageDescription"] == "Roshi Ring doesn't read anything from Health."
+    assert info["NSHealthShareUsageDescription"] == "Raavu doesn't read anything from Health."
     assert info["NSHealthUpdateUsageDescription"] == (
-        "Roshi Ring writes your ring's sleep and steps to the Health app on this iPhone, "
+        "Raavu writes your ring's sleep and steps to the Health app on this iPhone, "
         "only after you turn this on in the Ring tab.")
 
 
@@ -1507,7 +1521,7 @@ def test_privacy_lists_every_backup_file():
 
 
 def test_the_report_page_shares_plain_data_without_the_name():
-    # roshi-ring #131: Share plain data writes DataExport's two files for the days shown, never with the typed name.
+    # Share plain data writes DataExport's two files for the days shown, never with the typed name.
     page = _code(APP / "DoctorReportPage.swift")
     make = _body(page, "func makeDataFiles()")
     assert "DoctorReportFiles.writeData(shown, into: dir)" in make and "name" not in make
@@ -1648,7 +1662,7 @@ def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
     # Until the move finishes the old copy is still shown.
     assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
 def test_last_night_says_when_its_stages_could_not_be_read():
-    # vilya #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
+    # #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
     # with some unknown minutes adds the line under the stage totals, and the chart draws only readable spans.
     cards = _code(APP / "DashboardCards.swift")
     assert "case .unreadable = SleepStagesState.of(totals: night.totals)" in cards

@@ -22,7 +22,7 @@ import ring_guard
 import ring_pin
 import ring_sync
 import store
-import vilya
+import raavu
 
 ROOT = Path(__file__).resolve().parent.parent
 IOS = ROOT / "ios"
@@ -286,7 +286,7 @@ MAC_ADDRESS = re.compile(r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b")
 
 
 def test_P3_the_environment_report_holds_only_versions():
-    assert set(vilya.probe_report()) == {"os", "os_release", "machine", "python", "sqlite", "bleak"}
+    assert set(raavu.probe_report()) == {"os", "os_release", "machine", "python", "sqlite", "bleak"}
 
 
 def test_P3_the_setup_check_never_shows_a_reading_a_ring_or_a_path(tmp_path):

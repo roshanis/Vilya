@@ -17,11 +17,11 @@ struct SetupView: View {
                 VStack(alignment: .leading, spacing: Space.xxl) {
                     BrandMark(size: 96)
                     VStack(alignment: .leading, spacing: Space.s) {
-                        Text("Roshi Ring")
+                        Text("Raavu")
                             .font(.largeTitle.bold())
                             .foregroundStyle(Ink.primary)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Roshi Ring reads your ring over Bluetooth and works out your scores on this phone.")
+                        Text("Raavu reads your ring over Bluetooth and works out your scores on this phone.")
                             .font(DashFont.body)
                             .foregroundStyle(Ink.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -64,7 +64,7 @@ struct SetupView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
-                Label("Only if your own Mac syncs your ring. Roshi Ring only reads that folder and never changes it.",
+                Label("Only if your own Mac syncs your ring. Raavu only reads that folder and never changes it.",
                       systemImage: "lock")
                     .font(.footnote)
                     .foregroundStyle(Ink.secondary)

@@ -6,7 +6,7 @@
 # Never prunes. Safe to run repeatedly (same-day copy is refreshed when data changed).
 # Local only: the old iCloud Drive copy and today.json were removed with the Mac-only extras
 # (AGENTS.md). Copy backups/daily somewhere else yourself if you want an off-Mac copy.
-#   ./scripts/backup_db.sh   (or ./vilya backup)
+#   ./scripts/backup_db.sh   (or ./raavu backup)
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
 umask 077
 if ! command -v sqlite3 >/dev/null 2>&1; then

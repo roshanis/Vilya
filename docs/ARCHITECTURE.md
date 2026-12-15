@@ -1,6 +1,6 @@
 # Architecture
 
-Vilya (Roshi Ring) is a local-first native SwiftUI iPhone app for Colmi smart rings, paired with a Python reference copy and spare manual Mac sync that share one SQLite database format and are verified to match through cross-language golden tests.
+Raavu is a local-first native SwiftUI iPhone app for Colmi smart rings, paired with a Python reference copy and spare manual Mac sync that share one SQLite database format and are verified to match through cross-language golden tests.
 
 ## System overview
 
@@ -35,7 +35,7 @@ Vilya (Roshi Ring) is a local-first native SwiftUI iPhone app for Colmi smart ri
 
 ## Which side is the product
 
-The iPhone app is the product and works without a Mac. The Python side is kept as the executable reference that the Swift is checked against (see "Cross-language golden parity" below) and as a frozen spare manual sync (`./vilya sync`). The Mac-only extras (automatic morning sync, `RingSync.app`, the iCloud Drive copy of Mac backups, `dashboard.html`, the Mac morning note, `doctor.py`, CSV export, the phone-backup importer) were removed; `AGENTS.md` lists which file is which.
+The iPhone app is the product and works without a Mac. The Python side is kept as the executable reference that the Swift is checked against (see "Cross-language golden parity" below) and as a frozen spare manual sync (`./raavu sync`). The Mac-only extras (automatic morning sync, `RingSync.app`, the iCloud Drive copy of Mac backups, `dashboard.html`, the Mac morning note, `doctor.py`, CSV export, the phone-backup importer) were removed; `AGENTS.md` lists which file is which.
 
 ## Core design principles
 
@@ -53,7 +53,7 @@ The iPhone app is the product and works without a Mac. The Python side is kept a
 | `reference/parsers.py`, `reference/ingest.py`, `reference/store.py` | Packet decoders, raw-packet replay, and SQLite schema/queries |
 | `reference/scores.py`, `reference/body_drift.py`, `reference/battery_stats.py`, `reference/note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
 | `reference/build_dashboard.py` | The dashboard's numbers (`build_data`, `day_baseline`, `today_payload`), the reference for the phone's Today and Trends |
-| `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `reference/settings.py`, `reference/vilya.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./vilya` command |
+| `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `reference/settings.py`, `reference/raavu.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./raavu` command |
 | `ios/RingKit/` | Cross-platform Swift package (builds and tests on both Linux CI and macOS/iOS): `RingTime`, `RingProtocol`, `RingGuard`, `RingDecode`, `RingStore`, `RingIngest`, `RingScores`, `RingSync`, `RingHealth`, `RingReport` |
 | `ios/RingDiaryCore/` | Pure Swift core for the iPhone app: `today.json` decoding, wording rules, backup state, tags, weekly review, widget snapshot |
 | `ios/RingDiary/` | SwiftUI iPhone app (`RingDiary`) and home-screen widget extension (`RingWidget`) |
@@ -93,5 +93,5 @@ swift test --package-path ios/RingDiaryCore
 ## Database and backup storage
 
 - `ring.db` uses `WITHOUT ROWID` on `samples(kind, ts)` (removing redundant primary-key index storage) and stores `raw_packets.hex` as compact binary `BLOB`s while staying backward-compatible with legacy hex-text rows.
-- `ThreeYearPerformanceTests` (`ios/RingKit/Tests/RingKitTests/ThreeYearPerformanceTests.swift`) builds a 1,095-day synthetic SQLite database once per test run to verify `EXPLAIN QUERY PLAN` index usage (no full-table scans) and time cold Today, 90-day and 365-day Trends, backup + gzip + lock, and `reparse()`. The row counts, query plans and backup size are always checked. The time limits are enforced only with `VILYA_PERF_STRICT=1` (run it on a quiet machine of your own); on shared CI runners and the iOS Simulator the times are printed, not asserted, because the same code runs several times slower from one run to the next there.
+- `ThreeYearPerformanceTests` (`ios/RingKit/Tests/RingKitTests/ThreeYearPerformanceTests.swift`) builds a 1,095-day synthetic SQLite database once per test run to verify `EXPLAIN QUERY PLAN` index usage (no full-table scans) and time cold Today, 90-day and 365-day Trends, backup + gzip + lock, and `reparse()`. The row counts, query plans and backup size are always checked. The time limits are enforced only with `RAAVU_PERF_STRICT=1` (run it on a quiet machine of your own); on shared CI runners and the iOS Simulator the times are printed, not asserted, because the same code runs several times slower from one run to the next there.
 - Backups are never plain file copies: the Mac uses `sqlite3 ... "VACUUM INTO ..."`, checks `PRAGMA integrity_check`, compresses deterministically with `gzip -n`, verifies with `gzip -t`, and skips writing when unchanged. The iPhone uses `sqlite3_backup_init`, checks integrity and ring tables, streams gzip via `zlib`, verifies the decompressed SHA-256, seals the archive with AES-256-GCM using a 256-bit key in iCloud Keychain (`BackupLock`), and writes atomically through a temporary name.

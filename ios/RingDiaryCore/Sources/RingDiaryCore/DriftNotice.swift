@@ -11,7 +11,7 @@ public enum DriftNotice {
     /// The most nights the nudge counts (`BodyDrift.lookBackNights` in RingScores): a run that long may have
     /// begun earlier than its count says.
     public static let maxCountedNights = 14
-    public static let title = "Roshi Ring"
+    public static let title = "Raavu"
     /// Neutral on purpose: on a locked screen it says nothing about a change (Codex's review).
     public static let body = "Open the app to see your overnight summary."
     /// The Ring tab's switch and its footer.

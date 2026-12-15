@@ -571,7 +571,7 @@ final class RingSyncModel: ObservableObject {
             return
         }
         if !runSync(userActive: true, profile: desiredLoggingProfile) {
-            message = message ?? "Roshi Ring couldn't start. Wait for the sync to finish, then try again."
+            message = message ?? "Raavu couldn't start. Wait for the sync to finish, then try again."
         }
     }
 
@@ -801,7 +801,7 @@ final class RingSyncModel: ObservableObject {
         }
         if loggingAsked {
             if result.settings.isEmpty {
-                message = "Roshi Ring couldn't read the ring's settings. Keep the ring close to the phone and try again."
+                message = "Raavu couldn't read the ring's settings. Keep the ring close to the phone and try again."
             } else if loggingIsOn == true {
                 message = loggingPrefs.appliedMessage
             } else {
@@ -936,7 +936,7 @@ final class RingSyncModel: ObservableObject {
 
     /// What the Ring tab says when the person turned a reminder on and notifications are not allowed.
     private static let notificationsOff =
-        "Notifications are off for Roshi Ring. Turn them on in Settings > Notifications > Roshi Ring."
+        "Notifications are off for Raavu. Turn them on in Settings > Notifications > Raavu."
 
     /// Dated 08:30 reminders for the next 7 days, today's only while last night is not in. Renewed at
     /// every run and after every sync, so they keep coming even if the app is not opened for days.
@@ -1432,7 +1432,7 @@ final class RingSyncModel: ObservableObject {
 
     // MARK: Ring nearby: the "connected now" line and the link held by a page
 
-    /// Ring nearby's "connected now" line (`NearbyRange.decide`): whether Roshi Ring may use Bluetooth,
+    /// Ring nearby's "connected now" line (`NearbyRange.decide`): whether Raavu may use Bluetooth,
     /// whether it is on, and whether iOS holds the chosen ring now. It only asks iOS's own state and makes
     /// no connection. It never makes the link: before there is one (no ring chosen yet, or sample mode) it
     /// says "not known" (or "not allowed"), because making the link just to ask could bring up iOS's

@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-Plain-English answers about Vilya (Roshi Ring): estimated storage growth over time, backups and recovery caveats, privacy, supported hardware, and how scores work.
+Plain-English answers about Raavu: estimated storage growth over time, backups and recovery caveats, privacy, supported hardware, and how scores work.
 
 ---
 
@@ -31,13 +31,13 @@ SQLite stays fast even after 10 years because Today and Trends read indexed date
 
 App folder backups are **separate from the live database** and **separate from Apple's own iPhone iCloud Backup** (which includes app data automatically if you have iCloud Backup turned on in iOS Settings). App folder backups are **off unless you choose a folder** (Ring tab > **Your backups**).
 
-- **How each backup is made:** on iPhone, Vilya copies `ring.db` using SQLite's online backup API (`sqlite3_backup_init`), checks the copy, compresses it with gzip (~5 to 6x smaller), verifies the archive, and seals it on-device with AES-256-GCM before writing `ring-phone-YYYY-MM-DD.db.gz` into your chosen folder. (The spare Mac script `scripts/backup_db.sh` compacts with `VACUUM INTO` instead.)
+- **How each backup is made:** on iPhone, Raavu copies `ring.db` using SQLite's online backup API (`sqlite3_backup_init`), checks the copy, compresses it with gzip (~5 to 6x smaller), verifies the archive, and seals it on-device with AES-256-GCM before writing `ring-phone-YYYY-MM-DD.db.gz` into your chosen folder. (The spare Mac script `scripts/backup_db.sh` compacts with `VACUUM INTO` instead.)
 - **Estimated size per file:** at the end of Year 1, a single locked backup is roughly **0.9 to 1.5 MB** (~9 to 15 MB at Year 10).
 - **When backups run:** on iPhone, a backup is written when you first choose a folder and whenever you tap **Back up now** (never automatically in the background, and unchanged days are skipped).
 - **Recovery caveats (read before deleting old copies):**
   1. **Requires its encryption key:** a locked `ring-phone-YYYY-MM-DD.db.gz` file opens only with its matching 256-bit key stored in your **iCloud Keychain**. If iCloud Keychain is turned off on your iPhone, the key stays on that phone only; losing the phone leaves locked copies unreadable.
   2. **Covers `ring.db` only:** each backup contains your ring database (raw replies, decoded readings, sleep sessions, battery history, and sync runs). It does **not** include your separate local JSON files (`day-tags.json`, `morning-checkins.json`, `experiments.json`) or app settings.
-- **No automatic pruning:** Vilya **never deletes old backup files automatically**. Because each file is a full copy of `ring.db` whose size grows with your history, total folder size depends on how often you tap **Back up now**:
+- **No automatic pruning:** Raavu **never deletes old backup files automatically**. Because each file is a full copy of `ring.db` whose size grows with your history, total folder size depends on how often you tap **Back up now**:
   - **Weekly backups (~52/year):** estimated ~25 to 40 MB in Year 1, ~0.7 to 1.0 GB over 5 years.
   - **Daily backups (365/year):** estimated ~170 to 280 MB in Year 1, ~4.5 to 7 GB over 5 years (which can outgrow Apple's free 5 GB iCloud tier).
 
@@ -45,9 +45,9 @@ Managing or deleting older snapshots in the Files app is your own choice; keep t
 
 ---
 
-## Why does Vilya keep raw Bluetooth packets?
+## Why does Raavu keep raw Bluetooth packets?
 
-The ring itself only holds about **7 days** of history. Saving every raw reply unchanged in `raw_packets` before decoding means that if a future app update improves sleep-stage parsing or adds support for a previously unknown sensor code, Vilya can re-decode your entire history offline (`RingHistory.reparse()` on iPhone or `reference/ring_sync.py --reparse` on the spare Mac sync) with no Bluetooth needed.
+The ring itself only holds about **7 days** of history. Saving every raw reply unchanged in `raw_packets` before decoding means that if a future app update improves sleep-stage parsing or adds support for a previously unknown sensor code, Raavu can re-decode your entire history offline (`RingHistory.reparse()` on iPhone or `reference/ring_sync.py --reparse` on the spare Mac sync) with no Bluetooth needed.
 
 ---
 
@@ -64,9 +64,9 @@ Full file-by-file details live in [docs/PRIVACY.md](PRIVACY.md).
 
 ---
 
-## Do I need a Mac to use Vilya?
+## Do I need a Mac to use Raavu?
 
-No for daily use. The iPhone app handles Bluetooth sync, scoring, widgets, Apple Health export, encrypted backups, and doctor/plain-data exports completely on its own. Building the iPhone app from source currently requires Xcode on a Mac. The Python code in `reference/` stays in the repository as the executable reference copy that Swift is tested against, plus a frozen spare manual sync (`./vilya pin`, `./vilya sync`).
+No for daily use. The iPhone app handles Bluetooth sync, scoring, widgets, Apple Health export, encrypted backups, and doctor/plain-data exports completely on its own. Building the iPhone app from source currently requires Xcode on a Mac. The Python code in `reference/` stays in the repository as the executable reference copy that Swift is tested against, plus a frozen spare manual sync (`./raavu pin`, `./raavu sync`).
 
 ---
 
@@ -85,4 +85,4 @@ Choosing a different ring in the Ring tab resets device-specific sync state (las
 
 ## Are the scores medical advice or Oura's algorithm?
 
-Neither. Vilya is a personal wellness project, not a medical device. Its scores are simple, open, documented estimates. Resting heart rate, HRV, skin temperature, and sleep timing compare against **your own history**, never against population averages. Sleep duration (7 to 9 hours asleep), stage shares (deep and REM), and Activity (10,000 steps) still use fixed targets today and are on the roadmap to move to your own history. Every formula is documented in [docs/SCORES.md](SCORES.md), accuracy limits are in [docs/ACCURACY.md](ACCURACY.md), and the invariants every release must preserve are in [docs/PROMISES.md](PROMISES.md).
+Neither. Raavu is a personal wellness project, not a medical device. Its scores are simple, open, documented estimates. Resting heart rate, HRV, skin temperature, and sleep timing compare against **your own history**, never against population averages. Sleep duration (7 to 9 hours asleep), stage shares (deep and REM), and Activity (10,000 steps) still use fixed targets today and are on the roadmap to move to your own history. Every formula is documented in [docs/SCORES.md](SCORES.md), accuracy limits are in [docs/ACCURACY.md](ACCURACY.md), and the invariants every release must preserve are in [docs/PROMISES.md](PROMISES.md).

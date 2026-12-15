@@ -137,7 +137,7 @@ def test_the_docs_name_the_file_and_its_keys():
     assert '`"schema": 1` and `"kind": "ring-diary-widget"`' in line
     # docs/PRIVACY.md names the file and where it is.
     privacy = (ROOT / "docs" / "PRIVACY.md").read_text()
-    assert "`widget.json`, kept as one entry in the phone's keychain that only Roshi Ring and its widget can read" in privacy
+    assert "`widget.json`, kept as one entry in the phone's keychain that only Raavu and its widget can read" in privacy
     assert "The widget reads only `widget.json`." in privacy
     # The app writes the entry whether or not a widget was added, and the table row names every key's meaning.
     row = next(ln for ln in privacy.splitlines() if ln.startswith("| For the home screen widget"))
