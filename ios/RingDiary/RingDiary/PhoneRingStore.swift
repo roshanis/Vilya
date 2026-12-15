@@ -127,7 +127,7 @@ actor PhoneRingStore {
     /// confirmed on (`RingSyncModel.runSync`): then, and only then, the engine may write the settings that
     /// differ from it and reads each back.
     func sync(link: any RingLink, scope: SyncScope, rereadNight: Bool = false, profile: SettingsProfile? = nil,
-              trigger: SyncTrigger = .unknown,
+              trigger: SyncTrigger,
               progress: @escaping @Sendable (SyncProgress) -> Void) async -> SyncResult? {
         guard !syncing else { return nil }
         syncing = true
@@ -152,14 +152,13 @@ actor PhoneRingStore {
                                 onProgress: progress)
         running.set(engine)
         defer { running.set(nil) }
-        let tzOffsetMinutes = TimeZone.current.secondsFromGMT() / 60
         let options: SyncOptions
         if case .steps(let yesterday) = scope {
-            options = SyncOptions.stepsOnly(yesterday: yesterday, trigger: trigger, tzOffsetMinutes: tzOffsetMinutes)
+            options = SyncOptions.stepsOnly(yesterday: yesterday, trigger: trigger)
         } else {
             options = SyncOptions(scope: scope, liveOpen: false, readSettings: true, settingsProfile: profile,
                                   setClock: PhoneRingStore.clockDue(now: Date()), rereadNight: rereadNight,
-                                  trigger: trigger, tzOffsetMinutes: tzOffsetMinutes)
+                                  trigger: trigger)
         }
         let result = await engine.run(options)
         if let written = result.clockSetTo { PhoneRingStore.recordClockSet(now: Date(), wall: written) }

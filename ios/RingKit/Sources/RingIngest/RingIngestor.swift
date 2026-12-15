@@ -63,23 +63,42 @@ public struct RingIngestor {
     /// ring clock: it is not stored (the raw reply still is). As ingest.FUTURE_LIMIT.
     public static let futureLimitMinutes = WallMinute.perDay
 
-    /// A reading or night dated more than this many minutes before the reply arrived cannot come from
-    /// the ring's ~7-day memory (e.g. a dead-battery clock reset to 2000-01-01 or a corrupt 255-day
-    /// offset): it is not stored, while the raw reply is kept verbatim in raw_packets. As ingest.PAST_LIMIT.
-    public static let pastLimitMinutes = 8 * WallMinute.perDay
+    /// A reading or night older than 30 days before the reply arrived came from a stale or corrupt ring
+    /// clock (e.g. a dead-battery reset to 2000-01-01 or a corrupt 255-day offset): it is excluded from
+    /// `samples` / `sleep_sessions` and quarantined in `past_samples` / `past_sleep` (`why = "stale"`),
+    /// while the raw reply is kept verbatim in `raw_packets`. As ingest.PAST_LIMIT.
+    public static let pastLimitMinutes = 30 * WallMinute.perDay
 
     /// `rows` without the ones dated more than `futureLimitMinutes` after `at`.
     public static func notFuture<Row>(_ rows: [Row], at: WallMinute, when: (Row) -> WallMinute) -> [Row] {
         rows.filter { when($0).minutes(since: at) <= futureLimitMinutes }
     }
 
+    /// Splits `rows` against `[at - pastLimitMinutes, at + futureLimitMinutes]`: rows whose `pastEnd`
+    /// is older than `at - pastLimitMinutes` go to `stale`; rows with `pastEnd >= at - pastLimitMinutes`
+    /// and `futureStart <= at + futureLimitMinutes` go to `kept`; future rows are dropped.
+    public static func partitionClockWindow<Row>(
+        _ rows: [Row],
+        at: WallMinute,
+        pastEnd: (Row) -> WallMinute,
+        futureStart: (Row) -> WallMinute
+    ) -> (kept: [Row], stale: [Row]) {
+        var kept: [Row] = []
+        var stale: [Row] = []
+        for row in rows {
+            if pastEnd(row).minutes(since: at) < -pastLimitMinutes {
+                stale.append(row)
+            } else if futureStart(row).minutes(since: at) <= futureLimitMinutes {
+                kept.append(row)
+            }
+        }
+        return (kept, stale)
+    }
+
     /// `rows` inside the ring's plausible clock window relative to `at`: at most `pastLimitMinutes`
     /// before `at` and at most `futureLimitMinutes` after `at`.
     public static func inClockWindow<Row>(_ rows: [Row], at: WallMinute, when: (Row) -> WallMinute) -> [Row] {
-        rows.filter {
-            let delta = when($0).minutes(since: at)
-            return delta >= -pastLimitMinutes && delta <= futureLimitMinutes
-        }
+        partitionClockWindow(rows, at: at, pastEnd: when, futureStart: when).kept
     }
 
     /// The live path: stores the reply batch verbatim first (its own transaction, so the raw reply is
@@ -102,19 +121,24 @@ public struct RingIngestor {
                        keepFrame: ([UInt8]) -> Bool = { _ in true }) throws -> [String: Int] {
         switch RingLabel.kind(of: label) {
         case "steps":
-            return ["steps": try store.upsertSteps(Self.inClockWindow(decoder.steps(packets), at: at) { $0.start })]
+            let split = Self.partitionClockWindow(decoder.steps(packets), at: at, pastEnd: \.start, futureStart: \.start)
+            try store.keepPastSteps(split.stale, why: "stale")
+            return ["steps": try store.upsertSteps(split.kept)]
         case "hr":
             let d = try day(label)
-            let rows = Self.inClockWindow(decoder.heartRateLog(packets, day: d), at: at) { $0.ts }
-            return ["hr": try store.upsertSeries(kind: "hr", rows: rows)]
+            let split = Self.partitionClockWindow(decoder.heartRateLog(packets, day: d), at: at, pastEnd: \.ts, futureStart: \.ts)
+            try store.keepPastSeries(kind: "hr", rows: split.stale, why: "stale")
+            return ["hr": try store.upsertSeries(kind: "hr", rows: split.kept)]
         case "hrv":
             let d = try day(label)
-            let rows = Self.inClockWindow(decoder.hrv(packets, day: d), at: at) { $0.ts }
-            return ["hrv": try store.upsertSeries(kind: "hrv", rows: rows)]
+            let split = Self.partitionClockWindow(decoder.hrv(packets, day: d), at: at, pastEnd: \.ts, futureStart: \.ts)
+            try store.keepPastSeries(kind: "hrv", rows: split.stale, why: "stale")
+            return ["hrv": try store.upsertSeries(kind: "hrv", rows: split.kept)]
         case "stress":
             let d = try day(label)
-            let rows = Self.inClockWindow(decoder.stress(packets, day: d), at: at) { $0.ts }
-            return ["stress": try store.upsertSeries(kind: "stress", rows: rows)]
+            let split = Self.partitionClockWindow(decoder.stress(packets, day: d), at: at, pastEnd: \.ts, futureStart: \.ts)
+            try store.keepPastSeries(kind: "stress", rows: split.stale, why: "stale")
+            return ["stress": try store.upsertSeries(kind: "stress", rows: split.kept)]
         case "big":
             var out: [String: Int] = [:]
             let now = at.ringDay
@@ -125,15 +149,19 @@ public struct RingIngestor {
                 }
                 switch frame[1] {   // route by the frame's own type byte
                 case Self.frameSpO2:
-                    let rows = Self.inClockWindow(decoder.spo2(frame: frame, now: now), at: at) { $0.ts }
-                    let n = try store.upsertSeries(kind: "spo2", rows: rows)
+                    let split = Self.partitionClockWindow(decoder.spo2(frame: frame, now: now), at: at, pastEnd: \.ts, futureStart: \.ts)
+                    try store.keepPastSeries(kind: "spo2", rows: split.stale, why: "stale")
+                    let n = try store.upsertSeries(kind: "spo2", rows: split.kept)
                     out["spo2", default: 0] += n
                 case Self.frameTemperature:
-                    let rows = Self.inClockWindow(decoder.temperature(frame: frame, now: now), at: at) { $0.ts }
-                    let n = try store.upsertSeries(kind: "temp", rows: rows)
+                    let split = Self.partitionClockWindow(decoder.temperature(frame: frame, now: now), at: at, pastEnd: \.ts, futureStart: \.ts)
+                    try store.keepPastSeries(kind: "temp", rows: split.stale, why: "stale")
+                    let n = try store.upsertSeries(kind: "temp", rows: split.kept)
                     out["temp", default: 0] += n
                 case Self.frameSleep:
-                    let n = try store.upsertSleep(Self.inClockWindow(decoder.sleep(frame: frame, now: now), at: at) { $0.start })
+                    let split = Self.partitionClockWindow(decoder.sleep(frame: frame, now: now), at: at, pastEnd: \.end, futureStart: \.start)
+                    try store.keepPastSleep(split.stale, why: "stale")
+                    let n = try store.upsertSleep(split.kept)
                     out["sleep_sessions", default: 0] += n
                 default:
                     break
