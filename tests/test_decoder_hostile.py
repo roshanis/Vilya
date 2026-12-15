@@ -51,7 +51,7 @@ def test_steps_bad_dates():
     assert len(p.parse_steps([uart(0x43, 0x24, 0x02, 0x29, 95, 0, 1, 1, 0, 1, 0, 1, 0)])) == 1
     assert p.parse_steps([uart(0x43, 0x24, 0x02, 0x29, 96, 0, 1, 1, 0, 1, 0, 1, 0)]) == []
     r = p.parse_steps([uart(0x43, 0x99, 0x12, 0x31, 95, 0, 1, 1, 0, 1, 0, 1, 0)])
-    assert r == [(datetime(2099, 12, 31, 23, 45), 1, 1, 1)]
+    assert r == [(datetime(2099, 12, 31, 23, 45), 1, None, 1)]  # no header: calories unknown
 
 
 def test_steps_no_data_and_order():

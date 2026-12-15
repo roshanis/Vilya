@@ -122,8 +122,15 @@ def test_steps_calorie_scale_applied_even_when_header_is_late():
     data = steps_data(MIDNIGHT, 0, 0, 1, 500, 1, 1)
     assert p.parse_steps([steps_header(1), data])[0][2] == 5000
     assert p.parse_steps([data, steps_header(1)])[0][2] == 5000
-    assert p.parse_steps([data])[0][2] == 500
+    assert p.parse_steps([steps_header(0), data])[0][2] == 500
     assert p.parse_steps([steps_header(2), data])[0][2] == 500  # only flag value 1 scales
+
+
+def test_steps_without_any_header_leave_calories_out():
+    """Chaos loop finding (docs/CHAOS.md): a lost header must not save calories ten times too small."""
+    data = steps_data(MIDNIGHT, 0, 0, 1, 500, 7, 9)
+    assert p.parse_steps([data]) == [(MIDNIGHT, 7, None, 9)]
+    assert p.parse_steps([data, steps_header(1)])[0][2] == 5000
 
 
 def test_steps_date_from_packet_not_request_and_sorted():
@@ -410,7 +417,7 @@ def test_c3_last_slot_kept_when_slot_length_does_not_divide_day():
 def test_c4_duplicate_steps_slot_keeps_first():
     a = steps_data(MIDNIGHT, 4, 0, 2, 1, 100, 1)
     b = steps_data(MIDNIGHT, 4, 1, 2, 1, 200, 1)
-    assert p.parse_steps([a, b]) == [(MIDNIGHT + timedelta(hours=1), 100, 1, 1)]
+    assert p.parse_steps([steps_header(0), a, b]) == [(MIDNIGHT + timedelta(hours=1), 100, 1, 1)]
 
 
 def test_c5_repeated_day_block_keeps_first_valid_value():
