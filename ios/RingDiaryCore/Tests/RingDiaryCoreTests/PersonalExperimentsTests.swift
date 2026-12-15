@@ -160,4 +160,96 @@ final class PersonalExperimentsTests: XCTestCase {
             }
         }
     }
+
+    func testWeekendSkewSimpsonsParadoxIsFlaggedAndNeverCalledClear() {
+        // Reproduces a 28-day weekend confounding scenario:
+        // Within weekdays: 7h 00m (420 min) with or without morning walk (0 difference).
+        // Within weekends: 8h 20m (500 min) with or without morning walk (0 difference).
+        // Walks are clustered on weekends (7 of 8 weekend nights + 3 of 20 weekday nights = 10 tagged, 18 other),
+        // creating a +52 min raw illusion despite zero within-day-type difference.
+        let start = makeDay(0)
+        let exp = PersonalExperiment(tag: .morningWalk, startDay: start, targetDays: 28)
+
+        var days: [String: [String]] = [:]
+        var nights: [TagComparison.Night] = []
+        var weekendWalks = 0
+        var weekdayWalks = 0
+        for i in 0..<28 {
+            let day = makeDay(i)
+            let wakeDay = makeDay(i + 1)
+            let isWeekend = StepPaceComparison.isWeekend(wakeDay)
+            let hasWalk: Bool
+            if isWeekend {
+                hasWalk = weekendWalks < 7
+                if hasWalk { weekendWalks += 1 }
+            } else {
+                hasWalk = weekdayWalks < 3
+                if hasWalk { weekdayWalks += 1 }
+            }
+            days[day] = hasWalk ? [TagKind.morningWalk.rawValue] : [DayTagLog.nothing]
+            let mins = isWeekend ? 500 : 420
+            nights.append(TagComparison.Night(day: wakeDay, inBedMinutes: mins, restingHR: 56))
+        }
+
+        let outcome = ExperimentEvaluator.evaluate(
+            exp,
+            log: DayTagLog(days: days),
+            nights: nights,
+            today: makeDay(28),
+            lastNightIn: true
+        )
+        XCTAssertEqual(outcome.taggedNights, 10)
+        XCTAssertEqual(outcome.otherNights, 18)
+        XCTAssertTrue(outcome.dayTypeConfounded)
+        XCTAssertNotEqual(outcome.confidence, .clear)
+        XCTAssertEqual(outcome.confidence, .moderate)
+        XCTAssertEqual(outcome.inBed?.dayTypeConfounded, true)
+        XCTAssertEqual(outcome.inBed?.matchedDifference, 0)
+        XCTAssertEqual(outcome.inBed?.direction, .notClear)
+        XCTAssertTrue(outcome.summaryLine.contains("mostly on weekends"), outcome.summaryLine)
+        XCTAssertTrue(outcome.detailNote.contains("Comparing similar days"), outcome.detailNote)
+        XCTAssertFalse(outcome.summaryLine.contains("\u{2014}"))
+        XCTAssertFalse(outcome.detailNote.contains("\u{2014}"))
+    }
+
+    func testGenuineEffectPresentOnBothWeekdaysAndWeekendsIsNotFlaggedAsConfounded() {
+        // Walks still mostly happen on weekends, BUT morning walks genuinely add +45 min on BOTH
+        // weekdays (465 vs 420) and weekends (545 vs 500). Matched difference is +45, so it is real.
+        let start = makeDay(0)
+        let exp = PersonalExperiment(tag: .morningWalk, startDay: start, targetDays: 28)
+
+        var days: [String: [String]] = [:]
+        var nights: [TagComparison.Night] = []
+        var weekendWalks = 0
+        var weekdayWalks = 0
+        for i in 0..<28 {
+            let day = makeDay(i)
+            let wakeDay = makeDay(i + 1)
+            let isWeekend = StepPaceComparison.isWeekend(wakeDay)
+            let hasWalk: Bool
+            if isWeekend {
+                hasWalk = weekendWalks < 6
+                if hasWalk { weekendWalks += 1 }
+            } else {
+                hasWalk = weekdayWalks < 4
+                if hasWalk { weekdayWalks += 1 }
+            }
+            days[day] = hasWalk ? [TagKind.morningWalk.rawValue] : [DayTagLog.nothing]
+            let base = isWeekend ? 500 : 420
+            let mins = base + (hasWalk ? 45 : 0)
+            nights.append(TagComparison.Night(day: wakeDay, inBedMinutes: mins, restingHR: 56))
+        }
+
+        let outcome = ExperimentEvaluator.evaluate(
+            exp,
+            log: DayTagLog(days: days),
+            nights: nights,
+            today: makeDay(28),
+            lastNightIn: true
+        )
+        XCTAssertFalse(outcome.dayTypeConfounded)
+        XCTAssertEqual(outcome.confidence, .clear)
+        XCTAssertEqual(outcome.inBed?.direction, .higher)
+        XCTAssertEqual(outcome.inBed?.matchedDifference, 45)
+    }
 }

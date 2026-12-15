@@ -91,7 +91,7 @@ Readiness is marked as calibrating while none of resting heart rate, night HRV a
 
 ### How much data a Readiness score rests on
 
-On the phone, the Readiness card shows one line under the score when less than 85 % of Readiness's weight had a reading (`ios/RingKit/Sources/RingScores/ScoreConfidence.swift`): from 50 % "Moderate data · Missing HRV and temperature.", under 50 % "Limited data · Only part of the data was recorded (missing ...)". The weights are the table's above. A day without temperature (85 %) or without activity balance (90 %) gets no line, and there is none while Readiness is calibrating, where the calibrating pill says so. It changes no score.
+On the phone, the Readiness card shows one line under the score when less than 85 % of Readiness's weight had a reading (`ios/RingKit/Sources/RingScores/ScoreConfidence.swift`): from 50 % "Moderate data · Missing HRV and temperature.", under 50 % "Limited data · Only part of the data was recorded (missing ...)". The weights are the table's above. A day without temperature (85 %) or without activity balance (90 %) gets no line, and there is none while Readiness is calibrating, where the calibrating pill says so. `ScoreConfidence` also exposes `missingWeightPercent`, `redistributionNote` (explaining that missing contributors leave the remaining signals carrying full weight, so an incomplete morning is not directly comparable to a complete one), and `comparableEvidence(_:_:)`. It changes no score.
 
 ## Sleep debt and regularity
 
@@ -165,6 +165,7 @@ The phone's Trends tab can run an experiment on one Daily tag for 14 or 28 days 
 
 - **The two sides.** Nights after days in the experiment's window with its tag, and nights after the other tapped days in the window. Last night counts once it is in.
 - **The comparison.** Time in bed and resting heart rate, each as the mean of each side, once both sides have 4 nights. A difference is named only when it is at least 20 minutes (2 bpm) and at least twice the other nights' spread allows (2 × SD × √(1/n₁ + 1/n₂), rounded up); otherwise "about the same" or "within your usual night-to-night variation". From 7 nights on each side the experiment reads "Clear sample", from 4 "Moderate", before that "Gathering nights".
+- **Day-of-week check.** When a tagged habit skews heavily toward weekends or weekdays (at least a 25 percentage-point gap between the two sides), `ExperimentEvaluator` also computes a weekday/weekend matched difference across overlapping strata. If that matched difference disappears below the floor, flips sign, or shrinks into noise (or there is no day-type overlap at all), the result is flagged as `dayTypeConfounded`, confidence stays at "Moderate" (never "Clear sample"), and the wording notes that comparing similar days shows little difference so far.
 - Every result ends with "Other factors may explain part of this difference." It compares your own nights; it does not show what a habit does. No score changes.
 
 ## Weekdays vs weekends, data coverage and step pace
@@ -177,7 +178,7 @@ Three phone-only summaries (`ios/RingDiaryCore/Sources/RingDiaryCore/WellnessIns
 
 ## Morning check-in
 
-Today's page on the phone asks "How did you feel this morning?" with four faces: Poor, Okay, Good, Great (`ios/RingDiaryCore/Sources/RingDiaryCore/MorningCheckIn.swift`). Once answered, the card folds to one line ("This morning: Good") with Change; tapping the chosen face again clears it. From 14 mornings that have both an answer and a Readiness score in the last 30 days, it says on how many they lined up: Poor with Readiness under 75, Okay with 65 to 84, Good with 75 and up, Great with 80 and up. It is never part of a score and is not sent with the morning note. Kept in `morning-checkins.json` next to `ring.db`. With Ring tab > Display > "Check in before the score" on (off by default), today's page shows this card first and covers its numbers until an answer or "Skip for today" (`CheckInFirst.swift`); the answer and the scores are stored exactly as before.
+Today's page on the phone asks "How did you feel this morning?" with four faces: Poor, Okay, Good, Great (`ios/RingDiaryCore/Sources/RingDiaryCore/MorningCheckIn.swift`). Once answered, the card folds to one line ("This morning: Good") with Change; tapping the chosen face again clears it. From 14 mornings that have both an answer and a Readiness score in the last 30 days, it compares them using Readiness's own non-overlapping bands (Poor with Readiness under 70, Okay with 70 to 84, Good or Great with 85 and up) and checks observed matches against exact shuffled-day chance (`expectedByChance` and `beatsChance`), so tapping one face every day or random answers are not reported as agreement. It is never part of a score and is not sent with the morning note. Kept in `morning-checkins.json` next to `ring.db`. With Ring tab > Display > "Check in before the score" on (off by default), today's page shows this card first and covers its numbers until an answer or "Skip for today" (`CheckInFirst.swift`); the answer and the scores are stored exactly as before.
 
 ## Where a score can jump
 

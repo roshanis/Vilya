@@ -19,12 +19,15 @@ final class MorningCheckInTests: XCTestCase {
         var scores: [String: Int] = [:]
         for d in 10...23 {
             let iso = String(format: "2026-11-%02d", d)
-            if d < 22 {
+            if d < 18 {
                 log.select(.good, on: iso)
-                scores[iso] = 84 // aligns (12 of 14)
+                scores[iso] = 88 // aligns (Good >= 85): 8 of 14
+            } else if d < 22 {
+                log.select(.low, on: iso)
+                scores[iso] = 64 // aligns (Poor < 70): 4 of 14 -> total 12 of 14
             } else {
                 log.select(.low, on: iso)
-                scores[iso] = 86 // disagrees (2 of 14)
+                scores[iso] = 88 // disagrees (2 of 14)
             }
         }
 
@@ -34,12 +37,14 @@ final class MorningCheckInTests: XCTestCase {
         let agreement = try XCTUnwrap(CheckInAgreement.evaluate(log: log, readinessByDay: scores))
         XCTAssertEqual(agreement.matchedDays, 12)
         XCTAssertEqual(agreement.totalPairedDays, 14)
-        XCTAssertEqual(agreement.summaryLine, "Your Readiness lined up with how you felt on 12 of 14 mornings.")
+        XCTAssertTrue(agreement.beatsChance)
+        XCTAssertLessThan(agreement.expectedByChance, 10.0)
+        XCTAssertTrue(agreement.summaryLine.hasPrefix("Your Readiness lined up with how you felt on 12 of 14 mornings"), agreement.summaryLine)
         XCTAssertFalse(agreement.summaryLine.lowercased().contains("accura"))
         XCTAssertFalse(agreement.summaryLine.contains("\u{2014}"))
 
         // Under 14 paired days returns nil
-        XCTAssertNil(CheckInAgreement.evaluate(log: log, readinessByDay: ["2026-11-10": 84]))
+        XCTAssertNil(CheckInAgreement.evaluate(log: log, readinessByDay: ["2026-11-10": 88]))
 
         // Corrupt file bytes are preserved in .damaged copy on next save
         let bad = Data("corrupt".utf8)
@@ -48,6 +53,55 @@ final class MorningCheckInTests: XCTestCase {
         XCTAssertEqual(damaged, .damaged(bad))
         try MorningCheckInFile.save(MorningCheckInLog(), to: file, was: damaged)
         XCTAssertEqual(try Data(contentsOf: MorningCheckInFile.damagedCopyURL(for: file)), bad)
+    }
+
+    func testBandsAreNonOverlappingAndMatchReadinessCutoffs() {
+        // Poor < 70, Okay 70...84, Good/Great >= 85: no Readiness score aligns with two distinct bands.
+        for score in 0...100 {
+            let matches = [
+                MorningFeeling.low.aligns(with: score),
+                MorningFeeling.okay.aligns(with: score),
+                MorningFeeling.good.aligns(with: score),
+            ].filter { $0 }.count
+            XCTAssertEqual(matches, 1, "Score \(score) matched \(matches) bands")
+            XCTAssertEqual(MorningFeeling.good.aligns(with: score), MorningFeeling.great.aligns(with: score))
+        }
+        // A Fair score (76) aligns only with Okay, never Good.
+        XCTAssertTrue(MorningFeeling.okay.aligns(with: 76))
+        XCTAssertFalse(MorningFeeling.good.aligns(with: 76))
+        XCTAssertFalse(MorningFeeling.low.aligns(with: 76))
+    }
+
+    func testConstantOkayTappingDoesNotBeatShuffledChance() throws {
+        var log = MorningCheckInLog()
+        var scores: [String: Int] = [:]
+        for d in 1...14 {
+            let iso = String(format: "2026-11-%02d", d)
+            log.select(.okay, on: iso)
+            scores[iso] = d <= 10 ? 78 : 88
+        }
+        let agreement = try XCTUnwrap(CheckInAgreement.evaluate(log: log, readinessByDay: scores))
+        XCTAssertEqual(agreement.matchedDays, 10)
+        XCTAssertEqual(agreement.expectedByChance, 10.0, accuracy: 0.001)
+        XCTAssertFalse(agreement.beatsChance)
+        XCTAssertTrue(agreement.summaryLine.contains("one band"), agreement.summaryLine)
+        XCTAssertFalse(agreement.summaryLine.contains("\u{2014}"))
+    }
+
+    func testUncorrelatedAnswersDoNotBeatShuffledChance() throws {
+        var log = MorningCheckInLog()
+        var scores: [String: Int] = [:]
+        // 7 Fair scores + 7 Good scores; alternating Okay/Good so matches equal exact chance (7 of 14).
+        for d in 1...14 {
+            let iso = String(format: "2026-11-%02d", d)
+            log.select(d % 2 == 0 ? .okay : .good, on: iso)
+            scores[iso] = d <= 7 ? 76 : 88
+        }
+        let agreement = try XCTUnwrap(CheckInAgreement.evaluate(log: log, readinessByDay: scores))
+        XCTAssertEqual(agreement.matchedDays, 6)
+        XCTAssertEqual(agreement.expectedByChance, 7.0, accuracy: 0.001)
+        XCTAssertFalse(agreement.beatsChance)
+        XCTAssertTrue(agreement.summaryLine.contains("close to shuffled days"), agreement.summaryLine)
     }
 
     func testPoorIsTheLowestFace() {

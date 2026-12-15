@@ -55,10 +55,11 @@ public enum OvernightChange {
     ///     days before `day` count, by date and before missing ones are dropped (as `UsualComparison`), so
     ///     a gap never pulls in an older night.
     public static func sentence(day: String, asleepMinutes: Int?, nights: [Night], restingHR: Reading,
-                                hrv: Reading, temperature: Reading) -> String? {
+                                hrv: Reading, temperature: Reading, weekInRange: Bool? = nil) -> String? {
         var parts: [String] = []
         if let line = sleepLine(day: day, asleepMinutes: asleepMinutes, nights: nights) { parts.append(line) }
-        if let line = readingLine(restingHR: restingHR, hrv: hrv, temperature: temperature) { parts.append(line) }
+        if let line = readingLine(restingHR: restingHR, hrv: hrv, temperature: temperature,
+                                  weekInRange: weekInRange) { parts.append(line) }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
@@ -86,31 +87,73 @@ public enum OvernightChange {
     }
 
     /// The readings worth a sentence: every one outside its usual range first (resting heart rate, HRV,
-    /// skin temperature, in that order; those above and those below are both named), then a resting heart
-    /// rate or HRV on one side of its range, else that all were in their usual range. Nil when no reading
-    /// has a range yet.
-    static func readingLine(restingHR: Reading, hrv: Reading, temperature: Reading) -> String? {
+    /// skin temperature, in that order; those above and those below are both named). When HRV moves in
+    /// the same numeric direction as resting heart rate or skin temperature (opposite physiological
+    /// directions), HRV gets its own sentence so opposite signals are never merged into one clause.
+    /// When `weekInRange` is true and a reading is outside last night's usual range, appends a concise
+    /// note that the 7-night average stays in range.
+    static func readingLine(restingHR: Reading, hrv: Reading, temperature: Reading,
+                            weekInRange: Bool? = nil) -> String? {
+        let thermalHR: [(name: String, place: Reading.Place?)] = [
+            ("resting heart rate", restingHR.place), ("skin temperature", temperature.place),
+        ]
         let all: [(name: String, place: Reading.Place?)] = [
             ("resting heart rate", restingHR.place), ("HRV", hrv.place), ("skin temperature", temperature.place),
         ]
         let known = all.filter { $0.place != nil }
         guard !known.isEmpty else { return nil }
-        let above = known.filter { $0.place == .above }.map(\.name)
-        let below = known.filter { $0.place == .below }.map(\.name)
-        switch (above.isEmpty, below.isEmpty) {
-        case (false, true): return "Your \(list(above)) \(verb(above)) above your usual range."
-        case (true, false): return "Your \(list(below)) \(verb(below)) below your usual range."
-        case (false, false):
-            // Both directions on one night: name both, so the line never tells half of it.
-            return "Your \(list(above)) \(verb(above)) above your usual range and your \(list(below)) "
-                + "\(verb(below)) below it."
-        case (true, true): break
+
+        let strainAbove = thermalHR.filter { $0.place == .above }.map(\.name)
+        let strainBelow = thermalHR.filter { $0.place == .below }.map(\.name)
+        let hrvPlace = hrv.place
+        let hrvOutside = hrvPlace == .above || hrvPlace == .below
+        let anyOutside = !strainAbove.isEmpty || !strainBelow.isEmpty || hrvOutside
+
+        if anyOutside {
+            let line: String
+            if !hrvOutside {
+                line = directionClause(above: strainAbove, below: strainBelow)
+            } else if strainAbove.isEmpty && strainBelow.isEmpty {
+                line = hrvPlace == .above
+                    ? "Your HRV was above your usual range."
+                    : "Your HRV was below your usual range."
+            } else if hrvPlace == .below && !strainAbove.isEmpty && strainBelow.isEmpty {
+                // Classic strain pattern: HR/temp above and HRV below.
+                line = directionClause(above: strainAbove, below: ["HRV"])
+            } else if hrvPlace == .above && !strainBelow.isEmpty && strainAbove.isEmpty {
+                // Classic recovery pattern: HRV above and HR/temp below.
+                line = directionClause(above: ["HRV"], below: strainBelow)
+            } else {
+                // HRV shares a numeric direction (above or below) with HR or skin temperature:
+                // keep them in separate sentences so opposite physiological signals are not conflated.
+                let first = directionClause(above: strainAbove, below: strainBelow)
+                let second = hrvPlace == .above
+                    ? "Your HRV was also above its usual range."
+                    : "Your HRV was also below its usual range."
+                line = "\(first) \(second)"
+            }
+            if weekInRange == true {
+                return "\(line) Your 7-night average stays in range."
+            }
+            return line
         }
+
         if let side = known.first(where: { $0.name != "skin temperature" && ($0.place == .lowSide || $0.place == .highSide) }) {
             return "Your \(side.name) was on the \(side.place == .lowSide ? "lower" : "higher") side of your usual range."
         }
         return known.count == 1 ? "Your \(known[0].name) was in your usual range."
                                 : "Your overnight readings were in your usual range."
+    }
+
+    private static func directionClause(above: [String], below: [String]) -> String {
+        switch (above.isEmpty, below.isEmpty) {
+        case (false, true): return "Your \(list(above)) \(verb(above)) above your usual range."
+        case (true, false): return "Your \(list(below)) \(verb(below)) below your usual range."
+        case (false, false):
+            return "Your \(list(above)) \(verb(above)) above your usual range and your \(list(below)) "
+                + "\(verb(below)) below it."
+        case (true, true): return ""
+        }
     }
 
     /// "HRV", "resting heart rate and HRV", "resting heart rate, HRV and skin temperature".

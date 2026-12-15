@@ -49,4 +49,37 @@ final class ScoreConfidenceTests: XCTestCase {
         XCTAssertEqual(ScoreConfidence.readinessWeights.map(\.name),
                        ["resting_hr", "hrv", "temperature", "sleep", "activity_balance"])
     }
+
+    func testMissingSleepStagesFlagsEvidenceGapWhenWeightRedistributionLiftsReadiness() throws {
+        // Identical physiological inputs except sleep score 52 vs missing (nil):
+        // weight redistribution lifts Readiness across the Fair/Good boundary (80 -> 90),
+        // while ScoreConfidence flags 75% coverage and non-comparable evidence.
+        let today = DayMetrics(
+            date: RingDay(year: 2026, month: 11, day: 13)!,
+            restingHR: 55,
+            hrvNight: 50,
+            tempNight: 36.2
+        )
+        let base = Baseline(restingHR: 55, hrvNight: 50, tempNight: 36.2, steps: 10_000, nights: 14)
+
+        let complete = Scores.readinessScore(today: today, baseline: base, sleep: 52, previousSteps: 10_000)
+        let withoutSleep = Scores.readinessScore(today: today, baseline: base, sleep: nil, previousSteps: 10_000)
+
+        XCTAssertEqual(complete.score, 80)
+        XCTAssertEqual(withoutSleep.score, 90)
+
+        let confComplete = ScoreConfidence.readiness(score: complete.score, parts: complete.parts, calibrating: false)
+        let confMissing = try XCTUnwrap(
+            ScoreConfidence.readiness(score: withoutSleep.score, parts: withoutSleep.parts, calibrating: false)
+        )
+        XCTAssertNil(confComplete)
+        XCTAssertEqual(confMissing.coveragePercent, 75)
+        XCTAssertEqual(confMissing.missingWeightPercent, 25)
+        XCTAssertEqual(confMissing.missing, ["last night's sleep"])
+        XCTAssertFalse(ScoreConfidence.comparableEvidence(confComplete, confMissing))
+        XCTAssertTrue(ScoreConfidence.comparableEvidence(confComplete, nil))
+        XCTAssertTrue(confMissing.redistributionNote.contains("75%"))
+        XCTAssertTrue(confMissing.redistributionNote.contains("last night's sleep"))
+        XCTAssertFalse(confMissing.redistributionNote.contains("\u{2014}"))
+    }
 }

@@ -32,14 +32,29 @@ public enum MorningFeeling: String, CaseIterable, Codable, Equatable, Identifiab
         }
     }
 
-    /// Whether a morning Readiness score falls in the matching subjective band.
+    /// Readiness's own non-overlapping band (`Low` < 70, `Fair` 70...84, `Good` >= 85).
+    /// Using the same cutoffs as Readiness removes band overlap where a Fair morning could
+    /// count as matching both Okay and Good.
     public func aligns(with readiness: Int) -> Bool {
         switch self {
-        case .low: return readiness < 75
-        case .okay: return (65...84).contains(readiness)
-        case .good: return readiness >= 75
-        case .great: return readiness >= 80
+        case .low: return readiness < 70
+        case .okay: return (70...84).contains(readiness)
+        case .good, .great: return readiness >= 85
         }
+    }
+
+    var bandIndex: Int {
+        switch self {
+        case .low: return 0
+        case .okay: return 1
+        case .good, .great: return 2
+        }
+    }
+
+    static func readinessBandIndex(_ readiness: Int) -> Int {
+        if readiness < 70 { return 0 }
+        if readiness < 85 { return 1 }
+        return 2
     }
 }
 
@@ -154,24 +169,55 @@ public enum MorningCheckInFile {
 
 public struct CheckInAgreement: Equatable, Sendable {
     public static let minPairedDays = 14
+    /// Minimum margin (in matched mornings) above shuffled-order expectation before calling agreement above chance.
+    public static let minChanceLift = 1.5
 
     public let matchedDays: Int
     public let totalPairedDays: Int
+    /// Exact expected matches if the same feelings were randomly shuffled across the same Readiness scores.
+    public let expectedByChance: Double
+    /// True only when both feelings and scores span more than one band and observed matches beat shuffled order.
+    public let beatsChance: Bool
     public let summaryLine: String
 
     public static func evaluate(log: MorningCheckInLog, readinessByDay: [String: Int]) -> CheckInAgreement? {
         var matched = 0
         var total = 0
+        var feelingBands = [0, 0, 0]
+        var scoreBands = [0, 0, 0]
         for (day, feeling) in log.days {
             guard let score = readinessByDay[day] else { continue }
             total += 1
-            if feeling.aligns(with: score) { matched += 1 }
+            let fb = feeling.bandIndex
+            let sb = MorningFeeling.readinessBandIndex(score)
+            feelingBands[fb] += 1
+            scoreBands[sb] += 1
+            if fb == sb { matched += 1 }
         }
         guard total >= minPairedDays else { return nil }
+        let expected = Double(
+            feelingBands[0] * scoreBands[0]
+            + feelingBands[1] * scoreBands[1]
+            + feelingBands[2] * scoreBands[2]
+        ) / Double(total)
+        let feelingVariety = feelingBands.filter { $0 > 0 }.count >= 2
+        let scoreVariety = scoreBands.filter { $0 > 0 }.count >= 2
+        let beats = feelingVariety && scoreVariety && (Double(matched) - expected >= minChanceLift)
+        let chanceRounded = Int(expected.rounded())
+        let summary: String
+        if beats {
+            summary = "Your Readiness lined up with how you felt on \(matched) of \(total) mornings (shuffled days: about \(chanceRounded))."
+        } else if !feelingVariety || !scoreVariety {
+            summary = "Readiness lined up on \(matched) of \(total) mornings, though your scores or check-ins stayed in one band so far."
+        } else {
+            summary = "Readiness lined up on \(matched) of \(total) mornings, close to shuffled days (about \(chanceRounded))."
+        }
         return CheckInAgreement(
             matchedDays: matched,
             totalPairedDays: total,
-            summaryLine: "Your Readiness lined up with how you felt on \(matched) of \(total) mornings."
+            expectedByChance: expected,
+            beatsChance: beats,
+            summaryLine: summary
         )
     }
 }

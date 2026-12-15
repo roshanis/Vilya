@@ -40,14 +40,40 @@ final class OvernightChangeTests: XCTestCase {
     }
 
     func testReadingsAboveAndBelowAreBothNamed() {
+        // Opposite physiological signals sharing the same numeric direction (HR/temp above + HRV above)
+        // are never merged into one clause.
         let all = OvernightChange.readingLine(restingHR: R(value: 59, usual: 53...57), hrv: R(value: 52, usual: 41...50),
                                               temperature: R(value: 37.1, usual: 36.3...36.7))
-        XCTAssertEqual(all, "Your resting heart rate, HRV and skin temperature were above your usual range.")
+        XCTAssertEqual(all, "Your resting heart rate and skin temperature were above your usual range. "
+                            + "Your HRV was also above its usual range.")
+        let oppositeAbove = OvernightChange.readingLine(restingHR: R(value: 59, usual: 53...57),
+                                                        hrv: R(value: 52, usual: 41...50), temperature: none)
+        XCTAssertEqual(oppositeAbove, "Your resting heart rate was above your usual range. "
+                                      + "Your HRV was also above its usual range.")
+        let oppositeBelow = OvernightChange.readingLine(restingHR: R(value: 51, usual: 53...57),
+                                                        hrv: R(value: 38, usual: 41...50), temperature: none)
+        XCTAssertEqual(oppositeBelow, "Your resting heart rate was below your usual range. "
+                                      + "Your HRV was also below its usual range.")
         let mixed = OvernightChange.readingLine(restingHR: R(value: 51, usual: 53...57), hrv: R(value: 52, usual: 41...50),
                                                 temperature: R(value: 36.1, usual: 36.3...36.7))
         XCTAssertEqual(mixed, "Your HRV was above your usual range and your resting heart rate and skin temperature "
                               + "were below it.")
         XCTAssertEqual(OvernightChange.list(["HRV"]), "HRV")
+    }
+
+    func testWeekInRangeReconcilesSingleNightSpike() {
+        let line = OvernightChange.sentence(
+            day: day,
+            asleepMinutes: 420,
+            nights: nights,
+            restingHR: R(value: 59, usual: 53...57),
+            hrv: R(value: 45, usual: 41...50),
+            temperature: none,
+            weekInRange: true
+        )
+        XCTAssertEqual(line, "You slept about as long as your usual. "
+                             + "Your resting heart rate was above your usual range. "
+                             + "Your 7-night average stays in range.")
     }
 
     func testEverythingInTheMiddle() {
@@ -111,13 +137,15 @@ final class OvernightChangeTests: XCTestCase {
                            R(value: 56.9, usual: 53...57), R(value: 60, usual: 53...57), none]
         for a in places { for b in places { for c in places {
             for asleep in [300, 420, 520] {
-                guard let s = OvernightChange.sentence(day: day, asleepMinutes: asleep, nights: nights, restingHR: a, hrv: b,
-                                                       temperature: c) else { continue }
-                let lower = s.lowercased()
-                for banned in ["normal", "diagnos", "treat", "healthy", "sick", "ill", "fever", "risk", "—"] {
-                    XCTAssertFalse(lower.contains(banned), s)
+                for weekInRange in [nil, false, true] as [Bool?] {
+                    guard let s = OvernightChange.sentence(day: day, asleepMinutes: asleep, nights: nights, restingHR: a, hrv: b,
+                                                           temperature: c, weekInRange: weekInRange) else { continue }
+                    let lower = s.lowercased()
+                    for banned in ["normal", "diagnos", "treat", "healthy", "sick", "ill", "fever", "risk", "—"] {
+                        XCTAssertFalse(lower.contains(banned), s)
+                    }
+                    XCTAssertTrue(s.hasSuffix("."), s)
                 }
-                XCTAssertTrue(s.hasSuffix("."), s)
             }
         } } }
     }
