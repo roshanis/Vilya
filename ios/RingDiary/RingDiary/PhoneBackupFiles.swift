@@ -104,12 +104,17 @@ final class PhoneBackupFolderOnDisk: PhoneBackupFolderAccess {
         if let error = coordinationError ?? failure { throw error }
     }
 
-    func replace(_ name: String, with from: String) throws {
+    func replace(_ name: String, with from: String, expecting digest: String) throws {
         var failure: Error?
         var coordinationError: NSError?
         NSFileCoordinator().coordinate(writingItemAt: file(from), options: .forMoving, writingItemAt: file(name),
                                        options: .forReplacing, error: &coordinationError) { source, destination in
             do {
+                // Read and swap inside this one coordinated write: no other coordinated writer (iCloud,
+                // the Files app) can change the file between the check and the swap.
+                guard try PhoneBackupSave.fileDigest(at: destination) == digest else {
+                    throw PhoneBackupFileChanged()
+                }
                 _ = try FileManager.default.replaceItemAt(destination, withItemAt: source, backupItemName: nil, options: [])
             } catch {
                 failure = error

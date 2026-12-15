@@ -8,9 +8,12 @@
 // - A folder without a marker gets this install's marker first: written under a temporary name and
 //   renamed into place, never over an existing marker.
 // - Today's file ("ring-phone-YYYY-MM-DD.db.gz") may be replaced only when it is this install's own
-//   copy (`PhoneBackupRetention.isOwnCopy`: same folder number, day and size). Any other file of that
-//   day (compressed or legacy ".db"), or only its iCloud stand-in, is left as it is and nothing is
-//   written ("today taken").
+//   copy (`PhoneBackupRetention.isOwnCopy`: same folder number, day and size) AND its bytes still have
+//   the digest this install recorded for it, checked again inside the same exclusive access as the
+//   swap. An own copy without that proof (no digest on record, a different digest, or a file that
+//   changed while the new copy was being written) is kept under a set-aside name and the fresh copy
+//   takes today's name. Any other file of that day (compressed or legacy ".db"), or only its iCloud
+//   stand-in, is left as it is and nothing is written ("today taken").
 // - When the folder already has this install's newest backup with the exact same verified database
 //   SHA-256 (`contentSHA256`) and verified file digest, no duplicate file is written
 //   (`skippedUnchanged = true`).
@@ -40,12 +43,21 @@ public protocol PhoneBackupFolderAccess {
     func copy(localFile path: String, to name: String) throws
     /// Renames `from` to `to` inside the folder. Throws, changing nothing, when `to` exists.
     func rename(_ from: String, to: String) throws
-    /// Puts the folder's file `from` in place of its existing file `name`; afterwards only `name` exists.
-    func replace(_ name: String, with from: String) throws
+    /// Puts the folder's file `from` in place of its existing file `name`, but only while `name` still
+    /// has the SHA-256 `digest`: the file is read and swapped inside one exclusive access, so no other
+    /// writer can change it between the check and the swap. Afterwards only `name` exists. When `name`
+    /// has any other bytes it throws `PhoneBackupFileChanged` and changes nothing.
+    func replace(_ name: String, with from: String, expecting digest: String) throws
     /// The size of the folder's file `name` in bytes.
     func size(of name: String) throws -> Int64
     /// Re-read the file from the chosen folder. A listing alone cannot detect changed bytes.
     func digest(of name: String) throws -> String
+}
+
+/// Thrown by `PhoneBackupFolderAccess.replace` when the file to be replaced no longer has the expected
+/// bytes. Nothing was changed.
+public struct PhoneBackupFileChanged: Error, Hashable, Sendable {
+    public init() {}
 }
 
 /// Why a backup was not saved, or why a chosen folder cannot be used.
@@ -202,27 +214,32 @@ public enum PhoneBackupSave {
             }
         }
 
-        // Today's file is replaced only when it is still the copy this install wrote. Name, day and size
-        // are not enough: a different file of the same name and length would pass, and so would this
-        // install's own copy after it was damaged. The two cannot be told apart, so neither is thrown
-        // away: where this install recorded the file's digest and the file in the folder no longer has
-        // it, that file is kept under a set-aside name and the fresh copy takes today's name. A file
-        // that cannot be read is left alone and nothing is written. (Records made before digests were
-        // kept fall back to name and size.)
+        // Today's file is replaced only when it is proven to be the copy this install wrote. Name, day
+        // and size are not proof: a different file of the same name and length would pass, and so would
+        // this install's own copy after it was damaged. So the file must have the digest this install
+        // recorded for it. Without that proof (no digest on record, as for copies made before digests
+        // were kept, or a different digest) the file is kept under a set-aside name and the fresh copy
+        // takes today's name. A file that cannot be read is left alone and nothing is written.
         var setAside: String?
+        var expected: String?
         if plan.replacesOwnCopy {
             let listedBytes = listing.first(where: { $0.name == plan.name.fileName })?.bytes
             let digests = written.filter {
                 $0.folder == plan.folder && $0.day == day.iso && $0.bytes == listedBytes
             }.compactMap(\.fileSHA256).filter { !$0.isEmpty }
+            var proven = false
             if !digests.isEmpty {
                 guard let inFolder = try? access.digest(of: plan.name.fileName) else { return .failure(.notSaved) }
-                if !digests.contains(inFolder) {
-                    guard let free = firstFree(plan.name.setAsideNames, listed: names) else {
-                        return .failure(.todayTaken)
-                    }
-                    setAside = free
+                if digests.contains(inFolder) {
+                    proven = true
+                    expected = inFolder
                 }
+            }
+            if !proven {
+                guard let free = firstFree(plan.name.setAsideNames, listed: names) else {
+                    return .failure(.todayTaken)
+                }
+                setAside = free
             }
         }
 
@@ -245,13 +262,24 @@ public enum PhoneBackupSave {
             try access.copy(localFile: copy.path, to: temp)
             guard try access.size(of: temp) == copy.bytes,
                   try access.digest(of: temp) == copy.sha256 else { return .failure(.notSaved) }
+            if let expected {
+                // The check above was made before the new copy was written. The swap checks the file
+                // again in the same exclusive access; a file that changed in between is set aside.
+                do {
+                    try access.replace(plan.name.fileName, with: temp, expecting: expected)
+                } catch is PhoneBackupFileChanged {
+                    guard let free = firstFree(plan.name.setAsideNames, listed: names) else {
+                        return .failure(.todayTaken)
+                    }
+                    setAside = free
+                }
+            }
             if let setAside {
-                // Rename refuses a taken name, so nothing is ever overwritten on this path.
+                // Rename refuses a taken name, so nothing is ever overwritten on this path. Whatever
+                // is under today's name at this moment is what is kept.
                 try access.rename(plan.name.fileName, to: setAside)
                 try access.rename(temp, to: plan.name.fileName)
-            } else if plan.replacesOwnCopy {
-                try access.replace(plan.name.fileName, with: temp)
-            } else {
+            } else if expected == nil {
                 try access.rename(temp, to: plan.name.fileName)
             }
         } catch {

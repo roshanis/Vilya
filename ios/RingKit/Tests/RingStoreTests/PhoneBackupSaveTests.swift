@@ -63,6 +63,7 @@ final class DirectoryFolder: PhoneBackupFolderAccess {
             try data.write(to: file(name))
         }
         changes.append("copy \(name)")
+        try duringCopy?()
     }
 
     func rename(_ from: String, to: String) throws {
@@ -71,8 +72,9 @@ final class DirectoryFolder: PhoneBackupFolderAccess {
         changes.append("rename \(from) \(to)")
     }
 
-    func replace(_ name: String, with from: String) throws {
+    func replace(_ name: String, with from: String, expecting digest: String) throws {
         guard exists(name), exists(from) else { throw Refused() }
+        guard try PhoneBackupSave.fileDigest(at: file(name)) == digest else { throw PhoneBackupFileChanged() }
         // A stand-in for the app's atomic swap; only this test folder's own files are involved.
         let parked = file(".parked-" + UUID().uuidString)
         try FileManager.default.moveItem(at: file(name), to: parked)
@@ -82,6 +84,9 @@ final class DirectoryFolder: PhoneBackupFolderAccess {
     }
 
     var damageCopiedBytes = false
+    /// Runs while the new copy is being written, after the save's first look at today's file: another
+    /// writer changing the folder in the middle of a save.
+    var duringCopy: (() throws -> Void)?
     var failReadBack = false
 
     func digest(of name: String) throws -> String {
@@ -179,8 +184,8 @@ final class PhoneBackupSaveTests: XCTestCase {
     /// The backup's real name is only ever made by renaming a whole, size-checked temporary copy.
     func testTheRealNameIsOnlyEverMadeFromTheTemporaryCopy() throws {
         try adoptAsMine()
-        _ = try save().get()
-        let first = try save(written: [WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: snapshot.bytes)]).get()
+        let earlier = try save().get()
+        let first = try save(written: [earlier.written], skipIfUnchanged: false).get()
         XCTAssertTrue(first.replacedOwnCopy)
         for change in folder.changes {
             let parts = change.split(separator: " ").map(String.init)
@@ -382,9 +387,11 @@ final class PhoneBackupSaveTests: XCTestCase {
     func testOwnCopyOfTodayIsReplaced() throws {
         try adoptAsMine()
         try put("ring-phone-2026-11-19.db.gz", "an earlier copy of today")
-        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 24)
+        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 24, contentSHA256: "c",
+                               fileSHA256: try folder.digest(of: "ring-phone-2026-11-19.db.gz"))
         let saved = try save(written: [mine]).get()
         XCTAssertTrue(saved.replacedOwnCopy)
+        XCTAssertNil(saved.setAsideName)
         XCTAssertEqual(try bytes("ring-phone-2026-11-19.db.gz"), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
         XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.gz.tmp",
                                         "replace ring-phone-2026-11-19.db.gz .ring-phone-2026-11-19.db.gz.tmp"])
@@ -408,6 +415,54 @@ final class PhoneBackupSaveTests: XCTestCase {
         XCTAssertFalse(folder.changes.contains { $0.hasPrefix("replace ") })
         // A set-aside file is not a backup name: never listed as one, never this install's copy.
         XCTAssertEqual(PhoneBackupName.backups(in: Array(try names())).map(\.fileName), [file])
+    }
+
+    /// Codex review of PR 160, case 1: today's file is this install's verified copy when the save
+    /// starts, and another writer puts different bytes there while the new copy is being written.
+    func test_D3_aFileThatChangesDuringTheSaveIsKeptNotReplaced() throws {
+        try adoptAsMine()
+        let file = "ring-phone-2026-11-19.db.gz"
+        try put(file, "original")
+        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 8, contentSHA256: "c",
+                               fileSHA256: try folder.digest(of: file))
+        folder.duringCopy = { [self] in try put(file, "external") }
+        let saved = try save(written: [mine]).get()
+        XCTAssertFalse(saved.replacedOwnCopy)
+        let aside = try XCTUnwrap(saved.setAsideName)
+        XCTAssertEqual(try bytes(aside), Data("external".utf8))
+        XCTAssertEqual(try bytes(file), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        XCTAssertFalse(folder.changes.contains { $0.hasPrefix("replace ") })
+    }
+
+    /// The same change during the save with every set-aside name taken: the changed file stays where it is.
+    func test_D3_aFileThatChangesDuringTheSaveStaysWhenNoSetAsideNameIsFree() throws {
+        try adoptAsMine()
+        let file = "ring-phone-2026-11-19.db.gz"
+        try put(file, "original")
+        let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 8, contentSHA256: "c",
+                               fileSHA256: try folder.digest(of: file))
+        for name in PhoneBackupName(day: today).setAsideNames { try put(name, "kept earlier") }
+        folder.duringCopy = { [self] in try put(file, "external") }
+        XCTAssertEqual(save(written: [mine]), .failure(.todayTaken))
+        XCTAssertEqual(try bytes(file), Data("external".utf8))
+        for name in PhoneBackupName(day: today).setAsideNames { XCTAssertEqual(try bytes(name), Data("kept earlier".utf8)) }
+    }
+
+    /// Codex review of PR 160, case 2: a record made before digests were kept is not proof. A file of
+    /// the same name and size is kept, whether it is this install's old copy or something else.
+    func test_D3_aRecordWithoutADigestNeverAuthorizesAReplacement() throws {
+        try adoptAsMine()
+        let file = "ring-phone-2026-11-19.db.gz"
+        try put(file, "an earlier copy of today")
+        for digest in [nil, ""] as [String?] {
+            try put(file, "someone else's same size")
+            let mine = WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: 24, contentSHA256: "c", fileSHA256: digest)
+            let saved = try save(written: [mine], skipIfUnchanged: false).get()
+            XCTAssertFalse(saved.replacedOwnCopy)
+            XCTAssertEqual(try bytes(try XCTUnwrap(saved.setAsideName)), Data("someone else's same size".utf8))
+            XCTAssertEqual(try bytes(file), try Data(contentsOf: URL(fileURLWithPath: snapshot.path)))
+        }
+        XCTAssertFalse(folder.changes.contains { $0.hasPrefix("replace ") })
     }
 
     func test_D3_anUnreadableFileOfTodayIsLeftAlone() throws {
