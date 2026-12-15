@@ -179,6 +179,29 @@ final class PromiseScoreTests: XCTestCase {
         XCTAssertNil(Scores.sleepScore(record).score)
     }
 
+    func test_S8_sleepInsightDistinguishesAnUnreadableSessionFromMissingSleep() {
+        let start = day.midnight
+        func dashboard(_ record: SleepRecord?) -> DashboardDay {
+            DashboardDay.compute(day: day) { d in DayMetrics(date: d, sleep: d == self.day ? record : nil) }
+        }
+        let unknown = SleepStage(start: start.adding(minutes: 360)!, stage: "0x05", minutes: 120)
+        let end = start.adding(minutes: 480)!
+        let partial = dashboard(SleepRecord(start: start, end: end, stages: [
+            SleepStage(start: start, stage: "light", minutes: 210),
+            SleepStage(start: start.adding(minutes: 210)!, stage: "deep", minutes: 75),
+            SleepStage(start: start.adding(minutes: 285)!, stage: "rem", minutes: 75), unknown
+        ]))
+        // 360 / 480 is 75%, a quarter of the way from 70% to 90%.
+        XCTAssertEqual(partial.scores.sleep.part("efficiency"), 25)
+        XCTAssertTrue(partial.insights.sleep.contains("low sleep efficiency"))
+        XCTAssertTrue(partial.insights.sleep.contains("full time in bed, including unreadable minutes"))
+        XCTAssertFalse(partial.insights.sleep.contains("awake"))
+        let unread = dashboard(SleepRecord(start: unknown.start, end: end, stages: [unknown]))
+        XCTAssertNil(unread.scores.sleep.score)
+        XCTAssertTrue(unread.insights.sleep.contains("unreadable"))
+        XCTAssertTrue(dashboard(nil).insights.sleep.hasPrefix("No sleep recorded."))
+    }
+
     func test_N1_N2_N4_N5_N6_countHistoryBreaksAndWording() {
         for n in 0...20 {
             let drift = BodyDrift.compute(day: day, metricsFor: history(n))

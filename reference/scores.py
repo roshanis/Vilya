@@ -433,19 +433,22 @@ def insights(day: dict, body_signals: bool = False) -> dict:
     first sentence like a flagged range."""
     out = {}
     sl, raw = day["sleep"], day.get("sleep_raw")
+    mins = {}
+    for _, s, m in (raw or {}).get("stages", []):
+        if m > 0:  # as in sleep_score (S3)
+            mins[s] = mins.get(s, 0) + m
+    unreadable = any(s not in ("light", "deep", "rem", "awake") for s in mins)
     if sl["score"] is None or not raw:
-        out["sleep"] = "No sleep recorded. Wear the ring overnight and sync in the morning."
+        out["sleep"] = ("The ring recorded a session, but some stages were unreadable and no sleep could be confirmed."
+                        if unreadable else "No sleep recorded. Wear the ring overnight and sync in the morning.")
     else:
-        mins = {}
-        for _, s, m in raw["stages"]:
-            if m > 0:  # as in sleep_score (S3)
-                mins[s] = mins.get(s, 0) + m
         asleep = sum(mins.get(k, 0) for k in ("light", "deep", "rem"))
         weak = sorted(sl["parts"].items(), key=lambda kv: kv[1])[:2]
         total_why = (f"long night ({_hm(asleep)} vs 7\u20139h target)" if asleep > 540
                      else f"short night ({_hm(asleep)} vs 7h+ target)")
         why = {"total": total_why, "rem": f"low REM ({mins.get('rem', 0)} min)",
-               "deep": f"little deep sleep ({mins.get('deep', 0)} min)", "efficiency": "lots of time awake in bed",
+               "deep": f"little deep sleep ({mins.get('deep', 0)} min)",
+               "efficiency": "low sleep efficiency" if unreadable else "lots of time awake in bed",
                "restfulness": "restless night", "timing": "late or irregular bedtime"}
         lows = [why[k] for k, v in weak if v < 80]
         # Never after a night over 9 hours, whichever part is low: REM counts as a share of the time asleep,
@@ -454,6 +457,8 @@ def insights(day: dict, body_signals: bool = False) -> dict:
         out["sleep"] = (f"{_hm(asleep)} asleep. " + ("Held back by " + " and ".join(lows) + "." if lows
                         else "Solid on every contributor.") +
                         (" Aim for an earlier bedtime tonight." if earlier else ""))
+        if unreadable:
+            out["sleep"] += " Efficiency uses the full time in bed, including unreadable minutes."
     r = day["readiness"]
     if r["score"] is None:
         out["readiness"] = "No readiness yet: needs a night of sleep data."
