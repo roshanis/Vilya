@@ -1450,7 +1450,14 @@ def test_backup_code_changes_files_only_through_its_rules():
     body = _function(save, "save")
     assert "access.copy(localFile: copy.path, to: temp)" in body
     assert "access.rename(temp, to: plan.name.fileName)" in body
-    assert "access.replace(plan.name.fileName, with: temp)" in body
+    # The swap always names the digest the file must still have; the app checks it inside the same
+    # coordinated write as the swap, before `replaceItemAt`.
+    assert "access.replace(plan.name.fileName, with: temp, expecting: expected)" in body
+    assert "access.replace(plan.name.fileName, with: temp)" not in body
+    assert "func replace(_ name: String, with from: String, expecting digest: String) throws" in protocol
+    swap = _function(code, "replace")
+    assert swap.index("fileDigest(at: destination) == digest") < swap.index("replaceItemAt(")
+    assert "throw PhoneBackupFileChanged()" in swap
     assert "isOwnCopy" in _function(save, "plan")
 
 

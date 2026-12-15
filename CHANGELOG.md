@@ -6,11 +6,17 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## 0.4.0 - 2026-12-15
 
-The fourth tagged release (the owner chose 0.4.0 over a 0.3.1). App version 0.4.0 (`MARKETING_VERSION`), sent to TestFlight with `tools/testflight_upload.sh --upload`.
+The fourth tagged release (the owner chose 0.4.0 over a 0.3.1). App version 0.4.0 (`MARKETING_VERSION`).
+
+### Fixed
+
+- **D3, backups:** a file in the backups folder is never overwritten unless it is still the file this app wrote. Before, a file with today's name and the same size counted as the app's own copy and was replaced, whether it was a different file or the app's copy after damage. Now the file is replaced only when it has the exact digest the app recorded for it, and that is checked again in the same step as the swap, so a file that changes while the new copy is being written is kept too. Without that proof (a different digest, or a record from a build that kept no digest) that file is kept under `ring-phone-YYYY-MM-DD.set-aside-1.db.gz` (up to `-9`) and the fresh backup takes today's name; a file that cannot be read is left alone and nothing is written. Set-aside files are not listed as backups and are never touched again. Tests: `PhoneBackupSaveTests.test_D3_aDifferentFileOfTheSameNameAndSizeIsKeptNotReplaced`, `test_D3_anUnreadableFileOfTodayIsLeftAlone`, `test_D3_withEverySetAsideNameTakenNothingIsWritten`, `test_D3_aFileThatChangesDuringTheSaveIsKeptNotReplaced`, `test_D3_aFileThatChangesDuringTheSaveStaysWhenNoSetAsideNameIsFree`, `test_D3_aRecordWithoutADigestNeverAuthorizesAReplacement`.
+- **About text (Ring tab):** it said the only thing the app changes on the ring is its clock. The app can also write the ring's logging settings (how often it records heart rate, whether it records blood oxygen and stress), so the text now names both. No change to what is sent to the ring. Test: `tests/test_about_ring_writes.py`.
 
 ### Changed
 
 - App version 0.4.0 (`MARKETING_VERSION` in all four build configurations), with this heading and the README's current release line.
+- `tools/testflight_upload.sh` prints the full commit sha (not the short one) beside the build number, so an upload can be matched to its exact commit.
 - `docs/IPHONE.md` "TestFlight": before an upload, Codex and Antigravity both check the exact commit to be built; after it, the build number and commit are checked in App Store Connect before the upload is called done.
 
 ## 0.3.0 - 2026-12-15
