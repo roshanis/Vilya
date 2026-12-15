@@ -1615,7 +1615,8 @@ struct ActivityCard: View {
     private var dailyTarget: DynamicDailyTarget {
         DynamicDailyTarget.forDay(
             readiness: page.readiness.score,
-            flagged: page.bodySignals || !page.readiness.flagged.isEmpty
+            flagged: page.bodySignals || !page.readiness.flagged.isEmpty,
+            earlyWarning: page.drift != nil
         )
     }
 

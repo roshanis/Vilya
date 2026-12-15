@@ -244,4 +244,25 @@ final class PromiseScoreTests: XCTestCase {
             XCTAssertEqual(BodyDrift.compute(day: day, metricsFor: read) != nil, off, "\(signal) \(usual) \(value)")
         }
     }
+
+    /// S12 (part 4): the early-warning nudge also says take it easy, so Readiness's line never says
+    /// "Good to go." beside it. 18 usual nights (55 bpm, 40 ms, 35.0 C) on days 10 to 27 back, so the
+    /// normal range is still learning, then 3 nights at 58 bpm, 40 ms and 35.3 C: Readiness 85 and the
+    /// nudge (heart rate and temperature). Same history as the Mac's test_S12_the_nudge_never_sits_beside_good_to_go.
+    func test_S12_theNudgeNeverSitsBesideGoodToGo() throws {
+        let metrics: (RingDay) -> DayMetrics = { d in
+            let back = self.day.days(since: d)
+            let v: (Double, Double, Double)?
+            if back < 3 { v = (58, 40, 35.3) } else if (10...27).contains(back) { v = (55, 40, 35.0) } else { v = nil }
+            return DayMetrics(date: d, steps: 8000, activeHours: 6, restingHR: v?.0, hrvNight: v?.1, tempNight: v?.2)
+        }
+        let daily = Scores.daily(day: day, metricsFor: metrics)
+        XCTAssertEqual(daily.readiness.score, 85)
+        XCTAssertNotNil(BodyDrift.compute(day: day, metricsFor: metrics))
+        // The clash this fixes: without the nudge, the line says "Good to go."
+        XCTAssertTrue(Scores.insights(daily, sleepRecord: nil, bodySignals: false).readiness.hasPrefix("Good to go."))
+        let page = DashboardDay.compute(day: day, metricsFor: metrics)
+        XCTAssertNotNil(page.drift)
+        XCTAssertFalse(page.insights.readiness.hasPrefix("Good to go."), page.insights.readiness)
+    }
 }

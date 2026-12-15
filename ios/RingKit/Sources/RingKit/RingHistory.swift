@@ -171,10 +171,13 @@ public final class RingHistory {
         return m
     }
 
+    /// Days before a report's day that it reads: the scores' 35, or the early-warning nudge's 49.
+    static let reportLookBack = max(35, BodyDrift.lookBackNights + BodyDrift.usualGapDays + BodyDrift.usualDays)
+
     /// Scores, insights, baseline and the plain note for one wake day.
     public func report(for day: RingDay) throws -> DayReport {
         let reader = MetricsReader(database: database)
-        if let start = day.adding(days: -35) {
+        if let start = day.adding(days: -Self.reportLookBack) {
             reader.preload(from: start, to: day)
         }
         let report = Self.buildReport(for: day, reader: reader)
@@ -189,7 +192,7 @@ public final class RingHistory {
         guard count > 0 else { return [] }
         let reader = MetricsReader(database: database)
         let oldest = today.adding(days: -(count - 1)) ?? today
-        if let start = oldest.adding(days: -35) {
+        if let start = oldest.adding(days: -Self.reportLookBack) {
             reader.preload(from: start, to: today)
         }
         var out: [DayReport] = []
@@ -205,8 +208,10 @@ public final class RingHistory {
     static func buildReport(for day: RingDay, reader: MetricsReader) -> DayReport {
         let daily = Scores.daily(day: day, metricsFor: reader.metrics)
         let note = RingScores.MorningNote.compute(today: day, metricsFor: reader.metrics)
+        // The early-warning nudge also says take it easy, so it caps Readiness's line too (promise S12).
+        let drift = BodyDrift.compute(day: day, metricsFor: reader.metrics)
         let insights = Scores.insights(daily, sleepRecord: daily.metrics.sleep,
-                                       bodySignals: note.facts.bodySignals)
+                                       bodySignals: note.facts.bodySignals || drift != nil)
         let baseline = DayBaseline.compute(day: day, metricsFor: reader.metrics)
         return DayReport(scores: daily, insights: insights, baseline: baseline, note: note,
                          noteText: RingScores.MorningNote.plainText(note),
@@ -234,7 +239,7 @@ public final class RingHistory {
     public func dashboardDays(through today: RingDay, count: Int = DashboardDay.defaultDays) throws -> [DashboardDay] {
         let reader = MetricsReader(database: database)
         let oldest = today.adding(days: -(max(1, count) - 1)) ?? today
-        if let start = oldest.adding(days: -35) {
+        if let start = oldest.adding(days: -Self.reportLookBack) {
             reader.preload(from: start, to: today)
         }
         let days = DashboardDay.days(through: today, count: count, metricsFor: reader.metrics)
@@ -245,7 +250,7 @@ public final class RingHistory {
     /// One day of the dashboard (`build_data`'s entry for that day).
     public func dashboardDay(for day: RingDay) throws -> DashboardDay {
         let reader = MetricsReader(database: database)
-        if let start = day.adding(days: -35) {
+        if let start = day.adding(days: -Self.reportLookBack) {
             reader.preload(from: start, to: day)
         }
         let entry = DashboardDay.compute(day: day, metricsFor: reader.metrics)

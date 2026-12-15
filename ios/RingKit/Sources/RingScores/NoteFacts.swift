@@ -230,7 +230,9 @@ public enum MorningNote {
             if both.count >= baselineMax {
                 both = Array(both.prefix(baselineMax))
                 if let rhrUsual = Py.median(both.map { $0.0 }), let tempUsual = Py.median(both.map { $0.1 }) {
-                    body = (rhr - rhrUsual >= bodyRHRBpm) && (temp - tempUsual >= bodyTempC)
+                    // A value exactly on a limit counts, even when the subtraction is not exact in binary
+                    // (35.3 - 35.0 is 0.29999...), as in BodyDrift (N8).
+                    body = (rhr - rhrUsual >= bodyRHRBpm - BodyDrift.edge) && (temp - tempUsual >= bodyTempC - BodyDrift.edge)
                     bodyInputs = NoteBodyInputs(restingHR: Py.round(rhr, 2), restingHRUsual: Py.round(rhrUsual, 2),
                                                 tempNight: Py.round(temp, 2), tempNightUsual: Py.round(tempUsual, 2))
                 }
