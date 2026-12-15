@@ -21,6 +21,8 @@ No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stor
 
 **Vilya compares each person with their own history.** That applies to resting heart rate, HRV, skin temperature, and sleep patterns. A number is read against your own usual, never against an average of other people.
 
+**AI is optional.** The [on-device AI principles](docs/ARCHITECTURE.md#on-device-ai-principles) keep scoring independent of AI and let you open Today without waiting for a model.
+
 | Signal | How it compares today ([docs/SCORES.md](docs/SCORES.md)) |
 |---|---|
 | **Resting heart rate & HRV** | Your last 7 nights against your own usual range built from the 28 nights before them (using median-of-lowest-3 overnight HR to ignore loose-fit dropouts). |

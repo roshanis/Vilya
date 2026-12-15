@@ -45,6 +45,20 @@ The iPhone app is the product and works without a Mac. The Python side is kept a
 4. **No network requests in the iPhone app.** Automated tests verify that the iOS app makes no network requests. Data leaves the phone only through explicit, opt-in Apple OS boundaries: a user-chosen backups folder (such as iCloud Drive), Apple Health, or a manual iOS share sheet action (Report for your doctor / Share plain data).
 5. **Single source of truth via golden files.** Python is the executable reference for packet decoding, database rules, history import, scores, body drift, dashboard day metrics, and plain morning-note wording. Swift modules mirror those rules and are checked against generated JSON fixtures on every CI run.
 
+### On-device AI principles
+
+These rules apply to every AI feature in Vilya.
+
+1. **All ring data stays on the device.** AI processes readings and derived data locally. Nothing goes to a remote model.
+2. **No external AI API keys.** The app never uses one or asks you to supply one.
+3. **No recurring AI inference costs.** Running AI must incur no per-request or subscription fees.
+4. **AI never generates or changes numerical scores.** Vilya calculates each score using the [scoring rules](SCORES.md). AI may explain the result.
+5. **No medical diagnoses.** All wording follows the [general wellness rules](PROMISES.md#wording).
+6. **Fall back automatically.** If Apple Intelligence is unavailable, disabled or fails, Vilya uses its built-in rules. For the morning note, you get the plain version.
+7. **Show the dashboard without waiting for AI.** Today displays the available data and plain note immediately. AI wording can arrive later.
+
+See [Privacy](PRIVACY.md) for the separate choices you control about backups, Apple Health and sharing.
+
 ## Repository layout
 
 | Path | Role |

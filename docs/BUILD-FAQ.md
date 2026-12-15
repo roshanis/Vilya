@@ -132,7 +132,7 @@ The biggest one: for 2 days the ring would not connect. We were working with the
 
 - TestFlight for friends and family.
 - Counting reps (squats, push-ups) from the ring's motion sensor.
-- A way to ask questions about your own data, using your own API key.
+- A way to ask questions about your data entirely on your phone, following the [on-device AI principles](ARCHITECTURE.md#on-device-ai-principles).
 - An accuracy check against a chest strap, with the results published.
 - Ring gestures as a remote: snooze, timer, quick log.
 - A bedside orb: a small round screen that shows readiness as a colour.

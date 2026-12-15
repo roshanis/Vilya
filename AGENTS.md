@@ -45,6 +45,11 @@ and to every pull request, however small:
 
 A pull request without these is sent back or reworked before it merges.
 
+## On-device AI
+
+Apply the [on-device AI principles](docs/ARCHITECTURE.md#on-device-ai-principles)
+when designing, implementing or reviewing AI features in the app.
+
 ## Promises
 
 `docs/PROMISES.md` lists the rules Vilya must always keep (for example
