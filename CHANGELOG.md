@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Fixed
+
+- Turning off Sleep or Steps during an Apple Health export now stops further saves and routine deletions for that kind. The other kind can still finish. Explicit removal still works when sending is off.
+
 ### Added
 
 - Promises, part 4, small fixes. **D4:** the cached summary's old copy is removed only after the new file reads back good (`CacheMove.mayRemoveAfterWrite`; a file over the 1 MB read limit keeps the old copy). **D5:** the report page no longer clears every share's files when it opens or closes (each share removes its own), and at launch the app removes leftover share files and a restore's unlocked or unzipped copies (`TempCopies.restorePrefixes`) along with the backup and Mac-import copies. **D6:** the data export leaves a body reading or time in bed of 0 or below empty. **S3:** a negative step count (today's, yesterday's or one in the steps usual) or a negative sleep-stage length is left out like a missing reading (Mac and phone); 0 steps still count. **P4** is reworded: the look (Ambient or Plain) is a display choice, not an extra, and Ambient stays the default (the owner's choice). Still listed as broken: P1 (Codex's PR 123 fixes it), D3, R3 and S10.
