@@ -283,7 +283,7 @@ def test_a_tap_on_the_monday_notification_opens_trends_and_nothing_else():
             "            tab = requested\n"
             "            ring.requestedTab = nil\n"
             "        }\n" in main)
-    assert ("if !model.isDemo, tab == .today, ring.startedWithRing, !ring.hasRing, !model.hasFolder { tab = .ring }"
+    assert ("if !model.isDemo, tab == .today, ring.startedWithRing, !ring.hasRing { tab = .ring }"
             in main)
     root = _code(APP / "RingDiaryApp.swift")
     setup = root[root.index("} else {", root.index("struct RootView: View {")):]

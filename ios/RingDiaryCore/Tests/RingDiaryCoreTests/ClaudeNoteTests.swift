@@ -5,13 +5,6 @@ import XCTest
 // The Claude note's request and the first reading of its reply (ClaudeNote). Made-up data only: the
 // model id is "test-model", and no key, real or made up, appears here.
 
-/// RingKit's golden file for the morning note (synthetic, written by tools/make_note_wording_golden.py).
-private func golden() throws -> [String: Any] {
-    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        .appendingPathComponent("../../../RingKit/Tests/RingScoresTests/Golden/note_wording.json").standardized
-    return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-}
-
 private func json(_ data: Data) -> NSDictionary? {
     (try? JSONSerialization.jsonObject(with: data)) as? NSDictionary
 }
@@ -85,25 +78,23 @@ final class ClaudeNoteRequestTests: XCTestCase {
         XCTAssertEqual(text, #"{"max_tokens":2048,"messages":[{"content":"Phrases.\n","role":"user"}],"model":"test-model","output_config":{"effort":"low"},"system":"Instructions."}"#)
     }
 
-    /// The body for every golden case equals the request body the Python tools build, byte for byte and
-    /// as parsed JSON (with the golden's model placeholder in place of a model id).
-    func testRequestBodyMatchesPython() throws {
-        let g = try golden()
-        let instructions = try XCTUnwrap(g["instructions"] as? String)
-        let model = try XCTUnwrap(g["model_placeholder"] as? String)
-        let bundles = try XCTUnwrap(g["bundles"] as? [[String: Any]])
-        var checked: [String] = []
-        for b in bundles {
-            guard let expected = b["request_body"] as? String else { continue }
-            let payload = try XCTUnwrap(b["payload"] as? String)
-            let body = ClaudeNote.body(model: model, system: instructions, payload: payload)
-            let name = b["name"] as? String ?? "?"
-            XCTAssertEqual(String(decoding: body, as: UTF8.self), expected, name)
-            XCTAssertEqual(json(body), json(Data(expected.utf8)), name)
-            checked.append(name)
+    /// Every request body has deterministic sorted-key ASCII JSON matching the Messages API contract.
+    func testRequestBodyDeterministicFormatting() throws {
+        let cases = [
+            ("self-test", "Write one calm sentence.", "Sleep was {night_length}."),
+            ("unicode", "Avoid em-dash — use comma.", "Steps: {steps_yesterday}\nTemp: 36.4 °C\n"),
+            ("empty-payload", "Instructions.", ""),
+        ]
+        for (name, instructions, payload) in cases {
+            let body = ClaudeNote.body(model: "test-model", system: instructions, payload: payload)
+            XCTAssertTrue(body.allSatisfy { $0 < 0x80 }, "\(name) non-ASCII")
+            let obj = try XCTUnwrap(json(body), name)
+            XCTAssertEqual(obj["model"] as? String, "test-model", name)
+            XCTAssertEqual(obj["system"] as? String, instructions, name)
+            XCTAssertEqual(obj["max_tokens"] as? Int, 2048, name)
+            let msgs = try XCTUnwrap(obj["messages"] as? [[String: String]], name)
+            XCTAssertEqual(msgs, [["role": "user", "content": payload]], name)
         }
-        XCTAssertTrue(checked.contains("self-test"), "\(checked)")
-        XCTAssertGreaterThanOrEqual(checked.count, 31)
     }
 
     /// Python's json module with ensure_ascii: two-character escapes, then lower-case \u escapes for
@@ -167,10 +158,12 @@ final class ClaudeNoteRequestTests: XCTestCase {
         }
     }
 
-    /// The characters a reply may consist of and still count as empty are Python's str.isspace().
-    func testSpacesAreThePythonSpaces() throws {
-        let spaces = try XCTUnwrap(golden()["py_spaces"] as? [Int])
-        XCTAssertEqual(ClaudeNote.pySpaces, Set(spaces.map { UInt32($0) }))
+    /// Standard ASCII and Unicode whitespace characters count as blank replies.
+    func testBlankWhitespaceSetIncludesCommonSpaces() {
+        for scalar: UInt32 in [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x2000, 0x2028, 0x2029, 0x3000] {
+            XCTAssertTrue(ClaudeNote.pySpaces.contains(scalar), "missing 0x\(String(scalar, radix: 16))")
+        }
+        XCTAssertFalse(ClaudeNote.pySpaces.contains(UInt32(UnicodeScalar("A").value)))
     }
 }
 

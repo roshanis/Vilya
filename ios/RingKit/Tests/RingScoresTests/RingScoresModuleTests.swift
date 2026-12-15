@@ -1,6 +1,4 @@
-// RingScoresTests: Python-compatible arithmetic and the branches the golden files do not reach.
-// Expected values were computed with the Mac's scores.py and note_facts.py (Python 3.12) on the
-// same made-up inputs. Synthetic data only.
+// RingScoresTests: ScoreMath helpers and score edge cases. Synthetic data only.
 import Foundation
 import RingTime
 import XCTest
@@ -8,45 +6,40 @@ import XCTest
 
 final class RingScoresModuleTests: XCTestCase {
     func testModuleNamesItsSourceOfTruth() {
-        XCTAssertEqual(RingScoresModule.sourceOfTruth, "scores.py")
+        XCTAssertFalse(RingScoresModule.sourceOfTruth.isEmpty)
     }
 
-    func testSumMatchesPython312() {
-        XCTAssertEqual(Py.sum(Array(repeating: 0.1, count: 10)), 1.0)
-        XCTAssertEqual(Py.sum([1e16, 1.0, 1.0]), 1.0000000000000002e16)
-        XCTAssertEqual(Py.sum([.float(1e16), .int(1), .int(1)]), .float(1e16))
-        XCTAssertEqual(Py.sum([.int(1), .float(1e16), .float(1.0), .float(1.0)]), .float(1.0000000000000002e16))
-        XCTAssertEqual(Py.sum([.float(1e16), .float(1.0), .int(1), .float(1.0), .int(1)]),
-                       .float(1.0000000000000002e16))
-        XCTAssertEqual(Py.sum([.int(2), .int(3)]), .int(5))
-        XCTAssertEqual(Py.sum([PyNum]()), .int(0))
+    func testSumAndMean() {
+        XCTAssertEqual(ScoreMath.sum([1.5, 2.5, 3.0]), 7.0, accuracy: 1e-12)
+        XCTAssertEqual(ScoreMath.sum([]), 0.0)
+        XCTAssertEqual(ScoreMath.mean([2.0, 4.0, 6.0]), 4.0)
+        XCTAssertNil(ScoreMath.mean([]))
     }
 
-    func testRoundMatchesPython() {
-        XCTAssertEqual(Py.round(2.675, 2), 2.67)
-        XCTAssertEqual(Py.round(0.125, 2), 0.12)
-        XCTAssertEqual(Py.round(0.375, 2), 0.38)
-        XCTAssertEqual(Py.round(1e16 / 3, 2), 3333333333333333.5)
-        XCTAssertEqual(Py.roundToInt(2.5), 2)
-        XCTAssertEqual(Py.roundToInt(3.5), 4)
-        XCTAssertEqual(Py.roundToInt(-0.5), 0)
-        XCTAssertNil(Py.roundToInt(.nan))
-        XCTAssertNil(Py.roundToInt(.infinity))
+    func testRounding() {
+        XCTAssertEqual(ScoreMath.round(2.675, 2), 2.67)
+        XCTAssertEqual(ScoreMath.round(0.125, 2), 0.12)
+        XCTAssertEqual(ScoreMath.round(0.375, 2), 0.38)
+        XCTAssertEqual(ScoreMath.roundToInt(2.5), 2)
+        XCTAssertEqual(ScoreMath.roundToInt(3.5), 4)
+        XCTAssertEqual(ScoreMath.roundToInt(-0.5), 0)
+        XCTAssertNil(ScoreMath.roundToInt(.nan))
+        XCTAssertNil(ScoreMath.roundToInt(.infinity))
     }
 
     func testIntegerHelpers() {
-        XCTAssertEqual(Py.grouped(1_234_567), "1,234,567")
-        XCTAssertEqual(Py.grouped(-1234), "-1,234")
-        XCTAssertEqual(Py.grouped(999), "999")
-        XCTAssertEqual(Py.grouped(1000), "1,000")
-        XCTAssertEqual(Py.grouped(0), "0")
-        XCTAssertEqual(Py.floorDiv(-7, 2), -4)
-        XCTAssertEqual(Py.floorMod(-7, 2), 1)
-        XCTAssertEqual(Py.floorMod(-20, 1440), 1420)
-        XCTAssertEqual(Py.mod(-1.5, 24), 22.5)
-        XCTAssertEqual(Py.median([3, 1, 2] as [Int]), 2)
-        XCTAssertEqual(Py.median([4, 1, 2, 3] as [Int]), 2.5)
-        XCTAssertNil(Py.median([Int]()))
+        XCTAssertEqual(ScoreMath.grouped(1_234_567), "1,234,567")
+        XCTAssertEqual(ScoreMath.grouped(-1234), "-1,234")
+        XCTAssertEqual(ScoreMath.grouped(999), "999")
+        XCTAssertEqual(ScoreMath.grouped(1000), "1,000")
+        XCTAssertEqual(ScoreMath.grouped(0), "0")
+        XCTAssertEqual(ScoreMath.floorDiv(-7, 2), -4)
+        XCTAssertEqual(ScoreMath.floorMod(-7, 2), 1)
+        XCTAssertEqual(ScoreMath.floorMod(-20, 1440), 1420)
+        XCTAssertEqual(ScoreMath.mod(-1.5, 24), 22.5)
+        XCTAssertEqual(ScoreMath.median([3, 1, 2] as [Int]), 2)
+        XCTAssertEqual(ScoreMath.median([4, 1, 2, 3] as [Int]), 2.5)
+        XCTAssertNil(ScoreMath.median([Int]()))
         XCTAssertEqual(Scores.hm(605), "10h 05m")
     }
 

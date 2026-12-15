@@ -6,7 +6,7 @@ import RingDiaryCore
 /// app's temporary folder, named with one of the prefixes and a random id, are removed; nothing else.
 enum TempCopiesOnDisk {
     /// Both kinds: once per launch, before any backup or import can start.
-    static let allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.folderPrefix]
+    static let allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.restoreFolderPrefix, "ring-import-gz-"]
 
     static func removeLeftovers(prefixes: [String]) {
         let fm = FileManager.default

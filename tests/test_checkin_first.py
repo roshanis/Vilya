@@ -66,9 +66,8 @@ def test_the_phone_summary_shown_before_the_dashboard_waits_too_and_honours_priv
                  ".accessibilityHidden(waiting)"]:
         assert line in after, line
     assert "onSkip: { checkInSkippedDay = day }" in fallback
-    # The Mac's summary is another path and is left as it was.
-    mac = _body(TODAY, "func macContent(")
-    assert "checkInWaits" not in mac and "MorningCheckInCard(" not in mac
+    # The legacy Mac summary path was removed; Today shows only this phone's ring data.
+    assert "func macContent(" not in TODAY
 
 
 def test_docs_and_the_screenshot():

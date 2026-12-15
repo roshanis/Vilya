@@ -1,4 +1,2 @@
-# Runtime dependencies for the sync, the dashboard and the exports.
-# Supported Python versions: 3.11, 3.12, 3.13 and newer.
-# On macOS, bleak also installs pyobjc (CoreBluetooth, Foundation), which read_connected.py uses.
-bleak>=0.22.2,<0.23
+# Vilya is a pure Swift Apple-platform codebase (RingKit + RingDiaryCore + RingDiary + VilyaMac + vilya-cli).
+# There are no Python runtime dependencies; tools/make_ios_local_config.py uses the Python standard library only.

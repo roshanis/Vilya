@@ -3,21 +3,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The Ring tab: the ring's status and battery at the top, with Sync now; the battery's history; then
-/// the ring, the reminder, the Mac's backups, this phone's own backups and About, as a native grouped list
-/// on the page colour.
-/// Every button calls the same RingSyncModel or SummaryModel action as before the design pass.
+/// the ring, the reminder, this phone's own backups and About, as a native grouped list on the page colour.
 struct RingScreen: View {
     @EnvironmentObject var model: SummaryModel
     @EnvironmentObject var ring: RingSyncModel
     @ObservedObject var dash: DashboardModel
-    @State var picking = false
-    /// The folder picker is open for Your backups (this phone's own copies), not for the Mac's folder.
+    /// The folder picker is open for Your backups (this phone's own copies).
     @State var pickingBackups = false
     /// The file picker is open for Ring tab > Your backups > Restore from a backup.
     @State var pickingRestoreFile = false
-    /// Which folder the open picker is for, kept apart from the two flags above, which the picker's own
-    /// dismissal clears (possibly before its completion runs).
-    @State var pickerIsForBackups = false
     /// The open picker is for one backup file to restore from, not for a folder.
     @State var pickerIsForRestore = false
     @State var scrolled = false
@@ -80,22 +74,6 @@ struct RingScreen: View {
                     .listRowBackground(Surface.card)
 #endif
 
-                    Section {
-                        MacImportRows()
-                        ValueRow("Backups folder", value: model.folderName ?? "Not checked yet")
-                        Button {
-                            picking = true
-                        } label: {
-                            Label("Choose the folder again", systemImage: "folder")
-                        }
-                    } header: {
-                        Text("Your Mac").foregroundStyle(Ink.secondary)
-                    } footer: {
-                        Text("Import copies the newest daily backup from your backups folder and adds what this phone doesn't have yet. The backup itself is never changed. Today can also show the summary your Mac writes from this folder.")
-                            .foregroundStyle(Ink.secondary)
-                    }
-                    .listRowBackground(Surface.card)
-
                     BackupSection(backups: ring.backups, choosing: $pickingBackups, restoring: $pickingRestoreFile)
 
                     SetupCheckSection()
@@ -136,7 +114,7 @@ struct RingScreen: View {
                                 Image(systemName: "clock").foregroundStyle(Ink.secondary)
                             }
                         }
-                        Text("Roshi Ring reads your ring over Bluetooth and works out your scores on this phone. The only thing it changes on the ring is its clock, once a day, after reading your data. It also shows the summary your Mac writes after each morning sync. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
+                        Text("Roshi Ring reads your ring over Bluetooth and works out your scores on this phone. The only thing it changes on the ring is its clock, once a day, after reading your data. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
                         Text("Scores are simple documented estimates, not any ring maker's own. Sleep stages come from the ring.")
                         Text("Never delete this app: deleting it deletes what is inside. With a free Apple ID it stops opening after 7 days until your Mac installs it again, which keeps everything.")
                         Text(Wording.notMedical)
@@ -163,10 +141,10 @@ struct RingScreen: View {
                     await PullToSync.run(summary: model, dash: dash, ring: ring)
                 }
                 .task {
-                    // Sample mode only: the ring's settings, the Your Mac and About sections, Your backups, or the
+                    // Sample mode only: the ring's settings, Your backups, Doctor report, or the
                     // battery history with its Nights list, for a screenshot.
                     guard model.isDemo, let screen = model.demoScreen,
-                          screen == "settings" || screen == "ring-mac" || screen == "ring-backups"
+                          screen == "settings" || screen == "ring-backups"
                             || screen == "battery-nights" || screen == "doctor-report" else { return }
                     // The battery history is in the list only once the day list has been read (as
                     // TodayView's demoScroll waits for its page).
@@ -179,8 +157,7 @@ struct RingScreen: View {
                     case "settings": target = "ring"
                     case "battery-nights": target = "battery"
                     case "ring-backups": target = "backups"
-                    case "doctor-report": target = "doctor"
-                    default: target = "mac"
+                    default: target = "doctor"
                     }
                     proxy.scrollTo(target, anchor: .top)
                 }
@@ -189,28 +166,22 @@ struct RingScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Surface.page, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            // One picker for the tab (Your Mac's folder, this phone's backups folder, or one backup file to
-            // restore from), so two pickers never compete in one view.
-            .fileImporter(isPresented: Binding(get: { picking || pickingBackups || pickingRestoreFile },
-                                               set: { if !$0 { picking = false; pickingBackups = false; pickingRestoreFile = false } }),
+            // One picker for the tab (this phone's backups folder, or one backup file to restore from),
+            // so two pickers never compete in one view.
+            .fileImporter(isPresented: Binding(get: { pickingBackups || pickingRestoreFile },
+                                               set: { if !$0 { pickingBackups = false; pickingRestoreFile = false } }),
                           allowedContentTypes: pickingRestoreFile ? [.data] : [.folder]) { result in
-                picking = false
                 pickingBackups = false
                 pickingRestoreFile = false
                 guard case .success(let url) = result else { return }
                 if pickerIsForRestore {
                     ring.restorePhoneBackup(from: url)
-                } else if pickerIsForBackups {
-                    ring.chooseBackupFolder(url)
                 } else {
-                    model.usePickedFolder(url)
+                    ring.chooseBackupFolder(url)
                 }
             }
-            .onChange(of: picking) { _, open in
-                if open { pickerIsForBackups = false; pickerIsForRestore = false }
-            }
             .onChange(of: pickingBackups) { _, open in
-                if open { pickerIsForBackups = true; pickerIsForRestore = false }
+                if open { pickerIsForRestore = false }
             }
             .onChange(of: pickingRestoreFile) { _, open in
                 if open { pickerIsForRestore = true }

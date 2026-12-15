@@ -262,18 +262,41 @@ final class ThreeYearPerformanceTests: XCTestCase {
         try? FileManager.default.removeItem(atPath: locked.path)
     }
 
-    func testReparseOverSyntheticGoldenBatchesStaysFast() throws {
-        let golden = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Golden").appendingPathComponent("e2e.json")
-        let g = try GoldenJSON.parse(try Data(contentsOf: golden))
+    func testReparseOverSyntheticBatchesStaysFast() throws {
         let history = try RingHistory.inMemory()
-        for batch in g["batches"].array {
-            let label = batch.array[0].string ?? ""
-            let packets = batch.array[2].array.compactMap { PacketHex.decode($0.string ?? "") }
-            let at = try XCTUnwrap(WallMinute(iso: batch.array[1].string ?? ""))
-            if let parsed = RingLabel(text: label) {
-                try history.record(parsed, packets: packets, at: at)
+        let baseDay = RingDay(iso: "2026-06-01")!
+        func bcd(_ n: Int) -> UInt8 { UInt8(((n / 10) << 4) | (n % 10)) }
+        for offset in 0..<14 {
+            let day = try XCTUnwrap(baseDay.adding(days: offset))
+            let at = WallMinute(day: day, hour: 7, minute: 30)!
+            var stepPackets: [[UInt8]] = []
+            for slot in 32..<72 {
+                var pkt = [UInt8](repeating: 0, count: 16)
+                pkt[0] = 0x43
+                pkt[1] = bcd(day.year % 100)
+                pkt[2] = bcd(day.month)
+                pkt[3] = bcd(day.day)
+                pkt[4] = UInt8(slot)
+                pkt[6] = 1
+                let steps = 120 + (slot % 7) * 20
+                pkt[7] = UInt8(steps & 0xFF); pkt[8] = UInt8((steps >> 8) & 0xFF)
+                pkt[9] = 85; pkt[10] = 0
+                pkt[11] = 0x10; pkt[12] = 0x0E
+                stepPackets.append(pkt)
             }
+            try history.record(.steps(daysAgo: 0), packets: stepPackets, at: at)
+
+            var hrPackets: [[UInt8]] = []
+            var hdr = [UInt8](repeating: 0, count: 16)
+            hdr[0] = 0x15; hdr[1] = 0x00; hdr[2] = 24; hdr[3] = 5
+            hrPackets.append(hdr)
+            for idx in 1...24 {
+                var pkt = [UInt8](repeating: 0, count: 16)
+                pkt[0] = 0x15; pkt[1] = UInt8(idx)
+                for j in 2..<15 { pkt[j] = UInt8(54 + ((idx + j) % 12)) }
+                hrPackets.append(pkt)
+            }
+            try history.record(.heartRate(day), packets: hrPackets, at: at)
         }
         var result: ReparseResult?
         let seconds = try elapsedSeconds {

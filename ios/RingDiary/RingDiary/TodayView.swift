@@ -45,12 +45,12 @@ struct MainTabs: View {
         .task {
             // Just set up with the ring and none chosen yet: open where Choose my ring lists the rings, unless a
             // notification tap has already chosen the tab.
-            if !model.isDemo, tab == .today, ring.startedWithRing, !ring.hasRing, !model.hasFolder { tab = .ring }
+            if !model.isDemo, tab == .today, ring.startedWithRing, !ring.hasRing { tab = .ring }
             // Sample mode only (screenshots): open the tab the screenshot shows.
             guard model.isDemo, let screen = model.demoScreen else { return }
             switch screen {
             case "trends", "trends-day", "trends-recovery", "trends-week", "trends-week-more": tab = .trends
-            case "battery", "battery-nights", "settings", "ring-mac", "ring-backups", "doctor-report": tab = .ring
+            case "battery", "battery-nights", "settings", "ring-backups", "doctor-report": tab = .ring
             default: break
             }
         }
@@ -66,20 +66,17 @@ struct MainTabs: View {
         .onOpenURL { url in
             guard WidgetShare.opensToday(url) else { return }
             tab = .today
-            if ring.phoneHasData { ring.preferredSource = .ring }
             dash.open(day: WidgetShare.requestedDay(url), store: ring.dashboardStore)
         }
     }
 }
 
-/// Pull down to sync, the same on Today, Trends and the Ring tab: the Mac's summary and this phone's days
-/// are read again (also the retry after a failed read), and with a ring chosen "Sync now" starts and is
-/// awaited until finished, the one the Ring tab's button starts (`RingSyncModel.syncNowAndWait`). It asks
-/// the ring nothing else.
+/// Pull down to sync, the same on Today, Trends and the Ring tab: this phone's days are read again,
+/// and with a ring chosen "Sync now" starts and is awaited until finished (`RingSyncModel.syncNowAndWait`).
+/// It asks the ring nothing else.
 @MainActor
 enum PullToSync {
     static func run(summary: SummaryModel, dash: DashboardModel, ring: RingSyncModel) async {
-        summary.reload()
         dash.reload(store: ring.dashboardStore)
         if ring.hasRing { await ring.syncNowAndWait() }
     }
@@ -91,14 +88,11 @@ final class ScrubClock {
     var at = Date.distantPast
 }
 
-/// The Today tab. With ring data on this phone it shows the phone's own dashboard for any of the last
-/// 30 days with data. Without it, or when the person picks "Your Mac", it shows the summary the Mac
-/// wrote, with a note when the Mac stopped syncing.
+/// The Today tab. Shows this phone's own dashboard for any of the last 30 days with ring data.
 struct TodayView: View {
     @EnvironmentObject var model: SummaryModel
     @EnvironmentObject var ring: RingSyncModel
     @ObservedObject var dash: DashboardModel
-    @State var picking = false
     @State var scrolled = false
     @State var scrubClock = ScrubClock()
     /// Score revision detail sheet when the user taps a "score changed" notice.
@@ -133,20 +127,10 @@ struct TodayView: View {
 
     private var sectionSpacing: CGFloat { compactDashboard ? Space.m : Space.xl }
 
-    var source: TodaySource { ring.source(macSummary: model.summary) }
-
-    /// The day the cards show: "Today", "Yesterday" or "Sat 14 Nov". For the Mac's summary, uses the
-    /// same `macTitle` calculation as the page header so scrolling never relabels "Yesterday" as "Today".
+    /// The day the cards show: "Today", "Yesterday" or "Sat 14 Nov".
     var screenTitle: String {
-        switch source {
-        case .ring:
-            guard let day = dash.selected, let today = dash.today else { return "Today" }
-            return DashboardWording.dayTitle(day, today: today)
-        case .mac:
-            return model.summary.map(macTitle) ?? "Today"
-        case .none:
-            return "Today"
-        }
+        guard ring.phoneHasData, let day = dash.selected, let today = dash.today else { return "Today" }
+        return DashboardWording.dayTitle(day, today: today)
     }
 
     var body: some View {
@@ -154,12 +138,9 @@ struct TodayView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: sectionSpacing) {
-                        switch source {
-                        case .ring:
+                        if ring.phoneHasData {
                             phoneContent(proxy)
-                        case .mac:
-                            if let s = model.summary { macContent(s, proxy: proxy) }
-                        case .none:
+                        } else {
                             noneContent
                         }
                     }
@@ -183,20 +164,12 @@ struct TodayView: View {
                 ScoreRevisionSheet(revision: rev)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    sourceMenu
-                }
                 ToolbarItem(placement: .principal) {
                     // Empty at the top of the page (the day header is the title there), so no stray
                     // chevron sits in the bar. Once the header has scrolled away: the day, and its menu.
                     BarDayTitle(shown: scrolled, title: screenTitle,
-                                menu: source == .ring && !dash.days.isEmpty,
+                                menu: ring.phoneHasData && !dash.days.isEmpty,
                                 dash: dash, store: ring.dashboardStore)
-                }
-            }
-            .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-                if case .success(let url) = result {
-                    model.usePickedFolder(url)
                 }
             }
         }
@@ -477,73 +450,7 @@ struct TodayView: View {
         return read
     }
 
-    /// Shown only when both the phone and the Mac have scores: which one Today shows.
-    @ViewBuilder var sourceMenu: some View {
-        if ring.canCompare(macSummary: model.summary) {
-            Menu {
-                Picker("Show scores from", selection: Binding(get: { source },
-                                                             set: { ring.preferredSource = $0 })) {
-                    Label("This phone", systemImage: "iphone").tag(TodaySource.ring)
-                    Label("Your Mac", systemImage: "desktopcomputer").tag(TodaySource.mac)
-                }
-            } label: {
-                // Words, not a lone device glyph: it says where the scores come from, and the chevron
-                // says it is a choice.
-                HStack(spacing: 4) {
-                    Image(systemName: source == .mac ? "desktopcomputer" : "iphone")
-                        .accessibilityHidden(true)
-                    Text(source == .mac ? "Your Mac" : "This phone")
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .foregroundStyle(Ink.secondary)
-                        .accessibilityHidden(true)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Ink.primary)
-            }
-            .tint(Ink.primary)
-            .accessibilityLabel("Show scores from")
-            .accessibilityValue(source == .mac ? "Your Mac" : "This phone")
-        }
-    }
-
-    // MARK: the Mac's summary
-
-    /// "Today" when the Mac's summary is today's; otherwise its own day ("Yesterday", "Fri 13 Nov"), so
-    /// an old summary never sits under a "Today" title.
-    func macTitle(_ s: TodaySummary) -> String {
-        guard Freshness.of(s) != .today else { return "Today" }
-        return DashboardWording.dayTitle(s.day, today: String(WallClock.isoMinute(Date()).prefix(10)))
-    }
-
-    @ViewBuilder func macContent(_ s: TodaySummary, proxy: ScrollViewProxy) -> some View {
-        let title = macTitle(s)
-        PageHeader(title: title,
-                   subtitle: "From your Mac" + (WallClock.clock(s.generatedAt).map { " · \($0)" } ?? ""),
-                   updating: model.state == .loading)
-        banners
-        if let msg = Freshness.of(s).macNote(phoneHasData: ring.phoneHasData) {
-            // The note asks the person to choose This phone: the banner's button does exactly that.
-            Banner(text: msg, symbol: "clock", actionTitle: ring.phoneHasData ? "Show this phone's data" : nil,
-                   action: { ring.preferredSource = .ring })
-        }
-        if case .problem(let text) = model.state {
-            Banner(text: text, symbol: "exclamationmark.triangle")
-        }
-        summaryCards(s, heading: title, proxy: proxy)
-            .redacted(reason: privacyMode ? .placeholder : [])
-        if ring.phoneHasData {
-            Text("The full dashboard (last night, readings, trends and battery) uses this phone's own ring data. Choose This phone from the menu at the top left to see it.")
-                .font(.footnote)
-                .foregroundStyle(Ink.secondary)
-                .padding(.horizontal, 4)
-        }
-        footer(lastSync: s.lastSync.map { "Last ring sync \($0)" + (s.battery.percent.map { " · ring \($0)%" } ?? "") })
-            .id("end")
-    }
-
-    /// The three scores, the note and the 7 days, from a today.json-shaped summary: the same hero as
-    /// the phone's own dashboard, so both sources look the same.
+    /// The three scores, the note and the 7 days, from a summary shown before the full dashboard loads.
     @ViewBuilder func summaryCards(_ s: TodaySummary, heading: String = "Today", proxy: ScrollViewProxy) -> some View {
         if let day = s.latest {
             // Judged at the moment the summary was written, not now: an Activity score the Mac wrote at
@@ -590,18 +497,9 @@ struct TodayView: View {
     @ViewBuilder var noneContent: some View {
         PageHeader(title: "Today", subtitle: nil)
         banners
-        if !model.hasFolder {
-            // Set up with the ring, no Mac folder: nothing to fetch, only the ring to find or sync.
-            dayNotice(ring.hasRing ? "No ring data yet. Keep the ring close to the phone and pull down to sync."
-                                   : "No ring chosen yet. Open the Ring tab and tap Choose my ring.",
-                      spinning: ring.isSyncing)
-        } else if case .problem(let text) = model.state {
-            Banner(text: text, symbol: "exclamationmark.triangle")
-            Button("Choose the folder again") { picking = true }
-                .buttonStyle(.bordered)
-        } else {
-            dayNotice("Getting your Mac's summary from iCloud…", spinning: true)
-        }
+        dayNotice(ring.hasRing ? "No ring data yet. Keep the ring close to the phone and pull down to sync."
+                               : "No ring chosen yet. Open the Ring tab and tap Choose my ring.",
+                  spinning: ring.isSyncing)
     }
 
     func footer(lastSync: String?) -> some View {

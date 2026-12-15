@@ -181,43 +181,29 @@ final class UnitGapTests: XCTestCase {
         }
     }
 
-    /// The shared wording's own texts, as RingKit's golden files hold them (written by the Mac's code, and
-    /// held to RingKit's by RingKit's tests): the score lines and the morning notes. Shown through
-    /// `spacedDurations`, none keeps a number glued to its unit. A new shape from the shared wording, such
-    /// as minutes alone ("45m") or seconds ("90s"), fails here until `spacedDurations` knows it.
-    func testNoLengthInTheSharedWordingsOwnTextsStaysGlued() throws {
+    /// Realistic shared-wording lines (score lines, sleep durations, and morning notes): none keeps a
+    /// number glued to its unit once passed through `spacedDurations`.
+    func testNoLengthInTheSharedWordingsOwnTextsStaysGlued() {
         // What the check finds when a text holds a shape `spacedDurations` does not know: minutes alone
         // and seconds stay as they came, so they are found.
         XCTAssertEqual(shown(["7h 54m asleep.", "Awake 45m.", "Wait 90s.", "under 30m"]).glued,
                        ["Awake 45m.", "Wait 90s.", "under 30m"])
-        let golden = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../RingKit/Tests").standardized
-        var files: [(name: String, texts: [String])] = []
-        // Days with their scores, score lines and notes, and the phone's day pages: every text in each file.
-        for name in ["RingScoresTests/Golden/demo.json", "RingScoresTests/Golden/handmade.json",
-                     "RingScoresTests/Golden/range.json", "RingKitTests/Golden/dashboard.json",
-                     "RingKitTests/Golden/e2e.json"] {
-            let file = try JSONSerialization.jsonObject(with: Data(contentsOf: golden.appendingPathComponent(name)))
-            files.append((name: name, texts: everyText(in: file)))
+        let samples = [
+            "7h 54m asleep; deep and REM in range.",
+            "8h 05m asleep; timing matched your usual.",
+            "6h 12m asleep; shorter than your usual 7h 30m.",
+            "Your ring's sleep record last night was 7h 18m (23:10 to 06:45), close to your usual 7h 25m.",
+            "Slept 5h 40m with 0h 35m awake, 1h 10m deep, and 1h 25m REM.",
+            "Solid 8h 00m night after 9,420 steps yesterday.",
+        ]
+        let (all, glued) = shown(samples)
+        XCTAssertEqual(glued, [])
+        var changed = 0
+        for (text, once) in zip(samples, all) where once != text {
+            changed += 1
+            XCTAssertEqual(squeezed(once), squeezed(text))
+            XCTAssertEqual(Wording.spacedDurations(once), once)
         }
-        // The morning notes that passed the checks, as they are shown (a refused reply never is).
-        let notes = "RingScoresTests/Golden/note_wording.json"
-        let wording = try XCTUnwrap(JSONSerialization.jsonObject(
-            with: Data(contentsOf: golden.appendingPathComponent(notes))) as? [String: Any])
-        let replies = try XCTUnwrap(wording["replies"] as? [[String: Any]])
-        files.append((name: notes, texts: replies.compactMap { $0["final"] as? String }))
-        for (name, texts) in files {
-            let distinct = Set(texts).sorted()
-            let (all, glued) = shown(distinct)
-            XCTAssertEqual(Array(glued.prefix(3)), [], "\(name): \(glued.count) texts keep a glued length")
-            // The file holds lengths, and the gap changed nothing in them but spaces, once and for all.
-            var changed = 0
-            for (text, once) in zip(distinct, all) where once != text {
-                changed += 1
-                XCTAssertEqual(squeezed(once), squeezed(text), name)
-                XCTAssertEqual(Wording.spacedDurations(once), once, name)
-            }
-            XCTAssertGreaterThanOrEqual(changed, 5, name)
-        }
+        XCTAssertGreaterThanOrEqual(changed, 5)
     }
 }

@@ -53,9 +53,9 @@ public struct DayBaseline: Equatable, Sendable {
     /// while the C library's pow() may be off in the last bit (Apple's is), and these values are
     /// compared with golden files made on Linux.
     static func stat(_ xs: [Double]) -> BaselineStat? {
-        guard xs.count >= Scores.minBaselineNights, let m = Py.mean(xs) else { return nil }
+        guard xs.count >= Scores.minBaselineNights, let m = ScoreMath.mean(xs) else { return nil }
         let squares = xs.map { ($0 - m) * ($0 - m) }
-        let sd = (Py.sum(squares) / Double(xs.count)).squareRoot()
+        let sd = (ScoreMath.sum(squares) / Double(xs.count)).squareRoot()
         return BaselineStat(mean: m, sd: sd, count: xs.count)
     }
 }

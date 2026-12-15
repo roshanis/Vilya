@@ -593,7 +593,6 @@ def test_a_widget_tap_opens_today_on_its_day():
     assert (".onOpenURL { url in\n"
             "            guard WidgetShare.opensToday(url) else { return }\n"
             "            tab = .today\n"
-            "            if ring.phoneHasData { ring.preferredSource = .ring }\n"
             "            dash.open(day: WidgetShare.requestedDay(url), store: ring.dashboardStore)\n"
             "        }\n") in main
     dash = _code(APP / "DashboardModel.swift")
@@ -979,7 +978,7 @@ def test_no_app_text_glues_a_number_to_its_unit_of_time():
         ("Insights.swift", ': "short night (\\(hm(asleep)) vs 7h+ target)"'),
         ("NoteWording.swift", 'values: NoteValues(bedtime: "23:30", wakeTime: "06:45", nightLength: "7h 15m", '
                               'stepsYesterday: "6,000 steps"),'),
-        ("Scores.swift", '"\\(Py.floorDiv(minutes, 60))h \\(Py.pad2(Py.floorMod(minutes, 60)))m"'),
+        ("Scores.swift", '"\\(ScoreMath.floorDiv(minutes, 60))h \\(ScoreMath.pad2(ScoreMath.floorMod(minutes, 60)))m"'),
     ]
     assert not any("unitGap" in path.read_text(encoding="utf-8") for path in kit_files)   # RingKit has no such name
 
@@ -1033,7 +1032,6 @@ def test_pull_down_syncs_on_every_tab():
     body = re.search(r"enum PullToSync \{\n(.*?)\n\}\n", today, re.S).group(1)
     assert [line.strip() for line in body.splitlines()] == [
         "static func run(summary: SummaryModel, dash: DashboardModel, ring: RingSyncModel) async {",
-        "summary.reload()",
         "dash.reload(store: ring.dashboardStore)",
         "if ring.hasRing { await ring.syncNowAndWait() }",
         "}",
@@ -1573,58 +1571,53 @@ def test_app_and_widget_each_have_a_privacy_manifest():
 
 def test_leftover_temporary_copies_are_removed_only_by_name():
     # The only removal is of names TempCopies.leftovers picks (a prefix and a whole random id), directly in the
-    # app's temporary folder: at launch (both kinds) and before a new copy of the same kind is made.
+    # app's temporary folder: at launch (snapshot + restore + gunzip prefixes) and before a new copy is made.
     code = _code(APP / "TempCopiesOnDisk.swift")
     assert code.count("removeItem(") == 1
     assert "TempCopies.leftovers(in: names, prefixes: prefixes)" in code
-    assert "allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.folderPrefix]" in code
+    assert 'allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.restoreFolderPrefix, "ring-import-gz-"]' in code
     model = _code(APP / "PhoneBackupModel.swift")
     assert _body(model, "init()").count("TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)") == 1
     backup = _function(model, "backUpNow")
     assert (backup.index("removeLeftovers(prefixes: [PhoneBackupFiles.snapshotFolderPrefix])")
             < backup.index("store.writeBackup(day: day)"))
     mac = _code(APP / "MacBackupCopy.swift")
-    assert 'static let folderPrefix = "mac-import-"' in mac
-    assert mac.index("removeLeftovers(prefixes: [folderPrefix])") < mac.index("folderPrefix + UUID().uuidString")
+    assert 'static let restoreFolderPrefix = "phone-restore-"' in mac
+    assert mac.index("removeLeftovers(prefixes: [restoreFolderPrefix])") < mac.index("restoreFolderPrefix + UUID().uuidString")
     calls = [p.name for p in sorted(APP.glob("*.swift")) if "removeLeftovers(" in _code(p)]
     assert calls == ["MacBackupCopy.swift", "PhoneBackupModel.swift", "TempCopiesOnDisk.swift"]
     assert 'PhoneBackupFiles.snapshotFolderPrefix + UUID().uuidString' in _code(APP / "PhoneRingStore.swift")
 
 
 def test_small_files_are_read_with_a_size_limit():
-    # today.json, the backups folder's marker and the cached summary go through CappedRead (1 MB); the cached
-    # summary is a protected file next to ring.db, no longer in UserDefaults.
+    # The backups folder's marker goes through CappedRead (1 MB); SummaryModel no longer reads today.json
+    # or stores summaries in UserDefaults.
     summary = _code(APP / "SummaryModel.swift")
     # The one whole read left is the app's own provisioning profile, inside its bundle.
     assert summary.count("Data(contentsOf:") == 1 and 'withExtension: "mobileprovision"' in summary
     assert "Data(contentsOf:" not in _code(APP / "PhoneBackupFiles.swift")
-    assert summary.count("CappedRead.read(url)") == 1 and "CappedRead.data(url)" in summary
     assert "CappedRead.read(url)" in _function(_code(APP / "PhoneBackupFiles.swift"), "readMarker")
-    assert "defaults.set(data" not in summary
-    assert "RingFolder.file(TodaySummary.fileName)" in summary
-    assert ".completeFileProtectionUntilFirstUserAuthentication" in summary
+    assert "UserDefaults" not in summary
 
 
 def test_ring_folder_is_made_in_one_place_for_these_files():
-    # Application Support/Ring and its protection: RingFolder, as PhoneRingStore.open makes it. The Health ledger,
-    # the gesture test's log and the cached summary use it and make no folder of their own.
+    # Application Support/Ring and its protection: RingFolder, as PhoneRingStore.open makes it. The Health ledger
+    # and the gesture test's log use it and make no folder of their own.
     folder = _code(APP / "RingFolder.swift")
     assert ".applicationSupportDirectory" in folder and 'appendingPathComponent("Ring", isDirectory: true)' in folder
     assert "attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]" in folder
-    for name in ("HealthExportRunner.swift", "GestureTestPage.swift", "SummaryModel.swift"):
+    for name in ("HealthExportRunner.swift", "GestureTestPage.swift"):
         code = _code(APP / name)
         assert "RingFolder." in code, name
         assert "applicationSupportDirectory" not in code and "createDirectory(" not in code, name
 
 
-def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
-    # Codex review of PR 61: an empty or damaged today.json in the file never costs the old good summary.
+def test_the_legacy_mac_today_json_cache_is_gone():
+    # iPhone is the single collector; SummaryModel no longer keeps a today.json bookmark or UserDefaults cache.
     summary = _code(APP / "SummaryModel.swift")
-    move = _body(summary, "static func moveOut(of defaults: UserDefaults, key: String)")
-    assert "CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood)" in move
-    assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
-    # Until the move finishes the old copy is still shown.
-    assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
+    assert "SummaryCache" not in summary
+    assert "folderBookmarkKey" not in summary
+    assert "today.json" not in summary
 def test_last_night_says_when_its_stages_could_not_be_read():
     # vilya #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
     # with some unknown minutes adds the line under the stage totals, and the chart draws only readable spans.
