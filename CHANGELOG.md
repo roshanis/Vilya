@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- Narrow D1 to accepted history replies because the phone does not archive battery and settings packets. R2 now covers clock ordering on iPhone only. The spare Mac sync keeps its ordering test. Clarify daily exports, overnight logging and when the app submits notices. Add tests for corrected history, report names and steps-only syncs.
+
 - Add regression coverage for disabling Steps while the phone checks unlock status, retrying the interrupted export and ensuring Remove cannot send data.
 
 - Flag new or changed binary files in the repository privacy check and omit matched text from failure messages.

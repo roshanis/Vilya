@@ -53,9 +53,10 @@ PRIVACY_SENTENCES = [
     "Your ring data stays in the Roshi Ring app on your iPhone (and on your Mac, if you use the spare Mac sync), "
     "with two exceptions described below, both off unless you switch them on: the phone's backups if you choose a "
     "folder for them, and the copy of sleep and steps to Apple Health on the iPhone.",
-    "Nothing of this leaves the app by itself: the app has no network code (a test checks this). It writes outside "
-    "the app in only two cases, each off unless you turn it on: a backups folder you choose in the Ring tab (Your "
-    "backups), and Apple Health, below.",
+    "The app and widget have no network code.",
+    "Device backups and transfers, iCloud Keychain, Health sync and the provider of a folder you choose "
+    "operate under their own settings.",
+    "Your backups and Apple Health both start off.",
     "Deleting the app deletes all of this from the phone, except what is in the backups folder you chose (the "
     "copies, any temporary copy a save left there, and the marker file) and perhaps the widget's keychain entry, as "
     "above; the ring and the Mac keep their own "
