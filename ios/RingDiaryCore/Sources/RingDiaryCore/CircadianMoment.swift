@@ -1,8 +1,8 @@
 import Foundation
 
-// CircadianMoment: anchors Today and Home Screen widgets to the person's own wake-up time and
-// computed bedtime instead of fixed clock hours (such as 18:00 or 22:30). Pure Foundation rules
-// tested on Linux and Apple; changes no scores, sync rules, or stored readings.
+// CircadianMoment: anchors Today's night sanctuary and evening charge window to the person's own
+// wake-up time and computed bedtime instead of fixed clock hours. Pure Foundation rules tested on
+// Linux and Apple; changes no scores, sync rules, or stored readings.
 
 /// One of the four daily moments of the Today experience, driven by the person's own clock.
 public enum CircadianMoment: String, CaseIterable, Equatable, Sendable {
@@ -32,20 +32,53 @@ public enum CircadianMoment: String, CaseIterable, Equatable, Sendable {
         case .night: return "Resting for the night"
         }
     }
+}
 
-    /// The preferred ordering of Today's 9 card keys (`CardFolding.cards`) for this moment so the
-    /// most relevant cards lead without dropping anything.
-    public var prioritizedCardKeys: [String] {
-        switch self {
-        case .morning:
-            return ["Readiness", "Sleep", "night", "vitals", "Activity", "activity", "day", "timeline", "tags"]
-        case .day:
-            return ["activity", "Activity", "day", "timeline", "Readiness", "Sleep", "night", "vitals", "tags"]
-        case .evening:
-            return ["tags", "night", "activity", "Readiness", "Sleep", "Activity", "vitals", "day", "timeline"]
-        case .night:
-            return ["night", "tags", "Readiness", "Sleep", "vitals", "Activity", "activity", "day", "timeline"]
+/// Top-level presentation choice for Today's body, enforcing Privacy mode (P2) and Check-in-first (V4)
+/// ahead of Night Sanctuary, and keeping Night Sanctuary mutually exclusive with Today's scores and cards.
+public enum TodayCircadianPresentation: String, Equatable, Sendable {
+    /// Privacy mode (P2) covers the entire day view ("Readings hidden").
+    case privacyCovered
+    /// Check-in-first (V4) asks how the user felt first and covers the cards underneath.
+    case checkInWaiting
+    /// Calm Night Sanctuary card only; scores, drift card, and folded cards are hidden until revealed.
+    case nightSanctuary
+    /// Today's full scores and cards (outside night, on a past day, in demo mode, or after tapping reveal).
+    case dayDetails
+}
+
+/// Tracks whether the user revealed Today's details during the current night window, resetting when
+/// the calendar day changes or when the app leaves the active foreground scene.
+public struct NightSanctuaryRevealState: Equatable, Sendable {
+    public private(set) var showNightDetails: Bool
+    public private(set) var revealedDay: String?
+
+    public init(showNightDetails: Bool = false, revealedDay: String? = nil) {
+        self.showNightDetails = showNightDetails
+        self.revealedDay = revealedDay
+    }
+
+    public mutating func reveal(forDay day: String) {
+        showNightDetails = true
+        revealedDay = day
+    }
+
+    public mutating func resetForCalendarDayChange(currentDay: String) {
+        if revealedDay != currentDay {
+            showNightDetails = false
+            revealedDay = nil
         }
+    }
+
+    public mutating func resetOnLeaveActive() {
+        showNightDetails = false
+        revealedDay = nil
+    }
+
+    public func isRevealed(forDay currentDay: String) -> Bool {
+        guard showNightDetails else { return false }
+        guard let revealedDay else { return true }
+        return revealedDay == currentDay
     }
 }
 
@@ -61,6 +94,13 @@ public struct NightSanctuaryState: Equatable, Sendable {
         self.subtitle = subtitle
         self.batteryNote = batteryNote
         self.revealAction = revealAction
+    }
+
+    /// VoiceOver summary when placeholder redaction is active vs normal: suppresses wake-time and
+    /// battery details whenever redacted.
+    public func spokenSummary(redacted: Bool) -> String {
+        if redacted { return title }
+        return [title, subtitle, batteryNote].compactMap { $0 }.joined(separator: " ")
     }
 }
 
@@ -110,27 +150,52 @@ public struct CircadianSchedule: Equatable, Sendable {
         return .evening
     }
 
-    /// Whether `minuteOfDay` falls inside the evening wind-down window `[bedtime - 3h, bedtime]`.
+    /// Whether `minuteOfDay` falls inside the half-open evening wind-down window `[bedtime - 3h, bedtime)`.
     public func isInEveningWindow(_ minuteOfDay: Int) -> Bool {
         let m = Self.wrap(minuteOfDay)
         let sinceWake = Self.wrap(m - wakeMinute)
         let bedSinceWake = Self.wrap(bedtimeMinute - wakeMinute)
         let eveningSinceWake = max(Self.morningLengthMinutes, bedSinceWake - Self.eveningLengthMinutes)
-        return sinceWake >= eveningSinceWake && sinceWake <= bedSinceWake
+        return sinceWake >= eveningSinceWake && sinceWake < bedSinceWake
     }
 
-    /// Calm night-sanctuary copy (no scores, no charts unless requested).
-    public func nightSanctuary(batteryPercent: Int? = nil, isCharging: Bool = false) -> NightSanctuaryState {
+    /// Evaluates which presentation Today should show, keeping Privacy mode (P2) and Check-in-first (V4)
+    /// ahead of Night Sanctuary and ensuring Night Sanctuary and Today's details are mutually exclusive.
+    public func todayPresentation(
+        atMinute minuteOfDay: Int,
+        currentDay: String,
+        isToday: Bool,
+        live: Bool = true,
+        isDemo: Bool = false,
+        privacyMode: Bool = false,
+        checkInWaiting: Bool = false,
+        revealState: NightSanctuaryRevealState
+    ) -> TodayCircadianPresentation {
+        if privacyMode {
+            return .privacyCovered
+        }
+        if isToday && checkInWaiting {
+            return .checkInWaiting
+        }
+        if live && isToday && !isDemo && moment(atMinute: minuteOfDay) == .night && !revealState.isRevealed(forDay: currentDay) {
+            return .nightSanctuary
+        }
+        return .dayDetails
+    }
+
+    /// Calm night-sanctuary copy (no scores, no charts unless requested). Uses neutral wording when live
+    /// charger or Bluetooth link state is unknown (`isCharging` is `nil` or `false`).
+    public func nightSanctuary(batteryPercent: Int? = nil, isCharging: Bool? = nil) -> NightSanctuaryState {
         let wakeClock = AutoSyncPolicy.clock(wakeMinute)
         let subtitle: String
-        if isCharging {
+        if isCharging == true {
             subtitle = "Your ring is charging. Morning begins at \(wakeClock)."
         } else {
-            subtitle = "Your ring is recording. Morning begins at \(wakeClock)."
+            subtitle = "Today's numbers are tucked away for the night. Morning begins at \(wakeClock)."
         }
         let batteryNote: String?
-        if !isCharging, let pct = batteryPercent, pct <= SmartNudgePolicy.lowEveningBatteryPercent {
-            batteryNote = "Ring battery is at \(pct)%. A short charge before sleep helps keep tonight's record."
+        if isCharging != true, let pct = batteryPercent, pct <= SmartNudgePolicy.lowEveningBatteryPercent {
+            batteryNote = "Last synced ring battery was \(pct)%. A short charge before sleep helps keep tonight's record."
         } else {
             batteryNote = nil
         }
@@ -140,24 +205,6 @@ public struct CircadianSchedule: Equatable, Sendable {
             batteryNote: batteryNote,
             revealAction: "Show today's details"
         )
-    }
-
-    /// Pre-computes the upcoming moment-transition `Date`s over the next 24 hours from `now`, so a
-    /// WidgetKit timeline can update at wake-up, day, evening, and bedtime with zero background work.
-    public func widgetTransitionDates(from now: Date, calendar: Calendar = .current) -> [Date] {
-        let boundaries = [wakeMinute, dayStartMinute, eveningStartMinute, bedtimeMinute]
-        let startOfToday = calendar.startOfDay(for: now)
-        var out: [Date] = []
-        for dayOffset in 0...1 {
-            guard let dayStart = calendar.date(byAdding: .day, value: dayOffset, to: startOfToday) else { continue }
-            for minute in boundaries {
-                if let d = calendar.date(byAdding: .minute, value: minute, to: dayStart),
-                   d > now, d.timeIntervalSince(now) <= 86_400 {
-                    out.append(d)
-                }
-            }
-        }
-        return Array(Set(out)).sorted()
     }
 
     private static func wrap(_ m: Int) -> Int {

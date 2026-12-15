@@ -132,6 +132,11 @@ struct SetupView: View {
 struct NightSanctuaryBanner: View {
     let state: NightSanctuaryState
     let onReveal: () -> Void
+    @Environment(\.redactionReasons) private var redactionReasons
+
+    private var isPlaceholderRedacted: Bool {
+        redactionReasons.contains(.placeholder)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
@@ -147,17 +152,21 @@ struct NightSanctuaryBanner: View {
                 .font(DashFont.body)
                 .foregroundStyle(Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(isPlaceholderRedacted)
             if let batteryNote = state.batteryNote {
                 Text(batteryNote)
                     .font(DashFont.caption)
                     .foregroundStyle(Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(isPlaceholderRedacted)
             }
             Button(state.revealAction, action: onReveal)
                 .font(DashFont.caption.weight(.medium))
                 .foregroundStyle(Ink.secondary)
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                .disabled(isPlaceholderRedacted)
+                .accessibilityHidden(isPlaceholderRedacted)
         }
         .dashCard()
     }
@@ -167,7 +176,9 @@ struct NightSanctuaryBanner: View {
 /// across Morning, Day, Evening, and Night without pairing hardware.
 private struct SampleTourSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var moment: CircadianMoment = .morning
+    @State private var showNightDetails = false
     let onSetUpRing: () -> Void
 
     private let data = SampleTour.sample
@@ -186,12 +197,15 @@ private struct SampleTourSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: moment) { _, _ in
+                        showNightDetails = false
+                    }
 
-                    if moment == .night {
+                    if moment == .night && !showNightDetails {
                         NightSanctuaryBanner(
-                            state: schedule.nightSanctuary(batteryPercent: data.battery.percent, isCharging: false)
+                            state: schedule.nightSanctuary(batteryPercent: data.battery.percent)
                         ) {
-                            moment = .morning
+                            showNightDetails = true
                         }
                     } else {
                         tourHero
@@ -200,16 +214,33 @@ private struct SampleTourSheet: View {
 
                     DashCard(title: "Sample week") {
                         VStack(alignment: .leading, spacing: Space.s) {
-                            ForEach(data.days.prefix(4)) { day in
-                                HStack {
-                                    Text(day.label)
-                                        .font(DashFont.body.weight(.medium))
-                                        .foregroundStyle(Ink.primary)
-                                    Spacer()
-                                    Text("Readiness \(day.readiness) · Sleep \(day.sleep) · \(CardFolding.stepsSummary(day.steps) ?? "")")
-                                        .font(DashFont.caption)
-                                        .monospacedDigit()
-                                        .foregroundStyle(Ink.secondary)
+                            ForEach(data.days) { day in
+                                let detail = "Readiness \(day.readiness) · Sleep \(day.sleep) · "
+                                    + "\(DashboardWording.shortDuration(day.asleepMinutes)) · "
+                                    + "\(CardFolding.stepsSummary(day.steps) ?? "")"
+                                if typeSize.isAccessibilitySize {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(day.label)
+                                            .font(DashFont.body.weight(.medium))
+                                            .foregroundStyle(Ink.primary)
+                                        Text(detail)
+                                            .font(DashFont.caption)
+                                            .monospacedDigit()
+                                            .foregroundStyle(Ink.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                } else {
+                                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                                        Text(day.label)
+                                            .font(DashFont.body.weight(.medium))
+                                            .foregroundStyle(Ink.primary)
+                                        Spacer(minLength: Space.s)
+                                        Text(detail)
+                                            .font(DashFont.caption)
+                                            .monospacedDigit()
+                                            .foregroundStyle(Ink.secondary)
+                                            .multilineTextAlignment(.trailing)
+                                    }
                                 }
                             }
                         }
@@ -268,10 +299,18 @@ private struct SampleTourSheet: View {
                 Text(moment.headlinePrompt)
                     .font(DashFont.caption)
                     .foregroundStyle(Ink.secondary)
-                HStack(spacing: Space.xl) {
-                    metricPill("Readiness", value: "\(today.readiness)", color: Metric.readiness)
-                    metricPill("Sleep", value: "\(today.sleep)", color: Metric.sleep)
-                    metricPill("Activity", value: "\(today.activity)", color: Metric.activity)
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        metricPill("Readiness", value: "\(today.readiness)", ink: Metric.readinessInk)
+                        metricPill("Sleep", value: "\(today.sleep)", ink: Metric.sleepInk)
+                        metricPill("Activity", value: "\(today.activity)", ink: Metric.activityInk)
+                    }
+                } else {
+                    HStack(spacing: Space.xl) {
+                        metricPill("Readiness", value: "\(today.readiness)", ink: Metric.readinessInk)
+                        metricPill("Sleep", value: "\(today.sleep)", ink: Metric.sleepInk)
+                        metricPill("Activity", value: "\(today.activity)", ink: Metric.activityInk)
+                    }
                 }
                 Text(moment == .evening
                      ? (AmbientLook.eveningRecap(steps: today.steps, readiness: today.readiness, usual: nil) ?? today.headline)
@@ -285,30 +324,52 @@ private struct SampleTourSheet: View {
 
     private var tourFoldedRows: some View {
         let today = data.today
+        let activityInProgress = moment == .morning || moment == .day
         let summaries: [String: String] = [
             "Readiness": CardFolding.scoreSummary(score: today.readiness, label: Wording.band(today.readiness).rawValue),
             "Sleep": CardFolding.scoreSummary(score: today.sleep, label: Wording.band(today.sleep).rawValue),
-            "Activity": CardFolding.scoreSummary(score: today.activity, label: Wording.band(today.activity).rawValue),
-            "night": CardFolding.nightSummary(asleepMinutes: today.asleepMinutes, inBedMinutes: today.asleepMinutes + 25) ?? "",
+            "Activity": CardFolding.scoreSummary(
+                score: today.activity,
+                label: activityInProgress ? "In progress" : Wording.band(today.activity).rawValue,
+                inProgress: activityInProgress
+            ),
+            "night": CardFolding.nightSummary(asleepMinutes: today.asleepMinutes, inBedMinutes: today.inBedMinutes) ?? "",
             "vitals": CardFolding.vitalsSummary(restingHR: Double(today.restingHR), hrv: Double(today.hrv)) ?? "",
             "activity": CardFolding.stepsSummary(today.steps) ?? "",
-            "day": CardFolding.throughTheDaySummary(stressCount: 24, hrvCount: 16, tempCount: 12) ?? "",
+            "day": CardFolding.throughTheDaySummary(
+                stressCount: today.stressCount,
+                hrvCount: today.hrvCount,
+                tempCount: today.tempCount
+            ) ?? "",
             "timeline": CardFolding.timelineSummary(hasSleep: true, activeHours: today.activeHours) ?? "",
-            "tags": "Ready to tag",
         ]
-        return DashCard(title: "What leads in the \(moment.label.lowercased())") {
+        return DashCard(title: "Today's cards") {
             VStack(alignment: .leading, spacing: Space.s) {
-                ForEach(moment.prioritizedCardKeys.prefix(4), id: \.self) { key in
-                    HStack {
-                        Text(CardFolding.title(key))
-                            .font(DashFont.body)
-                            .foregroundStyle(Ink.primary)
-                        Spacer()
-                        if let summary = summaries[key], !summary.isEmpty {
-                            Text(summary)
-                                .font(DashFont.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(Ink.secondary)
+                ForEach(CardFolding.cards, id: \.key) { item in
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title)
+                                .font(DashFont.body.weight(.medium))
+                                .foregroundStyle(Ink.primary)
+                            if let summary = summaries[item.key], !summary.isEmpty {
+                                Text(summary)
+                                    .font(DashFont.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Ink.secondary)
+                            }
+                        }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                            Text(item.title)
+                                .font(DashFont.body)
+                                .foregroundStyle(Ink.primary)
+                            Spacer(minLength: Space.s)
+                            if let summary = summaries[item.key], !summary.isEmpty {
+                                Text(summary)
+                                    .font(DashFont.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Ink.secondary)
+                            }
                         }
                     }
                 }
@@ -316,15 +377,16 @@ private struct SampleTourSheet: View {
         }
     }
 
-    private func metricPill(_ title: String, value: String, color: Color) -> some View {
+    private func metricPill(_ title: String, value: String, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
                 .font(.title2.bold())
                 .monospacedDigit()
-                .foregroundStyle(color)
+                .foregroundStyle(ink)
             Text(title)
                 .font(DashFont.caption)
                 .foregroundStyle(Ink.secondary)
         }
+        .accessibilityElement(children: .combine)
     }
 }

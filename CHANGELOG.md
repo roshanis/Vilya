@@ -6,10 +6,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Added
 
-- Circadian Today experience, folded card headlines, and first-launch sample tour:
-  - Added personal-clock `CircadianMoment` and `CircadianSchedule` (`CircadianMoment.swift`), dividing the day into Morning, Day, Evening, and Night from the user's own wake-up time and sleep need (`TonightBedtime.minute`) instead of hardcoded 18:00 / 22:30 boundaries, with midnight-wrapping schedule logic, calm `NightSanctuaryBanner` ("Resting for the night"), and evening charge-window evaluation.
-  - Added at-a-glance folded headlines (`CardFolding.nightSummary`, `vitalsSummary`, `throughTheDaySummary`, `timelineSummary`) wired into `TodayView.swift` so Last night, Readings, Through the day, and Daily timeline show concise summaries without unfolding.
-  - Added an interactive **"Look around with sample data"** tour on `SetupView.swift` backed by self-consistent synthetic data (`SampleTour.swift`) available on real iPhones (not just Simulator builds), and moved the Mac backups folder option under `"More options"`.
+- Personal-clock Night Sanctuary, evening charge window, folded card headlines, and first-launch sample tour in Raavu:
+  - Added `CircadianMoment`, `CircadianSchedule`, `TodayCircadianPresentation`, and `NightSanctuaryRevealState` (`CircadianMoment.swift`), dividing the day into Morning, Day, Evening, and Night from the user's wake-up time and sleep need (`TonightBedtime.minute`). Driven live by `TimelineView(.everyMinute)` inside `TodayView.swift` (behind Privacy mode and **Check in before the score**), Today shows a quiet `NightSanctuaryBanner` ("Resting for the night", with neutral last-synced battery wording) in place of Today's scores and cards during the night window until "Show today's details" is tapped, resetting on a new calendar day or when leaving the active scene, and passes `CircadianSchedule` directly into `SmartNudgePolicy.evaluate` with a half-open evening window `[bedtime - 3 h, bedtime)`.
+  - Added folded headlines (`CardFolding.nightSummary`, `vitalsSummary` with finite-number guards, `throughTheDaySummary` honouring **Hide stress**, and `timelineSummary`) wired into `TodayView.swift` for Last night, Readings, Through the day, and Daily timeline.
+  - Added an interactive **"Look around with sample data"** tour on `SetupView.swift` backed by synthetic data (`SampleTour.swift`) available on real iPhones without pairing hardware, previewing Today's fixed card order across Morning, Day, Evening, and Night with accessible ink tokens (`Metric.readinessInk`, `Metric.sleepInk`, `Metric.activityInk`), `Wording.unitGap` durations, and Accessibility Dynamic Type stacking, and moved `"Use my Mac's backups folder"` under `"More options"`.
 
 ## 0.3.0 - 2026-12-15
 

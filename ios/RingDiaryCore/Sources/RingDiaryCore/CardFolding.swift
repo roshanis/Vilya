@@ -66,8 +66,12 @@ public enum CardFolding {
     /// Readings card's folded value: "51 bpm · 44 ms", or whichever overnight reading exists.
     public static func vitalsSummary(restingHR: Double?, hrv: Double?) -> String? {
         var parts: [String] = []
-        if let rhr = restingHR, rhr > 0 { parts.append("\(Int(rhr.rounded())) bpm") }
-        if let h = hrv, h > 0 { parts.append("\(Int(h.rounded())) ms") }
+        if let rhr = restingHR, rhr.isFinite, rhr > 0, rhr < Double(Int.max) {
+            parts.append("\(Int(rhr.rounded())) bpm")
+        }
+        if let h = hrv, h.isFinite, h > 0, h < Double(Int.max) {
+            parts.append("\(Int(h.rounded())) ms")
+        }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

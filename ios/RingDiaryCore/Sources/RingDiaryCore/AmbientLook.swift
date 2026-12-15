@@ -40,10 +40,7 @@ public enum AmbientLook {
     /// - Parameters:
     ///   - standing: where the day's Readiness stands next to the usual; nil when there is none yet.
     ///   - minuteOfDay: the clock now, for today's page only; nil for any other day.
-    ///   - eveningMinute: minute of day when the evening look begins (defaults to `AmbientLook.eveningMinute`;
-    ///     pass `CircadianSchedule.eveningStartMinute` to follow the person's own bedtime).
-    public static func mood(look: Look, standing: UsualComparison.Standing?, minuteOfDay: Int?,
-                            eveningMinute: Int = AmbientLook.eveningMinute) -> Mood? {
+    public static func mood(look: Look, standing: UsualComparison.Standing?, minuteOfDay: Int?) -> Mood? {
         guard look == .ambient else { return nil }
         if let minuteOfDay, minuteOfDay >= eveningMinute { return .evening }
         switch standing {
