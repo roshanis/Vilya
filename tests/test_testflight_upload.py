@@ -127,7 +127,7 @@ def test_build_only_archives_release_and_exports_without_uploading(repo):
     _local(repo[0])
     out = _run(repo)
     assert out.returncode == 0, out.stderr
-    assert "BUILT, NOT UPLOADED: Roshi Ring 0.3.0" in out.stdout
+    assert "BUILT, NOT UPLOADED: app 0.3.0" in out.stdout
     archive, export = _calls(repo)
     assert archive.startswith("archive ") and "-configuration Release" in archive
     assert "-allowProvisioningUpdates" in archive and "SWIFT_ACTIVE_COMPILATION_CONDITIONS" not in archive
@@ -144,7 +144,7 @@ def test_upload_only_with_the_upload_option(repo):
     _local(repo[0])
     out = _run(repo, "--upload")
     assert out.returncode == 0, out.stderr
-    assert "UPLOADED: Roshi Ring 0.3.0" in out.stdout
+    assert "UPLOADED: app 0.3.0" in out.stdout
     assert plistlib.loads((repo[2] / "ExportOptions.plist").read_bytes())["destination"] == "upload"
 
 

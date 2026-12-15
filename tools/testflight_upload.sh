@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Roshi Ring for TestFlight on a Mac, and upload it only when asked.
+# Build the iPhone app for TestFlight on a Mac, and upload it only when asked.
 #
 #     tools/testflight_upload.sh            # checks and builds; uploads nothing
 #     tools/testflight_upload.sh --upload   # the same, then sends the build to App Store Connect
@@ -70,7 +70,7 @@ SHA="$(git rev-parse --short HEAD)"
 
 BUILD="$(date -u +%Y%m%d%H%M)"
 TMP="${TMPDIR:-/tmp}"
-WORK="$(mktemp -d "${TMP%/}/roshi-testflight-$BUILD.XXXXXX")"
+WORK="$(mktemp -d "${TMP%/}/app-testflight-$BUILD.XXXXXX")"
 git archive HEAD | tar -x -C "$WORK"
 cp "$LOCAL" "$WORK/ios/RingDiary/Config/Local.xcconfig"
 
@@ -81,11 +81,11 @@ if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-echo "Building Roshi Ring $VERSION ($BUILD) from main $SHA, bundle id $BUNDLE, in $WORK"
+echo "Building the app $VERSION ($BUILD) from main $SHA, bundle id $BUNDLE, in $WORK"
 cd "$WORK/ios/RingDiary"
 # No extra compilation conditions: a TestFlight build never carries a test flag.
 xcodebuild archive -project RingDiary.xcodeproj -scheme RingDiary -configuration Release \
-  -destination 'generic/platform=iOS' -archivePath "$WORK/RoshiRing.xcarchive" \
+  -destination 'generic/platform=iOS' -archivePath "$WORK/App.xcarchive" \
   -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" > "$WORK/archive.log" 2>&1 || {
   tail -30 "$WORK/archive.log" | sed "s/$TEAM/X/g" >&2
   echo "The archive failed. Full log: $WORK/archive.log" >&2
@@ -114,7 +114,7 @@ cat > "$WORK/ExportOptions.plist" <<EOF
 </plist>
 EOF
 
-xcodebuild -exportArchive -archivePath "$WORK/RoshiRing.xcarchive" \
+xcodebuild -exportArchive -archivePath "$WORK/App.xcarchive" \
   -exportOptionsPlist "$WORK/ExportOptions.plist" -exportPath "$WORK/export" \
   -allowProvisioningUpdates > "$WORK/export.log" 2>&1 || {
   tail -30 "$WORK/export.log" | sed "s/$TEAM/X/g" >&2
@@ -123,8 +123,8 @@ xcodebuild -exportArchive -archivePath "$WORK/RoshiRing.xcarchive" \
 }
 
 if [ "$UPLOAD" = yes ]; then
-  echo "UPLOADED: Roshi Ring $VERSION ($BUILD), main $SHA. Apple processes it in 5 to 30 minutes."
+  echo "UPLOADED: app $VERSION ($BUILD), main $SHA. Apple processes it in 5 to 30 minutes."
 else
-  echo "BUILT, NOT UPLOADED: Roshi Ring $VERSION ($BUILD), main $SHA, in $WORK/export."
+  echo "BUILT, NOT UPLOADED: app $VERSION ($BUILD), main $SHA, in $WORK/export."
   echo "Run again with --upload to send a build to TestFlight."
 fi
