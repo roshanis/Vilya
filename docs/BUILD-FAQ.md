@@ -4,7 +4,7 @@ Questions people ask about the app and how it was built, with short answers. Num
 
 ## The ring and the app
 
-**Is it Roshi Ring or Vilya?** The name isn't decided yet. I call it Roshi Ring. The code repo is called Vilya.
+**What is the app called?** Raavu.
 
 **Which ring?** A Colmi R09, about $35. No screen. It records heart rate, HRV, SpO2, skin temperature, steps and sleep. The app reads up to 7 days of history over Bluetooth.
 
@@ -12,7 +12,9 @@ Questions people ask about the app and how it was built, with short answers. Num
 
 **What does the app do?** Readiness, Sleep and Activity scores out of 100, each with a one-line reason. Sleep stages, sleep debt, and 7 and 30 day trends against your own normal. Also a widget, Apple Health export, a signal meter to find the ring, backups, and a notice when 3 nights in a row are off your usual.
 
-**What's the guiding principle?** Compare each person with their own history. Resting heart rate, HRV, skin temperature and sleep timing are measured against your own usual. The Sleep score's 7 to 9 hours and the 10,000 steps are still fixed targets. With a cheap sensor, the change from your normal is more useful than the raw number.
+**How should Raavu feel to use?** You should be able to check your readings and put your phone away. The [core design principles](ARCHITECTURE.md#core-design-principles) rule out using anxiety to keep you in the app or bring you back.
+
+**How does Raavu compare readings?** It compares each person with their own history. Resting heart rate, HRV, skin temperature and sleep timing are measured against your own usual. The Sleep score's 7 to 9 hours and the 10,000 steps are still fixed targets. With a cheap sensor, the change from your normal is more useful than the raw number.
 
 **How does the phone talk to the ring?** Bluetooth Low Energy. The ring uses two Bluetooth message formats: short fixed-size commands, and longer variable-length requests and replies for history. The format isn't officially published. We used public protocol notes and our own tests, and wrote it up in `docs/PROTOCOL.md`.
 
@@ -74,9 +76,9 @@ The $99 a year developer account would make the signature last a year.
 - The phone and the Mac give the same numbers.
 - The nudge needs 3 off nights in a row, and at least 2 readings off on the same night.
 
-**How are promises checked?** By tests: some run on thousands of random made-up months, with missing nights, zeros and silly numbers, and some use fixed examples on both sides of each threshold. A few promises are still waiting for their tests, and `docs/PROMISES.md` lists which. If a change breaks a tested promise, the test fails and the change can't merge. The AI tools are told they can't weaken or delete a promise test. Changing a promise needs my OK.
+**How are promises checked?** By tests: some run on thousands of random made-up months, with missing nights, zeros and silly numbers, and some use fixed examples on both sides of each threshold. The test map in `docs/PROMISES.md` links each rule to its checks and lists separate device checks for VoiceOver, widget refresh and notifications. If a change breaks a tested promise, the test fails and the change can't merge. The AI tools are told they can't weaken or delete a promise test. Changing a promise needs my OK.
 
-**Why principles?** As the code base got bigger I started using Antigravity and Codex besides Claude. I needed rules between the three agents. So I set up `AGENTS.md` and the principles. Any change has to fit the principles and cannot clash with them. The topics: compare with your own history, privacy, scores that are 0 to 100 or blank, a careful nudge, keep every reading, and only approved commands to the ring.
+**Why principles?** As the code base got bigger I started using Antigravity and Codex besides Claude. I needed rules between the three agents. So I set up `AGENTS.md` and the principles. Any change has to fit the principles and cannot clash with them. The principles cover autonomy and psychological well-being, comparisons with your own history, privacy, scores from 0 to 100 or blank, careful nudges, keeping every reading, and sending only approved commands to the ring.
 
 **How much space does the data take?** The ring's readings are in one SQLite database on the phone. On a year of made-up sample data that database's readings came to about 4 MB, about 39 bytes a reading. So 10 years of readings is about 40 MB. The saved raw replies from the ring add to that. Some things are kept in separate small files, not in that database: daily tags, morning check-ins, experiments, and the record of what was sent to Apple Health. So a copy of the database alone does not bring those back. `docs/PRIVACY.md` lists every file.
 
@@ -124,7 +126,7 @@ The biggest one: for 2 days the ring would not connect. We were working with the
 
 **What did it cost?** The ring was about $35. Apple's developer account is $99 a year once I move off the free Apple ID.
 
-**Is it open source?** Yes, MIT, at github.com/roshanis/vilya. Pull requests are welcome. See `CONTRIBUTING.md`.
+**Is it open source?** Yes, MIT, at github.com/roshanis/raavu. Pull requests are welcome. See `CONTRIBUTING.md`.
 
 **What was added last?** A report for your doctor: pick 30, 60 or 90 days and the phone makes a PDF and a FHIR file (the standard format for health records).
 
@@ -132,7 +134,7 @@ The biggest one: for 2 days the ring would not connect. We were working with the
 
 - TestFlight for friends and family.
 - Counting reps (squats, push-ups) from the ring's motion sensor.
-- A way to ask questions about your own data, using your own API key.
+- A way to ask questions about your data entirely on your phone, following the [on-device AI principles](ARCHITECTURE.md#on-device-ai-principles).
 - An accuracy check against a chest strap, with the results published.
 - Ring gestures as a remote: snooze, timer, quick log.
 - A bedside orb: a small round screen that shows readiness as a colour.

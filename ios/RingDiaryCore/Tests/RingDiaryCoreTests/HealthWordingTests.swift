@@ -47,40 +47,40 @@ final class HealthWordingTests: XCTestCase {
                        + "you turn this on, and nothing is read from Health.")
         XCTAssertEqual(HealthWording.footerOn,
                        "Sends each night's sleep stages and the ring's steps for every 15 minutes to Health on this "
-                       + "iPhone, for the last 30 days and from now on. It sends while Roshi Ring is open, so Health "
+                       + "iPhone, for the last 30 days and from now on. It sends while Raavu is open, so Health "
                        + "shows new data after you open the app. Health may keep a copy in your iCloud, as your "
                        + "Health settings say.")
         XCTAssertEqual(HealthWording.stepsNoteTitle, "Steps in Health")
         XCTAssertEqual(HealthWording.stepsNoteBody,
                        "Health also counts steps from your Apple Watch and iPhone. When more than one counted at the "
-                       + "same time, Health uses the one higher in its list, and Roshi Ring starts at the top. To keep "
+                       + "same time, Health uses the one higher in its list, and Raavu starts at the top. To keep "
                        + "your Watch's or iPhone's count first, open Health, tap Browse, then Activity, then Steps, "
-                       + "then Data Sources & Access, tap Edit and drag Apple Watch or iPhone above Roshi Ring. The "
+                       + "then Data Sources & Access, tap Edit and drag Apple Watch or iPhone above Raavu. The "
                        + "ring's steps then count mostly for times the others counted none. If you want only sleep "
                        + "in Health, leave Steps off on the next screen.")
         XCTAssertEqual(HealthWording.stepsNoteContinue, "Continue")
         XCTAssertEqual(HealthWording.stepsNoteCancel, "Cancel")
         XCTAssertEqual(HealthWording.aboutStepsLabel, "About steps in Health")
-        XCTAssertEqual(HealthWording.notSentYet, "Not sent yet. It sends the next time you open Roshi Ring.")
+        XCTAssertEqual(HealthWording.notSentYet, "Not sent yet. It sends the next time you open Raavu.")
         XCTAssertEqual(HealthWording.sendingNow, "Sending to Health\u{2026}")
         XCTAssertEqual(HealthWording.notAllowed,
-                       "Health didn't allow Roshi Ring to write sleep or steps. You can change that in the Health "
-                       + "app: tap your picture, then Apps, then Roshi Ring.")
+                       "Health didn't allow Raavu to write sleep or steps. You can change that in the Health "
+                       + "app: tap your picture, then Apps, then Raavu.")
         XCTAssertEqual(HealthWording.failed,
-                       "Couldn't send to Health this time. It tries again the next time you open Roshi Ring.")
-        XCTAssertEqual(HealthWording.removeButton, "Remove what Roshi Ring sent to Health")
+                       "Couldn't send to Health this time. It tries again the next time you open Raavu.")
+        XCTAssertEqual(HealthWording.removeButton, "Remove what Raavu sent to Health")
         XCTAssertEqual(HealthWording.removeConfirmTitle, "Remove from Health?")
         XCTAssertEqual(HealthWording.removeConfirmMessage,
-                       "This removes the sleep and steps Roshi Ring sent to the Health app on this iPhone, and stops "
-                       + "sending. Your ring's data in Roshi Ring stays.")
+                       "This removes the sleep and steps Raavu sent to the Health app on this iPhone, and stops "
+                       + "sending. Your ring's data in Raavu stays.")
         XCTAssertEqual(HealthWording.removeConfirmButton, "Remove")
         XCTAssertEqual(HealthWording.removeCancelButton, "Cancel")
         XCTAssertEqual(HealthWording.updateUsage,
-                       "Roshi Ring writes your ring's sleep and steps to the Health app on this iPhone, only after "
+                       "Raavu writes your ring's sleep and steps to the Health app on this iPhone, only after "
                        + "you turn this on in the Ring tab.")
-        XCTAssertEqual(HealthWording.shareUsage, "Roshi Ring doesn't read anything from Health.")
+        XCTAssertEqual(HealthWording.shareUsage, "Raavu doesn't read anything from Health.")
         XCTAssertEqual(HealthWording.aboutSentence,
-                       "If you turn on Apple Health, Roshi Ring also writes sleep and steps to the Health app on this iPhone.")
+                       "If you turn on Apple Health, Raavu also writes sleep and steps to the Health app on this iPhone.")
         XCTAssertEqual(HealthWording.notAvailable, "Apple Health isn't available on this device.")
     }
 
@@ -113,15 +113,15 @@ final class HealthWordingTests: XCTestCase {
     func testRemoveLimitLine() {
         // Added in part 3b: what Remove cannot delete, and how to remove it in Health (design 3.9).
         XCTAssertEqual(HealthWording.removeLimit,
-                       "Roshi Ring can only remove what Health still lets it write. To remove the rest, allow it "
-                       + "again in the Health app (tap your picture, then Apps, then Roshi Ring) and tap Remove, or "
+                       "Raavu can only remove what Health still lets it write. To remove the rest, allow it "
+                       + "again in the Health app (tap your picture, then Apps, then Raavu) and tap Remove, or "
                        + "delete it in Health.")
     }
 
     func testNotSentYet() {
         XCTAssertEqual(HealthWording.sentLine(lastRun: nil, now: date("2026-11-18T20:00:00Z"),
                                               calendar: calendar("America/Chicago"), locale: gb),
-                       "Not sent yet. It sends the next time you open Roshi Ring.")
+                       "Not sent yet. It sends the next time you open Raavu.")
     }
 
     func testSentTodayShowsTheTimeOnly() {
@@ -222,6 +222,42 @@ final class HealthWordingTests: XCTestCase {
 
     func testStepsNoteNamesWatchOrIPhone() {
         XCTAssertTrue(HealthWording.stepsNoteBody.contains("Apple Watch or iPhone"))
+    }
+
+    func test_W1_wellnessWordingAcrossGeneratedLinesAndFallbacks() throws {
+        var lines = allTexts + DoctorReportWording.all + MorningFeeling.allCases.map(\.label)
+        lines += [DriftNotice.title, DriftNotice.body, DriftNotice.footer, CheckInFirst.prompt,
+                  CheckInFirst.waitingLine, CheckInFirst.spokenCovered, CheckInFirst.skip,
+                  WeekReviewWording.waiting, WeekReviewWording.caption, WeekReminder.body]
+        for n in 0..<WeekReview.minWeekDays { lines.append(WeekReviewWording.notEnough(daysWithData: n)) }
+        for availability in [AppleModelAvailability.needsNewerSystem, .deviceNotEligible, .notEnabled,
+                             .notReady, .unknown, .available] {
+            for reason in AppleNoteState.modelReasons.union(["unknown_reason", "ok"]) {
+                let text = try XCTUnwrap(AppleNoteTexts.status(availability: availability, switchOn: true,
+                                                               lastReason: reason))
+                XCTAssertFalse(text.contains("unknown_reason"))
+                lines.append(text)
+            }
+        }
+        let readings = [nil, 1.0, 2.0, 3.0, 4.0, 5.0].map {
+            OvernightChange.Reading(value: $0, usual: 2.0...4.0)
+        }
+        for hr in readings {
+            for hrv in readings {
+                for temp in readings {
+                    if let text = OvernightChange.sentence(day: "2026-11-17", asleepMinutes: nil, nights: [],
+                                                           restingHR: hr, hrv: hrv, temperature: temp) {
+                        lines.append(text)
+                    }
+                }
+            }
+        }
+        let banned = try NSRegularExpression(pattern:
+            #"(?i)\b(diag[n]os\w*|disease\w*|illness\w*|ill|sick\w*|infect\w*|fever|covid|flu|treat\w*|symptom\w*|abnormal)\b"#)
+        for text in lines {
+            XCTAssertFalse(text.isEmpty)
+            XCTAssertNil(banned.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), text)
+        }
     }
 
     func testWellnessWordingOnly() {

@@ -29,19 +29,66 @@ def test_the_switch_is_the_only_control():
     assert 'Toggle("Privacy mode", isOn: $privacyMode)' in ring
     assert "@AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false" in ring
     # The note under Display says what it covers and where to turn it off.
-    assert "Privacy mode: covers the scores and readings on Today and Trends until you turn it off here." in ring
+    assert "Privacy mode: hides the scores and readings on Today, Trends, the doctor report and the widget until you turn it off here." in ring
+    # Switching it tells the sync model, which writes the widget's entry again at once (P2).
+    assert "ring.privacyModeChanged()" in ring
 
 
 def test_both_pages_still_cover_their_numbers():
+    """Promise P2: the readings are replaced by the cover (not drawn at all), not only redacted, so charts,
+    colours, explainers and VoiceOver labels go with them."""
     today = _read("TodayView.swift")
     trends = _read("TrendsScreen.swift")
     for text in (today, trends):
         assert "@AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false" in text
-    assert today.count("privacyMode") >= 5
-    assert trends.count(".redacted(reason: privacyMode ? .placeholder : [])") == 2
+        assert ".redacted(reason: privacyMode" not in text
+        assert "privacyMode ||" not in text
+    # Today: the day's cards, the short summary and the Mac summary; Trends: last week and the charts.
+    assert today.count(".privacyCover(privacyMode)") == 4
+    assert trends.count(".privacyCover(privacyMode)") == 2
+    # A covered week is not marked as read.
+    assert "guard !privacyMode, let week = dash.week" in trends
 
 
 def test_docs_say_where_the_switch_is():
     assert "Ring tab > Display > Privacy mode" in (HERE / "docs" / "IPHONE.md").read_text(encoding="utf-8")
     assert "no button on Today or Trends" in (HERE / "README.md").read_text(encoding="utf-8")
     assert "eye button is gone" in (HERE / "CHANGELOG.md").read_text(encoding="utf-8")
+
+
+def test_the_dimmed_previous_day_is_covered_too():
+    """While the next day is read, the previous day stays dimmed in place: Privacy mode covers it as well."""
+    today = _read("TodayView.swift")
+    assert ("dayCards(previous, today: index.today, proxy: proxy, live: false)\n"
+            "                    .privacyCover(privacyMode)") in today
+
+
+def test_the_report_preview_on_the_ring_tab_is_covered_and_sharing_waits():
+    """Codex's review of PR 109: the doctor report's preview (Ring tab) showed averages in Privacy mode."""
+    page = _read("DoctorReportPage.swift")
+    assert "@AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false" in page
+    assert "preview\n                        .privacyCover(privacyMode)" in page
+    assert ".disabled(!report.canShare || privacyMode)" in page
+    assert ".disabled(!report.canShare || report.makingData || privacyMode)" in page
+    assert "DoctorReportWording.privacyFooter" in page
+
+
+def test_a_failed_hidden_widget_write_is_handled():
+    """Codex's review of PR 109: a refused write must not leave the old scores on the widget."""
+    pub = _read("WidgetPublisher.swift")
+    assert "WidgetWrite.publish(snapshot, previous: current()" in pub
+    assert "SecItemDelete(WidgetKeychain.query as CFDictionary)" in pub
+    sync = _read("RingSyncModel.swift")
+    assert "if WidgetPublisher.hiddenWritePending { publishWidget() }" in sync
+
+
+def test_the_ring_tab_warns_when_the_widget_may_still_show_old_scores():
+    """Codex's second review of PR 109: if the widget's entry can be neither replaced nor removed, the switch
+    must not quietly promise the widget is hidden."""
+    ring = _read("RingScreen.swift")
+    assert "if privacyMode && ring.widgetMayShowOldScores {" in ring
+    assert 'Label(WidgetWrite.oldScoresWarning, systemImage: "exclamationmark.triangle")' in ring
+    assert '.accessibilityLabel("Warning. " + WidgetWrite.oldScoresWarning)' in ring
+    sync = _read("RingSyncModel.swift")
+    assert "@Published private(set) var widgetMayShowOldScores = false" in sync
+    assert "widgetMayShowOldScores = hidden && WidgetWrite.widgetMayShowOldScores(outcome)" in sync

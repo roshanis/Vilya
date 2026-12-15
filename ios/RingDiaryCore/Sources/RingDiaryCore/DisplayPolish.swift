@@ -23,6 +23,24 @@ public enum UnitSystem: String, CaseIterable, Codable, Sendable {
 /// Shared AppStorage keys for display-only preferences on this iPhone.
 public enum DisplayPreferences {
     public static let privacyModeKey = "display.privacy-mode"
+
+    /// What stands in place of the readings while Privacy mode is on (promise P2). The readings are not
+    /// drawn at all, so no number, chart, ring, colour, animation, explainer or VoiceOver label can show
+    /// them; the cover has no number in it. Nil when Privacy mode is off. (From Codex's PR 71.)
+    public static func privacyCover(enabled: Bool) -> PrivacyCover? {
+        enabled ? PrivacyCover() : nil
+    }
+}
+
+/// The cover shown in place of the readings while Privacy mode is on.
+public struct PrivacyCover: Equatable, Sendable {
+    public let title = "Readings hidden"
+    public let detail = "Privacy mode is on. Turn it off in Ring > Display to see your readings."
+    public let symbol = "eye.slash"
+    public init() {}
+}
+
+extension DisplayPreferences {
     public static let compactDashboardKey = "display.compact-dashboard"
     public static let hideStressKey = "display.hide-stress"
     public static let hideCaloriesKey = "display.hide-calories"

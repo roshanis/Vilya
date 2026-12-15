@@ -1,6 +1,6 @@
 import Foundation
 
-// WellnessInsights: three local-only, deterministic wellness summaries built over data Vilya already
+// WellnessInsights: three local-only, deterministic wellness summaries built over data Raavu already
 // records on-device:
 // 1. DataCoverageCalendar: 7-day measurement quality matrix (Sleep, HR, HRV, Steps, Temp) with tap details.
 // 2. StepPaceComparison: time-of-day step pace vs. usual weekday/weekend pace + end-of-day estimate.

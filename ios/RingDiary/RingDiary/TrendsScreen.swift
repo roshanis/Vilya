@@ -29,7 +29,8 @@ struct TrendsScreen: View {
 
     /// The week end while the card shows its rows (the week is ready and has enough days), else nil.
     private var shownWeek: String? {
-        guard let week = dash.week, week.enoughDays, ring.weekSettled(week.weekEnd) else { return nil }
+        // Covered by Privacy mode, the week's rows are not shown, so the week is not marked as read (P2).
+        guard !privacyMode, let week = dash.week, week.enoughDays, ring.weekSettled(week.weekEnd) else { return nil }
         return week.weekEnd
     }
 
@@ -61,7 +62,7 @@ struct TrendsScreen: View {
                             WeekReviewCard(review: week, settled: ring.weekSettled(week.weekEnd),
                                            openMore: model.isDemo ? (model.demoScreen == "trends-week"
                                                || model.demoScreen == "trends-week-more") : nil)
-                                .redacted(reason: privacyMode ? .placeholder : [])
+                                .privacyCover(privacyMode)
                         }
                         if let index = dash.index {
                             Picker("Range", selection: $range) {
@@ -70,7 +71,7 @@ struct TrendsScreen: View {
                             }
                             .pickerStyle(.segmented)
                             content(index)
-                                .redacted(reason: privacyMode ? .placeholder : [])
+                                .privacyCover(privacyMode)
                         } else if dash.failed {
                             DashCard(title: "Trends") {
                                 EmptyState(TodayView.readFailed, symbol: "chart.line.uptrend.xyaxis")

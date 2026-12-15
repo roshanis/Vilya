@@ -12,10 +12,10 @@
 //   day (compressed or legacy ".db"), or only its iCloud stand-in, is left as it is and nothing is
 //   written ("today taken").
 // - When the folder already has this install's newest backup with the exact same verified database
-//   SHA-256 (`contentSHA256`) and matching file size on disk, no duplicate file is written
+//   SHA-256 (`contentSHA256`) and verified file digest, no duplicate file is written
 //   (`skippedUnchanged = true`).
 // - The copy is written under a temporary name (".ring-phone-YYYY-MM-DD.db.gz.tmp", or the next free
-//   one of `PhoneBackupName.tempNames`), its size is checked, and only then is it renamed into place
+//   one of `PhoneBackupName.tempNames`), its size and digest are checked, and only then is it renamed into place
 //   (or swapped with this install's own file of that day). A cut-off write leaves only the temporary
 //   name, never a half file under the real name.
 // - Nothing is ever removed from the folder: `PhoneBackupFolderAccess` has no way to remove a file.
@@ -44,6 +44,8 @@ public protocol PhoneBackupFolderAccess {
     func replace(_ name: String, with from: String) throws
     /// The size of the folder's file `name` in bytes.
     func size(of name: String) throws -> Int64
+    /// Re-read the file from the chosen folder. A listing alone cannot detect changed bytes.
+    func digest(of name: String) throws -> String
 }
 
 /// Why a backup was not saved, or why a chosen folder cannot be used.
@@ -105,6 +107,11 @@ public struct PhoneBackupSaved: Hashable, Sendable {
 }
 
 public enum PhoneBackupSave {
+    /// Stream the file at the URL supplied by the folder coordinator.
+    public static func fileDigest(at url: URL) throws -> String {
+        try RingSHA256.hex(fileAtPath: url.path)
+    }
+
     /// What a backup of `day` would do in a folder with this listing and marker, or why it cannot run.
     /// Pure. `newFolder` is the folder number to use when the folder has no marker yet.
     public static func plan(listing: [ListedBackup], marker: PhoneBackupFolder.MarkerRead, owner: String,
@@ -159,7 +166,7 @@ public enum PhoneBackupSave {
     /// Saves `copy` (a checked snapshot, `RingDatabase.writeBackup`) as the backup of `day` in the folder.
     /// The folder is listed and checked again first. `newFolder` is a new random folder number, used
     /// only when the folder has no marker yet. When `skipIfUnchanged` is true and the folder already
-    /// holds this install's newest backup with the exact same `contentSHA256` and matching size, no
+    /// holds this install's newest backup with the exact same `contentSHA256` and verified file digest, no
     /// duplicate copy is written.
     public static func save(_ copy: PhoneBackupCopy, day: RingDay, into access: PhoneBackupFolderAccess,
                             owner: String, written: [WrittenCopy],
@@ -179,10 +186,12 @@ public enum PhoneBackupSave {
         if skipIfUnchanged, plan.markerToWrite == nil, !copy.contentSHA256.isEmpty,
            let latest = written.filter({ $0.folder == plan.folder }).max(by: { $0.day < $1.day }),
            latest.contentSHA256 == copy.contentSHA256,
+           let digest = latest.fileSHA256, !digest.isEmpty,
            let latestDay = RingDay(iso: latest.day) {
             let latestName = PhoneBackupName(day: latestDay, compressed: true)
             if PhoneBackupRetention.isOwnCopy(name: latestName, listing: listing, written: written,
-                                              folder: plan.folder) {
+                                              folder: plan.folder),
+               (try? access.digest(of: latestName.fileName)) == digest {
                 return .success(PhoneBackupSaved(written: latest, wroteMarker: false,
                                                  replacedOwnCopy: false, skippedUnchanged: true))
             }
@@ -205,7 +214,8 @@ public enum PhoneBackupSave {
 
         do {
             try access.copy(localFile: copy.path, to: temp)
-            guard try access.size(of: temp) == copy.bytes else { return .failure(.notSaved) }
+            guard try access.size(of: temp) == copy.bytes,
+                  try access.digest(of: temp) == copy.sha256 else { return .failure(.notSaved) }
             if plan.replacesOwnCopy {
                 try access.replace(plan.name.fileName, with: temp)
             } else {
@@ -216,7 +226,7 @@ public enum PhoneBackupSave {
         }
         return .success(PhoneBackupSaved(
             written: WrittenCopy(folder: plan.folder, day: day.iso, bytes: copy.bytes,
-                                 contentSHA256: copy.contentSHA256),
+                                 contentSHA256: copy.contentSHA256, fileSHA256: copy.sha256),
             wroteMarker: plan.markerToWrite != nil,
             replacedOwnCopy: plan.replacesOwnCopy,
             skippedUnchanged: false

@@ -590,7 +590,7 @@ public enum RingConnectedAction: Equatable, Sendable {
 /// The 08:30 reminder's wording. Generic on purpose: no numbers on the lock screen.
 public enum MorningReminder {
     public static let idPrefix = "morning-"
-    public static let title = "Roshi Ring"
+    public static let title = "Raavu"
     public static let body = "Tap to load last night"
 }
 
@@ -725,24 +725,24 @@ extension RingWording {
     /// The question before such a ring replaces the chosen one.
     public static let confirmOtherRingTitle = "Use this ring?"
     public static let confirmOtherRing =
-        "This ring is paired to this iPhone, but Roshi Ring can't tell whether it's the ring you chose before. It may be someone else's ring. Choose it only if it's the ring you wear."
+        "This ring is paired to this iPhone, but Raavu can't tell whether it's the ring you chose before. It may be someone else's ring. Choose it only if it's the ring you wear."
     public static let useThisRing = "Use this ring"
     /// Shown when another ring is paired to this phone and the chosen ring was not reached. The only sync
     /// problem line that mentions Forget: the ring the person chose, paired to this phone, is normal. It
     /// never tells the person to pick the paired ring: that ring may be someone else's.
     public static let anotherRingPaired =
-        "Another ring is paired to this iPhone, so Roshi Ring couldn't reach the ring you chose. The paired ring may not be yours. If it isn't the ring you wear, open Settings > Bluetooth, tap ⓘ next to it, then Forget This Device. If it is the ring you wear, tap Choose my ring and choose it again."
+        "Another ring is paired to this iPhone, so Raavu couldn't reach the ring you chose. The paired ring may not be yours. If it isn't the ring you wear, open Settings > Bluetooth, tap ⓘ next to it, then Forget This Device. If it is the ring you wear, tap Choose my ring and choose it again."
     /// The ring was not found. While the Mac is still connected to the ring, the ring doesn't advertise,
     /// so this is what the phone sees then; the line says so.
     public static let notFound =
-        "Roshi Ring couldn't find your ring. While your Mac is still connected to the ring, the ring doesn't show up here. Otherwise, keep the ring close to the phone and try again."
+        "Raavu couldn't find your ring. While your Mac is still connected to the ring, the ring doesn't show up here. Otherwise, keep the ring close to the phone and try again."
     public static let bluetoothOff = "Bluetooth is off. Turn it on in Control Center or Settings > Bluetooth."
     public static let bluetoothNotAllowed =
-        "Roshi Ring isn't allowed to use Bluetooth. Turn it on in Settings > Roshi Ring > Bluetooth."
+        "Raavu isn't allowed to use Bluetooth. Turn it on in Settings > Raavu > Bluetooth."
     public static let noRingChosen = "Choose your ring first: tap Choose my ring."
     public static let partial = "Some of the ring's data didn't come through. The rest is saved, and the next sync fills the gap."
     public static let interrupted = "The sync stopped early. What arrived is saved."
-    public static let cannotOpenData = "Roshi Ring couldn't open its ring data on this phone. The Mac's summary still works."
+    public static let cannotOpenData = "Raavu couldn't open its ring data on this phone. The Mac's summary still works."
 
     /// The line for a sync that did not finish, or nil when there is nothing to say.
     public static func text(for problem: SyncProblem?) -> String? {

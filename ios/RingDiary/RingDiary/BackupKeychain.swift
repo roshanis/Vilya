@@ -42,7 +42,7 @@ enum BackupKeychain {
             kSecAttrAccount as String: BackupLock.keyID(key).map { String(format: "%02x", $0) }.joined(),
             kSecAttrSynchronizable as String: true,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-            kSecAttrLabel as String: "Roshi Ring backup key",
+            kSecAttrLabel as String: "Raavu backup key",
             kSecValueData as String: key,
         ]
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess ? key : nil
