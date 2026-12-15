@@ -22,6 +22,8 @@ struct DayHeader: View {
     var momentTitle: String? = nil
     /// The moment's small symbol beside that title (TodayMoment.symbol), so it shows without colour too.
     var momentSymbol: String? = nil
+    /// That symbol's colour (MomentWash.accent) when the page is tinted for the moment; grey otherwise.
+    var momentAccent: Color? = nil
 
     func title(_ iso: String) -> String {
         DashboardWording.dayTitle(iso, today: dash.today ?? iso)
@@ -52,7 +54,7 @@ struct DayHeader: View {
                         if let momentSymbol {
                             Image(systemName: momentSymbol)
                                 .font(.title2.weight(.semibold))
-                                .foregroundStyle(Ink.secondary)
+                                .foregroundStyle(momentAccent ?? Ink.secondary)
                                 .accessibilityHidden(true)
                         }
                         Text(momentTitle ?? dash.selected.map(title) ?? "Today")

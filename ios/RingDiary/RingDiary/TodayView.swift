@@ -278,7 +278,8 @@ struct TodayView: View {
                 DayHeader(dash: dash, store: ring.dashboardStore,
                           subtitle: daySub,
                           updating: ring.isSyncing && shownDay == index.today,
-                          momentTitle: shown.title, momentSymbol: shown.symbol)
+                          momentTitle: shown.title, momentSymbol: shown.symbol,
+                          momentAccent: shown.tinted.map(MomentWash.accent))
             }
             banners
             if let page = dash.shownPage {

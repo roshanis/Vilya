@@ -96,7 +96,7 @@ final class TodayMomentTests: XCTestCase {
         XCTAssertEqual(TodayMoment.morningLine(readiness: nil, sleep: 91), "Sleep 91")
         XCTAssertNil(TodayMoment.morningLine(readiness: nil, sleep: nil))
         XCTAssertEqual(TodayMoment.paceLine(usualByNow: 4_600, throughHour: 13), "Usually 4,600 by 14:00")
-        XCTAssertEqual(TodayMoment.paceLine(usualByNow: 0, throughHour: 6), "Usually 0 by 07:00")
+        XCTAssertNil(TodayMoment.paceLine(usualByNow: 0, throughHour: 6))
         XCTAssertEqual(TodayMoment.trackLine(projected: 9_100), "At your usual pace, about 9,100 by tonight.")
         XCTAssertEqual(TodayMoment.bedWindow(bedMinute: 23 * 60, wakeMinute: 390), "23:00 – 06:30")
         XCTAssertEqual(TodayMoment.wakeLine(wakeMinute: 390), "06:30")
@@ -105,7 +105,7 @@ final class TodayMomentTests: XCTestCase {
         XCTAssertEqual(TodayMoment.readLine(readMinute: 7 * 60 + 42, now: 14 * 60 + 10),
                        "Steps read at 07:42 · pull down to update")
         // Calm words only: nothing ahead, behind, on track, a deadline or a live recording.
-        for text in [TodayMoment.paceLine(usualByNow: 100, throughHour: 9), TodayMoment.trackLine(projected: 100),
+        for text in [TodayMoment.paceLine(usualByNow: 100, throughHour: 9) ?? "", TodayMoment.trackLine(projected: 100),
                      TodayMoment.nightLine, TodayMoment.noStepsYet, TodayMoment.bedWindow(bedMinute: 0, wakeMinute: 1)] {
             for word in ["ahead", "behind", "on track", "Lights out", "recording", "must", "should"] {
                 XCTAssertFalse(text.lowercased().contains(word.lowercased()), "\(text) has \(word)")

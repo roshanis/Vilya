@@ -49,8 +49,12 @@ def test_the_night_page_shows_no_scores():
 
 def test_screenshots_and_docs():
     shots = (HERE / "tools" / "ios_screenshots.sh").read_text()
-    for name in ["morning=8:15", "day=14:10", "evening=20:30", "night=3:00", 'shot "15-moment-${pair%%=*}-$look"']:
+    for name in ["morning=8:15", "day=14:10", "evening=20:30", "night=3:00", 'shot "15-moment-${pair%%=*}-$1"',
+                 'moment_shots "$look"', "--sync 14:02", "--sync 20:18 --night-end 07:42"]:
         assert name in shots, name
+    # The afternoon and evening pictures have their own sample sync, the same in the app and the data.
+    sync = _code(APP / "RingSyncModel.swift")
+    assert 'screen == "moment-day" ? (14, 2) : screen == "moment-evening" ? (20, 18) : (7, 42)' in sync
     model = _code(APP / "SummaryModel.swift")
     for line in ['case "moment-day": (14, 10)', 'case "moment-evening": (20, 30)', 'case "moment-night": (3, 0)']:
         assert line in model, line
@@ -64,9 +68,19 @@ def test_V3_grey_text_keeps_its_contrast_over_the_moment_tint_in_both_modes():
     from test_ambient_look import _over
     from test_app_colours import contrast
     wash = _body(_code(APP / "MomentCards.swift"), "struct MomentWash")
-    tints = re.findall(r"case \.(\w+): return Color\(light: 0x(\w{6}), dark: 0x(\w{6}), "
-                       r"lightAlpha: ([\d.]+), darkAlpha: ([\d.]+)\)", wash)
+    pattern = (r"case \.(\w+): return Color\(light: 0x(\w{6}), dark: 0x(\w{6}), "
+               r"lightAlpha: ([\d.]+), darkAlpha: ([\d.]+)\)")
+    tints = re.findall(pattern, _body(wash, "static func tint("))
     assert [t[0] for t in tints] == ["morning", "day", "evening"]
+    # The stronger band at the top: the same colours, stronger than the tint, and back to the tint within
+    # the first 18% of the wash's 620 points (about 112), which is above the grey date line under the title.
+    crowns = re.findall(pattern, _body(wash, "static func crown("))
+    assert [(c[0], c[1], c[2]) for c in crowns] == [(t[0], t[1], t[2]) for t in tints]
+    for crown, tint in zip(crowns, tints):
+        assert float(crown[3]) >= 0.25 and float(crown[3]) > float(tint[3]) and float(crown[4]) > float(tint[4])
+    assert "static let crownEnd = 0.18" in wash and ".frame(height: 620)" in wash
+    assert (".init(color: Self.crown(moment), location: 0),\n"
+            "                                   .init(color: tint, location: Self.crownEnd),") in wash
     assert "case .night: return NightPageCard.ground" in wash
     palette = (HERE / "ios" / "RingDiary" / "Shared" / "Palette.swift").read_text()
     page = re.search(r"static let page = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()

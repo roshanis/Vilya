@@ -154,9 +154,11 @@ public enum TodayMoment {
 
     /// "Usually 4,600 by 14:00": the person's own usual by the end of the last whole hour counted. No
     /// "ahead" or "behind": the steps are above it, the usual is said beside them, and that is all.
-    public static func paceLine(usualByNow: Int, throughHour: Int) -> String {
+    /// Nil when the usual by then is 0 (early morning): "Usually 0" tells the person nothing.
+    public static func paceLine(usualByNow: Int, throughHour: Int) -> String? {
+        guard usualByNow > 0 else { return nil }
         let by = AutoSyncPolicy.clock((throughHour + 1) % 24 * 60)
-        return "Usually \(Wording.steps(max(0, usualByNow)) ?? "\(usualByNow)") by \(by)"
+        return "Usually \(Wording.steps(usualByNow) ?? "\(usualByNow)") by \(by)"
     }
 
     /// "At your usual pace, about 9,100 by tonight." from the projection rounded to 100 steps.

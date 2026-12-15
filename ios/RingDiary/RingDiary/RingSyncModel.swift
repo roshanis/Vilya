@@ -1725,7 +1725,11 @@ final class RingSyncModel: ObservableObject {
         if screen == "widget-file" {
             WidgetPublisher.publish(WidgetSnapshot.example(now: Date(), calendar: calendar))
         }
-        let at = calendar.date(bySettingHour: 7, minute: 42, second: 0, of: Date()) ?? Date()
+        // The afternoon and evening pictures of Today's four moments have a later sample sync, so their
+        // steps are the afternoon's and the evening's (tools/ios_screenshots.sh makes their data with the
+        // same --sync times).
+        let clock: (hour: Int, minute: Int) = screen == "moment-day" ? (14, 2) : screen == "moment-evening" ? (20, 18) : (7, 42)
+        let at = calendar.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: Date()) ?? Date()
         ringName = "Sample ring"
         pairedToThisPhone = true
         // 100%: the sample database's battery log at 07:42 (tools/make_screenshot_data.py,

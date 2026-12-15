@@ -91,6 +91,30 @@ shot() {   # shot NAME [SCREEN]: launch, wait for it to settle, take a picture
   xcrun simctl io "$UDID" screenshot "$OUT/$1.png"
 }
 
+# moment_shots LOOK: Today at the four moments of the day (TodayMoment). The afternoon and the evening
+# have their own sample database, synced at 14:02 and 20:18 (the same times as RingSyncModel.loadDemo
+# for these screens), so their steps are that hour's and not the morning's. The evening's night also ends
+# at 07:42, so last night's bedtime is late and the "Tonight" card shows (TonightBedtime.line hides it
+# when the note says "earlier" and the time is not earlier than last night's). Needs DATA, PY and DEMO.
+moment_shots() {
+  local day="$(date +%F)"
+  if [ ! -e "$DATA/sample-moment-day.db" ]; then
+    "$PY" tools/make_screenshot_data.py --day "$day" --out "$DATA/sample-moment-day.json" \
+      --db "$DATA/sample-moment-day.db" --sync 14:02
+    "$PY" tools/make_screenshot_data.py --day "$day" --out "$DATA/sample-moment-evening.json" \
+      --db "$DATA/sample-moment-evening.db" --sync 20:18 --night-end 07:42
+  fi
+  for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
+    bar_clock "${pair#*=}"
+    case "${pair%%=*}" in
+      day) DEMO_DB="$DATA/sample-moment-day.db" ;;
+      evening) DEMO_DB="$DATA/sample-moment-evening.db" ;;
+      *) DEMO_DB="$DATA/sample-ring.db" ;;
+    esac
+    shot "15-moment-${pair%%=*}-$1" "moment-${pair%%=*}"
+  done
+}
+
 finish() {   # stop the app, then smaller copies, easy to send on
   xcrun simctl terminate "$UDID" "$BUNDLE" || true
   mkdir -p "$OUT/small"
@@ -125,12 +149,10 @@ if [ -n "${MOMENTS:-}" ]; then
   DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents"
   mkdir -p "$DATA"
   "$PY" tools/make_screenshot_data.py --day "$(date +%F)" --out "$DATA/sample-today.json" --db "$DATA/sample-ring.db"
+  DEMO="$DATA/sample-today.json"
   for look in dark light; do
     xcrun simctl ui "$UDID" appearance "$look"
-    for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
-      bar_clock "${pair#*=}"
-      DEMO="$DATA/sample-today.json" DEMO_DB="$DATA/sample-ring.db" shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
-    done
+    moment_shots "$look"
   done
   finish
   exit 0
@@ -192,10 +214,8 @@ for look in light dark; do
   shot "11-folded-cards-$look" folded        # under the scores, every card folded to one line (FoldCard)
   shot "11b-checkin-first-$look" checkin-first   # "Check in before the score": numbers covered until an answer or Skip
   # Today at the four moments of the day (TodayMoment): what comes first follows the clock.
-  for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
-    bar_clock "${pair#*=}"
-    shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
-  done
+  moment_shots "$look"
+  DEMO_DB="$DATA/sample-ring.db"
   xcrun simctl status_bar "$UDID" override --time "8:15"
   # Trends tab
   shot "08-trends-$look" trends             # the Last week card (closed) and the top of the 7-day scores

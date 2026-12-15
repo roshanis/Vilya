@@ -104,7 +104,9 @@ struct StepsNowCard: View {
                 Text(TodayMoment.noStepsYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
                     .multilineTextAlignment(.center)
             } else if let pace {
-                MomentPill(text: TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour))
+                if let usual = TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour) {
+                    MomentPill(text: usual)
+                }
                 if let hourly = page.hourly, let history = page.stepHistory,
                    let usual = TodayMoment.usualCumulative(todayISO: page.iso, history: history) {
                     PaceChart(today: TodayMoment.cumulative(hourly, throughHour: pace.throughHour), usual: usual,
@@ -187,7 +189,9 @@ struct YourDayCard: View {
             Text(page.steps == 1 ? "step" : "steps").font(DashFont.body).foregroundStyle(Ink.secondary)
                 .padding(.top, -Space.s)
             if let pace {
-                MomentPill(text: TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour))
+                if let usual = TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour) {
+                    MomentPill(text: usual)
+                }
             }
             let activity: (value: String, label: String)? = {
                 if activityInProgress { return ("…", "Activity, in progress") }
@@ -394,6 +398,30 @@ struct MomentWash: View {
         }
     }
 
+    /// A stronger band of the same colour at the very top, behind the status bar and the navigation bar,
+    /// where no grey text sits: in light mode `tint` has to stay faint under the date line (V3), and the
+    /// four moments looked alike. It has faded to `tint` by `crownEnd` of the wash's height, above the
+    /// date line; once the page scrolls, the navigation bar draws its own background over it.
+    static func crown(_ moment: TodayMoment.Moment) -> Color {
+        switch moment {
+        case .morning: return Color(light: 0xE9A23B, dark: 0xF0B45A, lightAlpha: 0.38, darkAlpha: 0.30)
+        case .day: return Color(light: 0x2FA36F, dark: 0x3FC6A0, lightAlpha: 0.30, darkAlpha: 0.28)
+        case .evening: return Color(light: 0x6C63C7, dark: 0x8C84E0, lightAlpha: 0.34, darkAlpha: 0.36)
+        case .night: return NightPageCard.ground
+        }
+    }
+    static let crownEnd = 0.18
+
+    /// The moment's colour for the small symbol beside the title: dark enough on the light page to be seen.
+    static func accent(_ moment: TodayMoment.Moment) -> Color {
+        switch moment {
+        case .morning: return Color(light: 0xB86E00, dark: 0xF0B45A)
+        case .day: return Color(light: 0x1F8A5B, dark: 0x3FC6A0)
+        case .evening: return Color(light: 0x5A50C0, dark: 0xA39CF0)
+        case .night: return NightPageCard.amber
+        }
+    }
+
     var body: some View {
         if moment == .night {
             // The night page is dark whatever the contrast setting: dark is the point of it.
@@ -403,7 +431,9 @@ struct MomentWash: View {
                 .accessibilityHidden(true)
         } else if contrast != .increased {
             let tint = Self.tint(moment)
-            LinearGradient(stops: [.init(color: tint, location: 0), .init(color: tint.opacity(0.55), location: 0.45),
+            LinearGradient(stops: [.init(color: Self.crown(moment), location: 0),
+                                   .init(color: tint, location: Self.crownEnd),
+                                   .init(color: tint.opacity(0.55), location: 0.45),
                                    .init(color: tint.opacity(0), location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: 620)

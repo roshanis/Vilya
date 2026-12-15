@@ -65,13 +65,16 @@ LATEST_BATTERY = 100
 FAST_DRAIN = 4.7
 
 
-def phone_db(day: date, path: Path, seed: int = 11, night_end: time | None = None) -> None:
+def phone_db(day: date, path: Path, seed: int = 11, night_end: time | None = None,
+             sync: time | None = None) -> None:
     """A synthetic phone database for the dashboard screenshots. Nothing comes from a real ring.
 
     demo_data.build deletes whatever is at `path` first, so only a sample's own name is accepted
     ("sample-<name>.db"): never ring.db, a Mac backup (ring-YYYY-MM-DD.db) or any other database.
     With `night_end`, the sample day's night is moved to end then (`move_night`) before the finer
-    overnight heart rate is made for it.
+    overnight heart rate is made for it. With `sync`, today's readings run to that time and not to
+    07:42 (the afternoon and evening pictures of Today's four moments, RingSyncModel.loadDemo); the
+    battery log stays as it is.
     """
     path = Path(path)
     if not (path.name.startswith("sample-") and path.suffix == ".db"):
@@ -96,7 +99,17 @@ def phone_db(day: date, path: Path, seed: int = 11, night_end: time | None = Non
         store.upsert_series(db, "hr", rows)
     off_the_average(db, day)
     # Today so far: demo_data writes the whole day, but the sample sync was at 07:42.
-    cutoff = datetime.combine(day, SYNC_TIME).isoformat(timespec="minutes")
+    if sync is not None:
+        # demo_data ends today's steps at 15:00: carry them on to a later sample sync, a quarter hour at
+        # a time, with the same made-up range as every other day.
+        t = datetime.combine(day, time(15, 0))
+        late = []
+        while t <= datetime.combine(day, sync):
+            late.append((t, rnd.randint(0, 420), rnd.randint(2000, 9000), rnd.randint(0, 300)))
+            t += timedelta(minutes=15)
+        if late:
+            store.upsert_steps(db, late)
+    cutoff = datetime.combine(day, sync or SYNC_TIME).isoformat(timespec="minutes")
     db.execute("DELETE FROM samples WHERE ts > ?", (cutoff,))   # this sample file only
     # A battery log every 3 hours, built backwards from this morning's sync. The latest reading is 100%
     # off the charger (the level the sample sync reports), right after an overnight charge, and the last
@@ -200,9 +213,11 @@ if __name__ == "__main__":
     ap.add_argument("--db", default=None, help="also write a sample phone database here (named sample-<name>.db)")
     ap.add_argument("--night-end", type=night_end_arg, default=None, metavar="HH:MM",
                     help="move the sample day's night so that it ends at this time (07:42 at the latest)")
+    ap.add_argument("--sync", type=time.fromisoformat, default=None, metavar="HH:MM",
+                    help="today's readings in the database run to this time (07:42 without it)")
     a = ap.parse_args()
     Path(a.out).write_text(json.dumps(sample(a.day, a.night_end), indent=1, default=str) + "\n")
     print(f"wrote {a.out}")
     if a.db:
-        phone_db(a.day, Path(a.db), night_end=a.night_end)
+        phone_db(a.day, Path(a.db), night_end=a.night_end, sync=a.sync)
         print(f"wrote {a.db}")
