@@ -15,29 +15,14 @@ on purpose needs the repository owner's OK, and this page must change in the sam
 
 How the scores themselves are worked out is in [SCORES.md](SCORES.md).
 
-Waiting for their tests: N10, P2, V1-V5, W1. (The next pull requests add them; P2 and V1 to V5 need
-the app on screen.)
+Waiting for their tests: N10, V1-V5, W1. (The next pull requests add them; V1 to V5 need the app on
+screen.)
 
 Broken today, being fixed (the owner said go ahead on 2026-12-14; each has a test marked as an expected failure, or a
 note here until it has one):
 
-- **P4**: the Ambient look is on until you turn it off (`AmbientLook.defaultLook`).
-- **D5**: each doctor report share removes only its own files, but the report page still clears every
-  report's files when it opens or closes (which can remove another share's files mid-share), and
-  nothing clears them at the next launch. A restore stopped
-  midway (the app closed or killed) can leave its unlocked copy (`phone-restore-<id>`) or its
-  unzipped copy (`ring-import-gz-<id>`) behind: the launch clean-up (`TempCopiesOnDisk`) removes only
-  backup and Mac-import copies.
-- **D4**: moving the cached summary out of the settings removes the old copy once the write succeeds,
-  without reading the new file back; a summary over the 1 MB read limit would be written, then refused
-  when read, and the old copy would be gone.
-- **P2**: Privacy mode covers the text on Today and Trends only. The widget does not follow it (it
-  hides its numbers only on a locked phone, an iPhone setting); VoiceOver still reads the scores,
-  the vitals row, the morning note and the coverage cells; charts, rings and score colours stay
-  visible; tapping a score or vital still opens its explainer with the numbers; and opening Trends
-  marks the week as read while covered. (Found by Antigravity and an outside review, 2026-12-14.)
 - **P1**: switching off "Export steps" (or "Export sleep") stops the next transfer to Apple Health,
-  but a transfer already running finishes sending that kind's days.
+  but a transfer already running finishes sending that kind's days (being fixed in Codex's PR 123).
 - **D3**: a backup is checked before it is saved, but the next one is skipped when the folder holds
   a file of the same name and size as the last good copy, without reading that file again; a file
   damaged in the folder at the same size would count as good.
@@ -47,8 +32,6 @@ note here until it has one):
 - **S10**: for the first 3 to 20 nights, before the normal range is ready, HRV is compared in plain
   milliseconds (5 ms below usual costs the same at 25 ms as at 80 ms), so the same 20 % drop scores
   70 for one person and 37 for another.
-- **S3**: a negative step count for yesterday, or a negative sleep-stage length, is used instead of
-  left out (the ring has never sent one; found by Antigravity).
 
 ## The scores (Sleep, Activity, Readiness)
 
@@ -134,11 +117,14 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 
 - **P1** The app and the widget have no network code. Data leaves the phone only when you share it
   or turn on a setting, and turning it off stops later transfers.
-- **P2** Privacy mode hides readings everywhere: text, charts, colours, animations, notifications
-  and VoiceOver.
+- **P2** Privacy mode hides readings everywhere: text, charts, colours, animations, notifications,
+  VoiceOver and the widget. (The readings are not drawn at all while it is on: a "Readings hidden"
+  cover stands in their place.)
 - **P3** Diagnostics and the repository's files carry no personal readings or identifiers.
 - **P4** Every optional extra is off until you turn it on: sharing, reminders, check-in first,
-  Apple AI wording, the Ambient look and the early-warning notice.
+  Apple AI wording and the early-warning notice. (The look, Ambient or Plain, is a display choice,
+  not an extra: Ambient is the default, the owner's choice on 2026-12-14. It changes no reading and
+  sends nothing anywhere.)
 
 ## Display
 
@@ -163,8 +149,9 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 | S1 to S8, S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
 | S8 (the chart), S11 to S13 | `tests/test_promises_fixed.py` (S12: the nudge caps Readiness's line) | `PromiseDisplayTests` (RingDiaryCore), `PromiseScoreTests.test_S12_…` (the nudge caps Readiness's line) |
 | R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
-| D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4, D5, D7 wording), `PromiseExportTests` (D6) |
+| D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4 incl. the read-back, D5 incl. a restore's copies, D7 wording), `PromiseExportTests` (D6, incl. 0 and below left empty) |
 | P1, P3, P4 | `tests/test_promises_safety.py` | |
+| P2 | `tests/test_privacy_mode_switch.py` (Today, Trends and the report preview draw the cover, not the readings) | `PromiseDisplayTests.test_P2_…` (the cover has no number; the widget's entry holds no score; a refused write removes the old scores) |
 
 ## Internal checks (not promises)
 

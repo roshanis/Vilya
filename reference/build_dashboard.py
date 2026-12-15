@@ -98,6 +98,8 @@ def build_data(db, today: date, days: int = 30, link_csv: bool = True, now: date
         sl = metrics_for(d)["sleep"]
         totals = {}
         for _, stg, m in (sl or {}).get("stages", []):
+            if m is None or m <= 0:  # S3: a stage of 0 or below is left out, as in the scores
+                continue
             totals[stg] = totals.get(stg, 0) + m
         ins = scores.insights({**r, "sleep_raw": sl}, body_signals=_ease_off(db, d, metrics_for))
         rg = r["readiness"].get("ranges") or {}

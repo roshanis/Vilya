@@ -16,8 +16,8 @@ FACE_RULES = CORE / "Sources" / "RingDiaryCore" / "WidgetFaceRules.swift"
 TESTS = CORE / "Tests" / "RingDiaryCoreTests" / "WidgetTests.swift"
 FIXTURE = CORE / "Tests" / "RingDiaryCoreTests" / "Fixtures" / "widget-demo.json"
 
-TOP_KEYS = {"app_expires", "days", "kind", "last_full_sync", "last_sync", "night_end", "ring_chosen", "schema",
-            "wake_minute", "written_at"}
+TOP_KEYS = {"app_expires", "days", "kind", "last_full_sync", "last_sync", "night_end", "readings_hidden",
+            "ring_chosen", "schema", "wake_minute", "written_at"}
 DAY_KEYS = {"date", "readiness", "sleep", "calibrating", "calibration_nights", "night"}
 DATE_KEYS = {"app_expires", "last_full_sync", "last_sync", "night_end", "written_at"}
 PHYSICIAN = re.compile(r"(?i)\bdocto[r]")
@@ -29,7 +29,7 @@ def _fixture():
 
 def test_the_fixture_holds_exactly_the_snapshot_keys():
     data = _fixture()
-    assert set(data) == TOP_KEYS
+    assert set(data) == TOP_KEYS - {"readings_hidden"}  # written only while Privacy mode is on (P2)
     assert data["schema"] == 1 and data["kind"] == "ring-diary-widget"
     assert 1 <= len(data["days"]) <= 2
     for day in data["days"]:
