@@ -74,8 +74,14 @@ public struct RingIngestor {
     /// which adds the no-deletes guard and keeps V2 frames whose CRC fails out of the derived rows.
     @discardableResult
     public func record(label: String, packets: [[UInt8]], at: WallMinute,
-                       keepFrame: ([UInt8]) -> Bool = { _ in true }) throws -> (batch: Int64, rows: [String: Int]) {
-        let batch = try store.addRaw(syncedAt: at, label: label, packets: packets)
+                       keepFrame: ([UInt8]) -> Bool = { _ in true },
+                       deduplicateRaw: Bool = false) throws -> (batch: Int64, rows: [String: Int]) {
+        let batch: Int64
+        if deduplicateRaw {
+            batch = try store.addRawIfChanged(syncedAt: at, label: label, packets: packets).batch
+        } else {
+            batch = try store.addRaw(syncedAt: at, label: label, packets: packets)
+        }
         return (batch, try ingest(label: label, packets: packets, at: at, keepFrame: keepFrame))
     }
 

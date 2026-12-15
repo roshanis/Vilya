@@ -290,6 +290,97 @@ public final class RingDatabase {
         }
     }
 
+    /// Result of `addRawIfChanged`: either a newly stored `raw_packets` batch, or a lightweight
+    /// repeat sighting referencing the identical batch already stored verbatim in `raw_packets`.
+    public enum RawInsertResult: Equatable, Sendable {
+        case stored(batch: Int64)
+        case duplicate(existingBatch: Int64)
+
+        public var batch: Int64 {
+            switch self {
+            case .stored(let b), .duplicate(let b): return b
+            }
+        }
+    }
+
+    /// Phone-only additive table recording when an exact repeat of an already-stored `raw_packets`
+    /// batch was seen again (created on demand so new databases still match `store.py`'s schema).
+    static let rawPacketRepeatsTable: SQL = """
+    CREATE TABLE IF NOT EXISTS raw_packet_repeats (
+      batch INTEGER NOT NULL,
+      seen_at TEXT NOT NULL,
+      label TEXT NOT NULL,
+      PRIMARY KEY (batch, seen_at)
+    ) WITHOUT ROWID
+    """
+
+    /// Stores `packets` verbatim in `raw_packets` only when they differ from the most recent stored
+    /// batch for `label`. If the ring sent the exact same packet sequence byte-for-byte, records one
+    /// lightweight sighting row in `raw_packet_repeats` instead of duplicating every 16-byte reply.
+    /// Every unique reply ever received is still stored verbatim in `raw_packets` before decoding,
+    /// so `reparse()` reproduces identical derived rows while cutting repeat storage growth.
+    @discardableResult
+    public func addRawIfChanged(syncedAt: WallMinute, label: String, packets: [[UInt8]]) throws -> RawInsertResult {
+        let syncedISO = syncedAt.iso
+        return try connection.transaction { () throws -> RawInsertResult in
+            if let lastBatch = try connection.scalar(
+                "SELECT batch FROM raw_packets WHERE label = ? AND batch IS NOT NULL ORDER BY batch DESC LIMIT 1",
+                [.text(label)]
+            )?.int {
+                let storedRows = try connection.query(
+                    "SELECT hex FROM raw_packets WHERE batch = ? AND label = ? ORDER BY id",
+                    [.integer(Int64(lastBatch)), .text(label)]
+                )
+                if storedRows.count == packets.count {
+                    var identical = true
+                    for (idx, row) in storedRows.enumerated() {
+                        let storedBytes: [UInt8]
+                        if case .blob(let bytes) = row[0] {
+                            storedBytes = bytes
+                        } else if let hex = row[0].string, let decoded = PacketHex.decode(hex) {
+                            storedBytes = decoded
+                        } else {
+                            identical = false
+                            break
+                        }
+                        if storedBytes != packets[idx] {
+                            identical = false
+                            break
+                        }
+                    }
+                    if identical {
+                        try connection.execute(Self.rawPacketRepeatsTable)
+                        try connection.execute(
+                            "INSERT OR IGNORE INTO raw_packet_repeats (batch, seen_at, label) VALUES (?,?,?)",
+                            [.integer(Int64(lastBatch)), .text(syncedISO), .text(label)]
+                        )
+                        return .duplicate(existingBatch: Int64(lastBatch))
+                    }
+                }
+            }
+            let batch = try connection.scalar("SELECT COALESCE(MAX(batch), 0) + 1 FROM raw_packets")?.int ?? 1
+            let bindings = packets.map { packet in
+                [SQLValue.text(syncedISO), SQLValue.text(label), SQLValue.blob(packet),
+                 SQLValue.integer(Int64(batch))]
+            }
+            try connection.executeBatch(
+                "INSERT INTO raw_packets (synced_at,label,hex,batch) VALUES (?,?,?,?)",
+                rows: bindings
+            )
+            return .stored(batch: Int64(batch))
+        }
+    }
+
+    /// Number of deduplicated repeat batch sightings recorded in `raw_packet_repeats` (0 if the
+    /// table has never been needed).
+    public func rawPacketRepeatCount() throws -> Int {
+        let exists = try connection.scalar(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='raw_packet_repeats'"
+        ) != nil
+        guard exists else { return 0 }
+        return try connection.scalar("SELECT COUNT(*) FROM raw_packet_repeats")?.int ?? 0
+    }
+
     /// Every raw_packets row in id order.
     public func rawPackets() throws -> [RawPacketRow] {
         try connection.query("SELECT id, synced_at, label, hex, batch FROM raw_packets ORDER BY id").map { r in

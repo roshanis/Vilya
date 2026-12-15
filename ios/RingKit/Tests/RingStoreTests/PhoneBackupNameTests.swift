@@ -155,4 +155,30 @@ final class PhoneBackupNameTests: XCTestCase {
         let keys = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any]).keys.sorted()
         XCTAssertEqual(keys, ["bytes", "day", "folder"])
     }
+
+    func testPrunableOwnCopiesKeepsDailyWindowAndMonthlyNewestOnlyForOwnFiles() {
+        let today = day("2026-12-15")
+        let ownDays = [
+            "2026-10-05", "2026-10-18", "2026-10-29", // older month Oct -> keep 2026-10-29, prune 05 & 18
+            "2026-11-02", "2026-11-10",               // older than 30d cutoff (2026-11-16) -> keep 2026-11-10, prune 02
+            "2026-11-16", "2026-12-01", "2026-12-15", // within last 30 days -> keep all
+        ]
+        var listing = ownDays.map { ListedBackup(name: "ring-phone-\($0).db.gz", bytes: 2048) }
+        let written = ownDays.map { WrittenCopy(folder: folder, day: $0, bytes: 2048) }
+        // Another install's older copy (not in written) and an iCloud placeholder must NEVER be prunable.
+        listing.append(ListedBackup(name: "ring-phone-2026-10-01.db.gz", bytes: 2048))
+        listing.append(ListedBackup(name: ".ring-phone-2026-10-02.db.gz.icloud", bytes: nil))
+
+        let prunable = PhoneBackupRetention.prunableOwnCopies(
+            listing: listing,
+            written: written,
+            folder: folder,
+            today: today,
+            keepDailyDays: 30
+        )
+        XCTAssertEqual(
+            prunable.map(\.day.iso),
+            ["2026-10-05", "2026-10-18", "2026-11-02"]
+        )
+    }
 }

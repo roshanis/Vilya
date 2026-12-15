@@ -167,4 +167,34 @@ public enum PhoneBackupRetention {
         return isOwnCopy(name: PhoneBackupName(day: day, compressed: false), listing: listing, written: written,
                          folder: folder)
     }
+
+    /// Grandfather-Father-Son retention planner (pure, read-only): returns which of THIS install's own
+    /// backups in `listing` would be prunable if retention is enabled, keeping every copy from the last
+    /// `keepDailyDays` days (`today` inclusive) plus the newest copy of each older calendar month.
+    /// Never returns `today`, never returns cloud placeholders, and never returns any file that does
+    /// not pass `isOwnCopy`.
+    public static func prunableOwnCopies(
+        listing: [ListedBackup],
+        written: [WrittenCopy],
+        folder: String,
+        today: RingDay,
+        keepDailyDays: Int = 30
+    ) -> [PhoneBackupName] {
+        guard keepDailyDays >= 1 else { return [] }
+        let cutoff = today.adding(days: -(keepDailyDays - 1)) ?? today
+        let own = PhoneBackupName.backups(in: listing.map(\.name)).filter { backup in
+            backup.day < cutoff && isOwnCopy(name: backup, listing: listing, written: written, folder: folder)
+        }
+        var newestByMonth: [String: PhoneBackupName] = [:]
+        for backup in own {
+            let monthKey = String(backup.day.iso.prefix(7))
+            if let existing = newestByMonth[monthKey] {
+                if backup > existing { newestByMonth[monthKey] = backup }
+            } else {
+                newestByMonth[monthKey] = backup
+            }
+        }
+        let keptNames = Set(newestByMonth.values.map(\.listedName))
+        return own.filter { !keptNames.contains($0.listedName) }
+    }
 }

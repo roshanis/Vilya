@@ -19,6 +19,8 @@ final class DashboardModel: ObservableObject {
     /// Last week's summary (the "Last week" card on Trends); nil until it was read, and when none of
     /// the 35 days it covers has data.
     @Published private(set) var week: WeekReview?
+    /// Extended Trends windows (90 or 365 days), loaded on demand so cold launch stays at 30 days.
+    @Published private(set) var extendedTrends: [Int: [TrendDay]] = [:]
     /// Observed score revisions by ISO day ("2026-11-18") when a later sync revised Sleep or Readiness.
     @Published private(set) var revisions: [String: ScoreRevision] = [:]
 
@@ -31,6 +33,7 @@ final class DashboardModel: ObservableObject {
     private var loadTask: Task<Void, Never>?
     private var pageTask: Task<Void, Never>?
     private var weekTask: Task<Void, Never>?
+    private var trendsTask: Task<Void, Never>?
 
     var days: [String] { index?.days ?? [] }
     var today: String? { index?.today }
@@ -47,6 +50,7 @@ final class DashboardModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 busy = false
                 failed = false
+                extendedTrends = [:]
                 let day = request.reread(selected: selected, shownToday: index?.today, freshToday: fresh.today,
                                          in: fresh.days)
                 index = fresh
@@ -73,6 +77,22 @@ final class DashboardModel: ObservableObject {
                 week = fresh
             } catch {
                 // A sync is running (`busy`) or the read failed: keep what the card shows.
+            }
+        }
+    }
+
+    /// Loads an extended Trends window (e.g., 90 or 365 days) on demand from the local store.
+    func loadTrends(count: Int, store: PhoneRingStore?) {
+        guard count > 30, let store else { return }
+        if extendedTrends[count] != nil { return }
+        trendsTask?.cancel()
+        trendsTask = Task {
+            do {
+                let fresh = try await store.extendedTrends(now: Date(), count: count)
+                guard !Task.isCancelled else { return }
+                extendedTrends[count] = fresh
+            } catch {
+                // Keep showing the 30-day window if a sync is running or the read fails.
             }
         }
     }

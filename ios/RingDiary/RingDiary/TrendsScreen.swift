@@ -38,7 +38,13 @@ struct TrendsScreen: View {
         // it never turns alone.
         guard dash.index != nil else { return ring.isSyncing ? "Your ring is syncing…" : nil }
         if ring.isSyncing, let stage = ring.syncStageLabel { return stage }
-        let span = range == 7 ? "The last 7 days with data" : "The last 30 days with data"
+        let span: String
+        switch range {
+        case 7: span = "The last 7 days with data"
+        case 30: span = "The last 30 days with data"
+        case 90: span = "The last 90 days with data"
+        default: span = "The last year with data"
+        }
         if ring.source(macSummary: model.summary) == .mac {
             return "From this phone · " + span
         }
@@ -65,8 +71,10 @@ struct TrendsScreen: View {
                         }
                         if let index = dash.index {
                             Picker("Range", selection: $range) {
-                                Text("7 days").tag(7)
-                                Text("30 days").tag(30)
+                                Text("7d").tag(7)
+                                Text("30d").tag(30)
+                                Text("90d").tag(90)
+                                Text("1y").tag(365)
                             }
                             .pickerStyle(.segmented)
                             content(index)
@@ -96,6 +104,10 @@ struct TrendsScreen: View {
                     guard scenePhase == .active else { return }
                     dash.loadWeek(store: ring.dashboardStore)
                 }
+                .task(id: "\(range)-\(ring.phoneDataVersion)") {
+                    guard scenePhase == .active, range > 30 else { return }
+                    dash.loadTrends(count: range, store: ring.dashboardStore)
+                }
                 .task(id: shownWeek) {
                     // The card showed this week's rows: remembered here, never while the body is drawn.
                     guard let end = shownWeek else { return }
@@ -122,7 +134,8 @@ struct TrendsScreen: View {
     }
 
     @ViewBuilder func content(_ index: DashboardIndex) -> some View {
-        let shown = Array(index.trends.suffix(range))
+        let sourceTrends = range > 30 ? (dash.extendedTrends[range] ?? index.trends) : index.trends
+        let shown = Array(sourceTrends.suffix(range))
         // Today is still in progress until its steps were read at or after 21:00 (the same rule as the
         // score's band on Today): judged by the time of the read, not the clock now.
         let todayInProgress = DashboardWording.activityInProgress(day: index.today, today: index.today,

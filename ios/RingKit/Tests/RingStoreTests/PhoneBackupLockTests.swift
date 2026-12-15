@@ -114,4 +114,98 @@ final class PhoneBackupLockTests: XCTestCase {
         }
     }
     #endif
+
+    func testPBKDF2HMACSHA256MatchesStandardVectors() {
+        // RFC 6070 / PBKDF2-HMAC-SHA256 standard test vectors ("password", "salt", c=1 and c=2, dkLen=32).
+        let salt = Data("salt".utf8)
+        let c1 = BackupRecoveryKey.deriveKey(password: "password", salt: salt, rounds: 1, length: 32)
+        XCTAssertEqual(
+            c1.map { String(format: "%02x", $0) }.joined(),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        )
+        let c2 = BackupRecoveryKey.deriveKey(password: "password", salt: salt, rounds: 2, length: 32)
+        XCTAssertEqual(
+            c2.map { String(format: "%02x", $0) }.joined(),
+            "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+        )
+    }
+
+    func testRecoveryKeyFormatParseAndTypoRejection() throws {
+        let code = try BackupRecoveryKey.format(key)
+        let groups = code.split(separator: "-")
+        XCTAssertEqual(groups.count, 11)
+        XCTAssertTrue(groups.allSatisfy { $0.count == 5 })
+        XCTAssertEqual(BackupRecoveryKey.parse(code), key)
+        // Case-insensitive, whitespace-tolerant, and Crockford O->0 / I,L->1 tolerant.
+        let sloppy = code.lowercased().replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: "0", with: "o").replacingOccurrences(of: "1", with: "l")
+        XCTAssertEqual(BackupRecoveryKey.parse(sloppy), key)
+        // Flipping any single character breaks the 16-bit checksum.
+        var chars = Array(code)
+        chars[0] = chars[0] == "0" ? "2" : "0"
+        XCTAssertNil(BackupRecoveryKey.parse(String(chars)))
+        XCTAssertThrowsError(try BackupRecoveryKey.format(Data(count: 16))) {
+            XCTAssertEqual($0 as? BackupLockError, .badKey)
+        }
+    }
+
+    func testPasswordLockedBackupRoundTripAndRefusals() throws {
+        let salt = Data((100..<116).map { UInt8($0) })
+        let sealed = try BackupLock.lockWithPassword(plain, password: "correct horse battery staple",
+                                                     salt: salt, rounds: 1_000, sealer: TestSealer())
+        let header = try BackupLockHeader.read(sealed)
+        XCTAssertEqual(header.kind, .password)
+        XCTAssertEqual(header.salt, salt)
+        XCTAssertEqual(header.rounds, 1_000)
+        XCTAssertEqual(
+            try BackupLock.unlockWithPassword(sealed, password: "correct horse battery staple", sealer: TestSealer()),
+            plain
+        )
+        XCTAssertThrowsError(
+            try BackupLock.unlockWithPassword(sealed, password: "wrong password", sealer: TestSealer())
+        ) {
+            XCTAssertEqual($0 as? BackupLockError, .wrongKey)
+        }
+        var tampered = sealed
+        tampered[tampered.count - 5] ^= 1
+        XCTAssertThrowsError(
+            try BackupLock.unlockWithPassword(tampered, password: "correct horse battery staple", sealer: TestSealer())
+        ) {
+            XCTAssertEqual($0 as? BackupLockError, .damaged)
+        }
+    }
+
+    func testCompanionBundleSealsUserFilesAndRestoresAddOnly() throws {
+        let fm = FileManager.default
+        let src = fm.temporaryDirectory.appendingPathComponent("companion-src-" + UUID().uuidString, isDirectory: true)
+        let dst = fm.temporaryDirectory.appendingPathComponent("companion-dst-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: src, withIntermediateDirectories: true)
+        try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: src); try? fm.removeItem(at: dst) }
+
+        let tags = Data("{\"kind\":\"ring-diary-tags\",\"schema\":1,\"days\":{}}".utf8)
+        let checkins = Data("{\"kind\":\"ring-diary-morning-checkins\",\"schema\":1,\"days\":{}}".utf8)
+        let exps = Data("{\"kind\":\"ring-diary-experiments\",\"schema\":1,\"experiments\":[]}".utf8)
+        try tags.write(to: src.appendingPathComponent("day-tags.json"))
+        try checkins.write(to: src.appendingPathComponent("morning-checkins.json"))
+        try exps.write(to: src.appendingPathComponent("experiments.json"))
+
+        let sealed = try XCTUnwrap(PhoneBackupCompanion.sealDirectory(src, key: key, sealer: TestSealer()))
+        XCTAssertTrue(BackupLock.isLocked(sealed))
+        // Pre-populate day-tags.json in destination so we verify add-only never overwrites existing files.
+        let existingTags = Data("{\"existing\":true}".utf8)
+        try existingTags.write(to: dst.appendingPathComponent("day-tags.json"))
+
+        let report = try PhoneBackupCompanion.restore(sealed, into: dst, keys: [key], sealer: TestSealer())
+        XCTAssertEqual(report.skippedExisting, ["day-tags.json"])
+        XCTAssertEqual(report.restored, ["experiments.json", "morning-checkins.json"])
+        XCTAssertEqual(try Data(contentsOf: dst.appendingPathComponent("day-tags.json")), existingTags)
+        XCTAssertEqual(try Data(contentsOf: dst.appendingPathComponent("morning-checkins.json")), checkins)
+        XCTAssertEqual(try Data(contentsOf: dst.appendingPathComponent("experiments.json")), exps)
+
+        // Disallowed file names (e.g. path traversal) are rejected on seal.
+        XCTAssertThrowsError(try PhoneBackupCompanion.seal(files: ["../evil.json": Data()], key: key, sealer: TestSealer())) {
+            XCTAssertEqual($0 as? PhoneBackupCompanionError, .disallowedFileName("../evil.json"))
+        }
+    }
 }

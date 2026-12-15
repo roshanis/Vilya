@@ -163,4 +163,197 @@ extension BackupLock {
         guard let header = try? BackupLockHeader.read(file) else { return nil }
         return keys.first { $0.count == 32 && keyID($0) == header.keyID }
     }
+
+    /// Seals `plain` with a key derived from `password` via PBKDF2-HMAC-SHA256 (`BackupKeyKind.password`).
+    /// `salt` must be 16 random bytes and `rounds` must be at least 1 (`BackupRecoveryKey.defaultRounds`
+    /// in production).
+    public static func lockWithPassword(
+        _ plain: Data,
+        password: String,
+        salt: Data,
+        rounds: UInt32 = BackupRecoveryKey.defaultRounds,
+        sealer: BackupSealer
+    ) throws -> Data {
+        guard !password.isEmpty, salt.count == 16, rounds >= 1 else { throw BackupLockError.badKey }
+        let derived = BackupRecoveryKey.deriveKey(password: password, salt: salt, rounds: rounds)
+        return try lock(plain, key: derived, kind: .password, salt: salt, rounds: rounds, sealer: sealer)
+    }
+
+    /// Opens a password-locked backup (`BackupKeyKind.password`) using the salt and rounds stored in
+    /// its authenticated header. Throws `.wrongKey` if `password` does not match the header's key id,
+    /// or `.damaged` if the file was modified or truncated.
+    public static func unlockWithPassword(_ file: Data, password: String, sealer: BackupSealer) throws -> Data {
+        guard !password.isEmpty else { throw BackupLockError.badKey }
+        let header = try BackupLockHeader.read(file)
+        guard header.kind == .password, header.salt.count == 16, header.rounds >= 1 else {
+            throw BackupLockError.wrongKey
+        }
+        let derived = BackupRecoveryKey.deriveKey(password: password, salt: header.salt, rounds: header.rounds)
+        return try unlock(file, key: derived, sealer: sealer)
+    }
+}
+
+/// Offline backup recovery helpers:
+/// 1. Lossless human-readable encoding of a 256-bit backup key (Crockford Base32 with a 16-bit SHA-256
+///    checksum) so an owner can store a paper or password-manager recovery copy outside iCloud Keychain.
+/// 2. Pure-Foundation PBKDF2-HMAC-SHA256 key derivation (RFC 2898 / RFC 8018) for password-locked
+///    backups (`BackupKeyKind.password = 2`), running identically on iOS, macOS, and Linux.
+public enum BackupRecoveryKey {
+    /// Production PBKDF2-HMAC-SHA256 work factor for password-locked backups.
+    public static let defaultRounds: UInt32 = 200_000
+
+    private static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+    private static let decodeTable: [Character: UInt8] = {
+        var map: [Character: UInt8] = [:]
+        for (i, ch) in alphabet.enumerated() { map[ch] = UInt8(i) }
+        map["O"] = 0
+        map["I"] = 1
+        map["L"] = 1
+        return map
+    }()
+
+    /// Encodes a 32-byte backup key as 11 hyphen-separated 5-character Crockford Base32 groups
+    /// carrying a 16-bit SHA-256 checksum to catch transcription typos immediately.
+    public static func format(_ key: Data) throws -> String {
+        guard key.count == 32 else { throw BackupLockError.badKey }
+        let payload = [UInt8](key) + checksum(key)
+        var chars: [Character] = []
+        chars.reserveCapacity(55)
+        var buffer: UInt32 = 0
+        var bits = 0
+        for byte in payload {
+            buffer = (buffer << 8) | UInt32(byte)
+            bits += 8
+            while bits >= 5 {
+                bits -= 5
+                let idx = Int((buffer >> bits) & 0x1F)
+                chars.append(alphabet[idx])
+            }
+        }
+        if bits > 0 {
+            let idx = Int((buffer << (5 - bits)) & 0x1F)
+            chars.append(alphabet[idx])
+        }
+        var groups: [String] = []
+        groups.reserveCapacity(11)
+        var offset = 0
+        while offset < chars.count {
+            let end = min(offset + 5, chars.count)
+            groups.append(String(chars[offset..<end]))
+            offset = end
+        }
+        return groups.joined(separator: "-")
+    }
+
+    /// Parses a formatted recovery key (case-insensitive; ignores spaces and hyphens; maps O->0, I/L->1)
+    /// and verifies its 16-bit checksum. Returns nil on bad length, invalid character, or checksum mismatch.
+    public static func parse(_ text: String) -> Data? {
+        var values: [UInt8] = []
+        values.reserveCapacity(55)
+        for ch in text.uppercased() {
+            if ch == "-" || ch == " " || ch == "\n" || ch == "\t" { continue }
+            guard let v = decodeTable[ch] else { return nil }
+            values.append(v)
+        }
+        guard values.count == 55 else { return nil }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(34)
+        var buffer: UInt32 = 0
+        var bits = 0
+        for v in values {
+            buffer = (buffer << 5) | UInt32(v)
+            bits += 5
+            if bits >= 8 {
+                bits -= 8
+                bytes.append(UInt8((buffer >> bits) & 0xFF))
+            }
+        }
+        // Remaining 3 padding bits must be zero.
+        guard bits == 3, (buffer & 0x07) == 0, bytes.count == 34 else { return nil }
+        let key = Data(bytes[0..<32])
+        let expected = checksum(key)
+        guard bytes[32] == expected[0] && bytes[33] == expected[1] else { return nil }
+        return key
+    }
+
+    private static func checksum(_ key: Data) -> [UInt8] {
+        var sha = RingSHA256()
+        sha.update(Array("roshi-ring recovery v1".utf8))
+        sha.update(Array(key))
+        return Array(sha.finalize().prefix(2))
+    }
+
+    /// HMAC-SHA256 (RFC 2104) implemented over `RingSHA256`.
+    public static func hmacSHA256(key: [UInt8], message: [UInt8]) -> [UInt8] {
+        var k = key
+        if k.count > 64 {
+            var sha = RingSHA256()
+            sha.update(k)
+            k = sha.finalize()
+        }
+        if k.count < 64 {
+            k.append(contentsOf: repeatElement(0, count: 64 - k.count))
+        }
+        var inner = RingSHA256()
+        inner.update(k.map { $0 ^ 0x36 })
+        inner.update(message)
+        let innerHash = inner.finalize()
+        var outer = RingSHA256()
+        outer.update(k.map { $0 ^ 0x5C })
+        outer.update(innerHash)
+        return outer.finalize()
+    }
+
+    /// PBKDF2-HMAC-SHA256 (RFC 2898 / RFC 8018) deriving `length` bytes (default 32 bytes for AES-256).
+    public static func deriveKey(password: String, salt: Data, rounds: UInt32 = defaultRounds,
+                                 length: Int = 32) -> Data {
+        deriveKey(passwordBytes: Array(password.utf8), saltBytes: Array(salt), rounds: rounds, length: length)
+    }
+
+    static func deriveKey(passwordBytes: [UInt8], saltBytes: [UInt8], rounds: UInt32, length: Int = 32) -> Data {
+        guard rounds >= 1, length > 0 else { return Data() }
+        var k = passwordBytes
+        if k.count > 64 {
+            var sha = RingSHA256()
+            sha.update(k)
+            k = sha.finalize()
+        }
+        if k.count < 64 {
+            k.append(contentsOf: repeatElement(0, count: 64 - k.count))
+        }
+        var innerBase = RingSHA256()
+        innerBase.update(k.map { $0 ^ 0x36 })
+        var outerBase = RingSHA256()
+        outerBase.update(k.map { $0 ^ 0x5C })
+
+        func hmac(_ msg: [UInt8]) -> [UInt8] {
+            var i = innerBase
+            i.update(msg)
+            var o = outerBase
+            o.update(i.finalize())
+            return o.finalize()
+        }
+
+        let blockCount = (length + 31) / 32
+        var derived: [UInt8] = []
+        derived.reserveCapacity(blockCount * 32)
+        for block in 1...blockCount {
+            let b = UInt32(block)
+            var saltBlock = saltBytes
+            saltBlock.append(contentsOf: [
+                UInt8((b >> 24) & 0xFF), UInt8((b >> 16) & 0xFF),
+                UInt8((b >> 8) & 0xFF), UInt8(b & 0xFF),
+            ])
+            var u = hmac(saltBlock)
+            var t = u
+            if rounds > 1 {
+                for _ in 1..<rounds {
+                    u = hmac(u)
+                    for idx in 0..<32 { t[idx] ^= u[idx] }
+                }
+            }
+            derived.append(contentsOf: t)
+        }
+        return Data(derived.prefix(length))
+    }
 }

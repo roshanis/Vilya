@@ -131,4 +131,27 @@ final class LockedBackupRestoreTests: XCTestCase {
             .filter { $0.hasPrefix("phone-restore-") })
         XCTAssertEqual(after, before)
     }
+
+    func testPasswordLockedBackupRestoresWithRightPasswordAndRejectsWrongOne() throws {
+        let (plain, _) = try lockedCopy()
+        let plainBytes = try Data(contentsOf: URL(fileURLWithPath: plain.path))
+        let salt = Data((1...16).map { UInt8($0) })
+        let sealed = try BackupLock.lockWithPassword(
+            plainBytes, password: "river-stone-lantern", salt: salt, rounds: 1_000, sealer: StandInSealer()
+        )
+        let sealedPath = path("ring-phone-2026-11-18.db.gz")
+        try sealed.write(to: URL(fileURLWithPath: sealedPath))
+
+        let fresh = try RingHistory(path: path("new-phone-pw.db"))
+        XCTAssertThrowsError(try fresh.importPhoneBackup(atPath: sealedPath, password: "wrong",
+                                                         sealer: StandInSealer(), now: now)) {
+            XCTAssertEqual($0 as? BackupLockError, .wrongKey)
+        }
+        XCTAssertEqual(try heartRates(fresh), 0)
+
+        let report = try fresh.importPhoneBackup(atPath: sealedPath, password: "river-stone-lantern",
+                                                 sealer: StandInSealer(), now: now)
+        XCTAssertEqual(report.sourceName, "ring-phone-2026-11-18.db.gz")
+        XCTAssertEqual(try heartRates(fresh), 12)
+    }
 }

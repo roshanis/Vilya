@@ -116,6 +116,43 @@ final class PhoneBackupsTests: XCTestCase {
         }
     }
 
+    func testAutoBackupPolicyRequiresOptInForegroundAndNoBackupYetToday() {
+        typealias P = PhoneBackupPolicy
+        XCTAssertTrue(P.shouldAutoBackUpAfterMorningSync(
+            enabled: true, foreground: true, busy: false, hasFolder: true, hasData: true,
+            lastBackupDay: "2026-12-14", today: "2026-12-15"
+        ))
+        XCTAssertTrue(P.shouldAutoBackUpAfterMorningSync(
+            enabled: true, foreground: true, busy: false, hasFolder: true, hasData: true,
+            lastBackupDay: nil, today: "2026-12-15"
+        ))
+        // Already backed up today, opted out, background, busy, no folder, or no data -> false.
+        XCTAssertFalse(P.shouldAutoBackUpAfterMorningSync(
+            enabled: true, foreground: true, busy: false, hasFolder: true, hasData: true,
+            lastBackupDay: "2026-12-15", today: "2026-12-15"
+        ))
+        XCTAssertFalse(P.shouldAutoBackUpAfterMorningSync(
+            enabled: false, foreground: true, busy: false, hasFolder: true, hasData: true,
+            lastBackupDay: nil, today: "2026-12-15"
+        ))
+        XCTAssertFalse(P.shouldAutoBackUpAfterMorningSync(
+            enabled: true, foreground: false, busy: false, hasFolder: true, hasData: true,
+            lastBackupDay: nil, today: "2026-12-15"
+        ))
+        XCTAssertFalse(P.shouldAutoBackUpAfterMorningSync(
+            enabled: true, foreground: true, busy: true, hasFolder: true, hasData: true,
+            lastBackupDay: nil, today: "2026-12-15"
+        ))
+        XCTAssertFalse(P.shouldAutoBackUpAfterMorningSync(
+            enabled: true, foreground: true, busy: false, hasFolder: false, hasData: true,
+            lastBackupDay: nil, today: "2026-12-15"
+        ))
+        XCTAssertFalse(P.shouldAutoBackUpAfterMorningSync(
+            enabled: true, foreground: true, busy: false, hasFolder: true, hasData: false,
+            lastBackupDay: nil, today: "2026-12-15"
+        ))
+    }
+
     // MARK: - The last copy in iCloud
 
     func testLastCopyIsTheNewestEntryOfTheLastBackupDay() {

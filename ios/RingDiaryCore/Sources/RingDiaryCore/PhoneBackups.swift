@@ -154,6 +154,22 @@ public enum PhoneBackupPolicy {
         guard let lastCopy, let fileBytes, fileBytes == lastCopy.bytes else { return false }
         return uploadError && isUploaded != true
     }
+
+    /// Pure opt-in policy for saving one automatic daily backup after a foreground morning sync:
+    /// runs only when the person opted in (`enabled`), the app is in front, nothing else is using the
+    /// store, a folder is chosen, ring data exists, and today has not already been backed up.
+    public static func shouldAutoBackUpAfterMorningSync(
+        enabled: Bool,
+        foreground: Bool,
+        busy: Bool,
+        hasFolder: Bool,
+        hasData: Bool,
+        lastBackupDay: String?,
+        today: String
+    ) -> Bool {
+        guard enabled, foreground, !busy, hasFolder, hasData else { return false }
+        return lastBackupDay != today
+    }
 }
 
 /// Every text of Ring tab > Your backups. Wellness wording only, 24-hour times.
