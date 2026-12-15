@@ -2,6 +2,9 @@
 
 Raavu is the iPhone side of this project. It is built in steps. Steps 1 and 2 exist today.
 
+On the Home Screen, look for a gold ring around a sunrise between two green hills.
+The [First Light icon](../ios/RingDiary/RingDiary/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png) stays the same regardless of your scores or sync status.
+
 ## Step 1: the Mac's scores on the phone
 
 > **No longer fed.** The Mac's part of step 1 was removed with the other Mac-only extras (`AGENTS.md`): the Mac no longer writes `today.json` or copies anything into iCloud Drive. The phone syncs the ring itself (step 2). The phone's reading of `today.json` and its import of the Mac's backups still work with files already in `Colmi Ring Backups`. What follows describes how step 1 worked.

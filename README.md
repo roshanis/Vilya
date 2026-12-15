@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="ios/RingDiary/RingDiary/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="96" height="96" alt="A gold ring frames the sunrise between two green hills">
+
 # Raavu
 
 **Local-first iPhone app for smart rings, with a Python reference toolkit.**
