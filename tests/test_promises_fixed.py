@@ -43,6 +43,12 @@ def days_before(n_with, key, value, total=34, extra=None):
 
 # ------------------------------------------------------------------ S4 at its thresholds
 
+def test_S4_learning_progress_does_not_pool_signals():
+    assert scores.baseline([{"hrv_night": 40}] * 2)["nights"] == 2
+    assert scores.baseline([{"temp_night": 35}] * 3)["nights"] == 3
+    assert scores.baseline([{"temp_night": 35}, {"hrv_night": 40}, {"resting_hr": 55}])["nights"] == 1
+
+
 @pytest.mark.parametrize("key", ["resting_hr", "hrv_night", "temp_night"])
 def test_S4_learning_ends_at_3_prior_nights_not_before(key):
     value = {"resting_hr": 55.0, "hrv_night": 45.0, "temp_night": 35.2}[key]
