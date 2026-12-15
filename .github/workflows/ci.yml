@@ -69,7 +69,7 @@ jobs:
       - run: swift test --package-path ios/RingDiaryCore
       - run: swift test --package-path ios/RingKit
 
-  # Build the Roshi Ring app for the iOS Simulator, unsigned, and build and test RingKit for iOS
+  # Build the Raavu app for the iOS Simulator, unsigned, and build and test RingKit for iOS
   # (`swift test` on the runner covers macOS only). macOS minutes cost more, so this runs with the
   # macOS job: on push to main and on manual start.
   ios:
@@ -138,6 +138,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898583+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -q -m "Roshi Ring screenshots (sample data) from run ${{ github.run_number }}"
+          git commit -q -m "Raavu screenshots (sample data) from run ${{ github.run_number }}"
           git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" \
             "shots:refs/heads/screenshots/${{ github.run_number }}"

@@ -42,9 +42,9 @@ final class AppExpiryWarningTests: XCTestCase {
         let w = AppExpiry.warnings(expiration: exp, now: date("2026-11-18T12:00:00Z"), calendar: calendar)
         XCTAssertEqual(w.map(\.date), [date("2026-11-22T00:00:00Z"), date("2026-11-22T15:00:00Z")])  // Sat 18:00, Sun 09:00
         XCTAssertEqual(w.map(\.id), ["app-expiry-day-before", "app-expiry-same-day"])
-        XCTAssertEqual(w[0].body, "Roshi Ring stops opening tomorrow at 21:54. Plug your phone into your Mac "
+        XCTAssertEqual(w[0].body, "Raavu stops opening tomorrow at 21:54. Plug your phone into your Mac "
                        + "so it can be installed again. Your data stays.")
-        XCTAssertTrue(w[1].body.hasPrefix("Roshi Ring stops opening today at 21:54."))
+        XCTAssertTrue(w[1].body.hasPrefix("Raavu stops opening today at 21:54."))
     }
 
     func testOnlyFutureWarnings() {

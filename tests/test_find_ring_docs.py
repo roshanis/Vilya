@@ -8,23 +8,23 @@ PRIVACY = (ROOT / "docs" / "PRIVACY.md").read_text(encoding="utf-8")
 CHANGELOG = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
 PRIVACY_SENTENCE = ("Ring nearby, a screen you open yourself, reads the strength of the ring's Bluetooth signal on the "
-                    "phone for up to 3 minutes at a time; Roshi Ring sends no command to the ring for it, and the "
+                    "phone for up to 3 minutes at a time; Raavu sends no command to the ring for it, and the "
                     "readings are not stored")
 PRIVACY_STORAGE = "and how many times Ring nearby was started today (a date and a count)"
 IPHONE_READS = ("Ring nearby reads the ring's signal strength on the phone's side (`readRSSI`); that is not a write, "
-                "Roshi Ring sends no command for it, and it goes through no guard.")
+                "Raavu sends no command for it, and it goes through no guard.")
 IPHONE_BULLET = (
     "- **Ring nearby.** Ring tab > Ring nearby. One line says whether this iPhone is connected to the ring now "
     "(iOS's own list; no connection of the app's). Start looking uses only the link iOS already holds with the "
     "ring (it never scans or makes a new connection), reads the signal strength about once a second and shows "
     "Closer, Further or About the same, for up to 3 minutes, at most 10 times a day. It stops when you leave the "
     "page or the phone locks, never runs in the background, and holds syncs back while it runs (a Sync now "
-    "tapped meanwhile runs right after). It discovers nothing and Roshi Ring sends no command to the ring for "
+    "tapped meanwhile runs right after). It discovers nothing and Raavu sends no command to the ring for "
     "it. It works only within Bluetooth range; it is not Apple's Find My.")
 CHANGELOG_ADDED = (
     "- iPhone app: Ring nearby on the Ring tab. It says whether this iPhone is connected to your ring now and, "
     "when you tap Start looking, reads the ring's Bluetooth signal on the phone for up to 3 minutes and shows "
-    "Closer, Further or About the same. Roshi Ring sends no command to the ring for it. Works only within "
+    "Closer, Further or About the same. Raavu sends no command to the ring for it. Works only within "
     "Bluetooth range.")
 CHANGELOG_CHANGED = ("- iPhone app: Find my ring is now called Choose my ring, because it chooses your ring and does "
                      "not locate it.")

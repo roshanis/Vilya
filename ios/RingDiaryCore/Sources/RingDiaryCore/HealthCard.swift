@@ -4,7 +4,7 @@ import Foundation
 // Linux: the switch, the footer, the status lines, "About steps in Health" and the Remove button. The app
 // fills the inputs from HealthKit and its own storage; nothing here talks to Health.
 
-/// Whether Health lets Roshi Ring write one kind of data (sleep or steps).
+/// Whether Health lets Raavu write one kind of data (sleep or steps).
 public enum HealthShare: Sendable, Equatable {
     /// The person was not asked yet.
     case notAsked
@@ -53,7 +53,7 @@ public struct HealthLastRun: Equatable, Sendable, Codable {
     }
 }
 
-/// How the last "Remove what Roshi Ring sent to Health" ended, while the card still shows it.
+/// How the last "Remove what Raavu sent to Health" ended, while the card still shows it.
 public struct HealthRemoval: Equatable, Sendable {
     /// Entries Health said it removed.
     public var removed: Int
@@ -100,7 +100,7 @@ public struct HealthCard: Equatable, Sendable {
     public var lines: [HealthCardLine]
     /// "About steps in Health": once the note about steps was seen.
     public var showsAboutSteps: Bool
-    /// "Remove what Roshi Ring sent to Health": while Health allows writing at least one kind, whether the
+    /// "Remove what Raavu sent to Health": while Health allows writing at least one kind, whether the
     /// switch is on or off.
     public var showsRemove: Bool
     /// False while a run or a removal is in progress.

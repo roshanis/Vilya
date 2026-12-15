@@ -130,7 +130,7 @@ public enum SummaryError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .notASummary:
-            return "This file isn't a Roshi Ring summary."
+            return "This file isn't a Raavu summary."
         case .newerFormat:
             return "Your Mac wrote a newer kind of summary. The next app refresh will read it."
         case .unreadable:

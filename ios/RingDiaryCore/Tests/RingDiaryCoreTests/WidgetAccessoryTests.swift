@@ -114,14 +114,14 @@ final class WidgetAccessoryTests: XCTestCase {
             XCTAssertEqual(rect(.notInYet, expiry), R(header: "Needs your Mac", lines: ["Last night isn't in yet"]))
         }
         let day = DashboardWording.longDay("2026-11-16", locale: en)
-        XCTAssertEqual(rect(.openApp), R(header: "Roshi Ring", lines: ["Open the app to show your scores"]))
-        XCTAssertEqual(rect(.noRing), R(header: "Roshi Ring", lines: ["Scores appear after the first sync"]))
+        XCTAssertEqual(rect(.openApp), R(header: "Raavu", lines: ["Open the app to show your scores"]))
+        XCTAssertEqual(rect(.noRing), R(header: "Raavu", lines: ["Scores appear after the first sync"]))
         XCTAssertEqual(rect(.waitingForMorning(wakeClock: "07:30")),
-                       R(header: "Roshi Ring", lines: ["Last night syncs after 07:30"]))
-        XCTAssertEqual(rect(.notInYet), R(header: "Roshi Ring", lines: ["Last night isn't in yet"]))
-        XCTAssertEqual(rect(.stale(sinceDay: "2026-11-16")), R(header: "Roshi Ring", lines: ["Not synced since " + day]))
+                       R(header: "Raavu", lines: ["Last night syncs after 07:30"]))
+        XCTAssertEqual(rect(.notInYet), R(header: "Raavu", lines: ["Last night isn't in yet"]))
+        XCTAssertEqual(rect(.stale(sinceDay: "2026-11-16")), R(header: "Raavu", lines: ["Not synced since " + day]))
         XCTAssertEqual(rect(.notInYet, .soon(expires, daysLeft: 2)),
-                       R(header: "Roshi Ring", lines: ["Last night isn't in yet"]))
+                       R(header: "Raavu", lines: ["Last night isn't in yet"]))
     }
 
     func testTheOneLineFace() {
@@ -144,7 +144,7 @@ final class WidgetAccessoryTests: XCTestCase {
             XCTAssertEqual(line(scores(.yesterday, 81, 77), expiry), "Needs your Mac")
             XCTAssertEqual(line(.openApp, expiry), "Needs your Mac")
         }
-        XCTAssertEqual(line(.openApp), "Open Roshi Ring")
+        XCTAssertEqual(line(.openApp), "Open Raavu")
         XCTAssertEqual(line(.noRing), "No scores yet")
         XCTAssertEqual(line(.waitingForMorning(wakeClock: "07:30")), "Scores after 07:30")
         XCTAssertEqual(line(.notInYet), "Last night isn't in yet")
@@ -159,16 +159,16 @@ final class WidgetAccessoryTests: XCTestCase {
         let when = AppExpiry.when(expires, calendar: c, locale: en)
         // The round face: Readiness only, then the expiry line.
         XCTAssertEqual(WidgetAccessory.spoken(.circular, today, nil, calendar: c, locale: en),
-                       "Roshi Ring. Today. Readiness 86, good, calibrating: a rough estimate.")
+                       "Raavu. Today. Readiness 86, good, calibrating: a rough estimate.")
         XCTAssertEqual(WidgetAccessory.spoken(.circular, scores(.yesterday, 81, 77), nil, calendar: c, locale: en),
-                       "Roshi Ring. Yesterday. Readiness 81, fair.")
+                       "Raavu. Yesterday. Readiness 81, fair.")
         XCTAssertEqual(WidgetAccessory.spoken(.circular, scores(.yesterday, nil, 77), nil, calendar: c, locale: en),
-                       "Roshi Ring. Yesterday. Readiness, no score yet.")
+                       "Raavu. Yesterday. Readiness, no score yet.")
         XCTAssertEqual(WidgetAccessory.spoken(.circular, scores(.today, 86, 90), .soon(expires, daysLeft: 1),
                                               calendar: c, locale: en),
-                       "Roshi Ring. Today. Readiness 86, good. Stops opening after \(when).")
+                       "Raavu. Today. Readiness 86, good. Stops opening after \(when).")
         XCTAssertEqual(WidgetAccessory.spoken(.circular, .notInYet, nil, calendar: c, locale: en),
-                       "Roshi Ring. Last night isn't in yet. Tap to load it.")
+                       "Raavu. Last night isn't in yet. Tap to load it.")
         // The rectangular and one-line faces: the home screen faces' sentence.
         for face in [WidgetAccessory.Face.rectangular, .inline] {
             for state in allStates(at("2026-11-19T08:15")).compactMap({ $0 }) {
@@ -179,11 +179,11 @@ final class WidgetAccessoryTests: XCTestCase {
             }
         }
         XCTAssertEqual(WidgetAccessory.spoken(.rectangular, today, nil, calendar: c, locale: en),
-                       "Roshi Ring. Today. Readiness 86, good, calibrating: a rough estimate. Sleep 90, good. Synced 07:42.")
+                       "Raavu. Today. Readiness 86, good, calibrating: a rough estimate. Sleep 90, good. Synced 07:42.")
         // The placeholder says no number, on every face.
         for face in [WidgetAccessory.Face.circular, .rectangular, .inline] {
             for expiry in allExpiries {
-                XCTAssertEqual(WidgetAccessory.spoken(face, nil, expiry, calendar: c, locale: en), "Roshi Ring.")
+                XCTAssertEqual(WidgetAccessory.spoken(face, nil, expiry, calendar: c, locale: en), "Raavu.")
             }
         }
     }
@@ -236,7 +236,7 @@ final class WidgetAccessoryTests: XCTestCase {
             }
             let line = WidgetWording.expiryLine(expiry, calendar: c, locale: en)
             let spoken = WidgetWording.spoken(scores(.yesterday, 81, 77), expiry, calendar: c, locale: en)
-            XCTAssertTrue(spoken.hasPrefix("Roshi Ring. Yesterday. Readiness 81, fair."), spoken)
+            XCTAssertTrue(spoken.hasPrefix("Raavu. Yesterday. Readiness 81, fair."), spoken)
             XCTAssertTrue(spoken.hasSuffix(" " + line + "."), spoken)
         }
         XCTAssertEqual(WidgetWording.smallHeader(scores(.yesterday, 81, 77), .soon(expires, daysLeft: 2)), "Yesterday")
@@ -257,13 +257,13 @@ final class WidgetAccessoryTests: XCTestCase {
              "Readiness 86 · Sleep " + dash),
             ("Yesterday, before the wake-up time", "86 Yesterday", "Yesterday", ["Readiness 86", "Sleep 90"],
              "Yesterday: Readiness 86"),
-            ("Before the wake-up time, no scores yet", "moon.zzz", "Roshi Ring", ["Last night syncs after 07:30"],
+            ("Before the wake-up time, no scores yet", "moon.zzz", "Raavu", ["Last night syncs after 07:30"],
              "Scores after 07:30"),
-            ("Last night not in yet", "moon.zzz", "Roshi Ring", ["Last night isn't in yet"], "Last night isn't in yet"),
-            ("Not synced for days", "clock", "Roshi Ring", ["Not synced since " + day], "Last sync " + day),
-            ("No ring chosen", "circle.circle", "Roshi Ring", ["Scores appear after the first sync"], "No scores yet"),
-            ("Nothing to read yet", "circle.circle", "Roshi Ring", ["Open the app to show your scores"],
-             "Open Roshi Ring"),
+            ("Last night not in yet", "moon.zzz", "Raavu", ["Last night isn't in yet"], "Last night isn't in yet"),
+            ("Not synced for days", "clock", "Raavu", ["Not synced since " + day], "Last sync " + day),
+            ("No ring chosen", "circle.circle", "Raavu", ["Scores appear after the first sync"], "No scores yet"),
+            ("Nothing to read yet", "circle.circle", "Raavu", ["Open the app to show your scores"],
+             "Open Raavu"),
             ("Locked phone", dash, nil, ["Readiness " + dash, "Sleep " + dash], "Readiness – · Sleep –"),
             ("Two days before the app stops opening", "86", "Today", ["Readiness 86", "Sleep 90"],
              "Readiness 86 · Sleep 90"),

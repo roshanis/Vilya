@@ -47,7 +47,7 @@ A pull request without these is sent back or reworked before it merges.
 
 ## Promises
 
-`docs/PROMISES.md` lists the rules Vilya must always keep (for example
+`docs/PROMISES.md` lists the rules Raavu must always keep (for example
 "every score is 0 to 100 or blank" and "the nudge never shows before 3
 nights in a row"): scores, the nudge, ring safety, your data, privacy,
 display and wording. `tests/test_promises.py`,
@@ -103,8 +103,8 @@ reasons only (the folder was called `mac/` until
   `reference/ring_guard.py`, `reference/note_facts.py`, `reference/note_ai.py`,
   `reference/demo_data.py`, and the numbers in `reference/build_dashboard.py`
   (`build_data`, `day_baseline`).
-- **Spare manual sync.** `./vilya pin`, `./vilya sync`, `./vilya backup` and
-  `./vilya settings` (`reference/vilya.py`, `reference/ring_client.py`, `reference/ring_pin.py`,
+- **Spare manual sync.** `./raavu pin`, `./raavu sync`, `./raavu backup` and
+  `./raavu settings` (`reference/raavu.py`, `reference/ring_client.py`, `reference/ring_pin.py`,
   `reference/read_connected.py`, `reference/ring_sync.py`, `reference/settings.py`,
   `scripts/ring_sync.sh`, `scripts/backup_db.sh`) stay as a frozen spare that
   can read the ring's last week from a Mac if the phone app ever cannot. It

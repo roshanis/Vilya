@@ -37,7 +37,7 @@ final class SummaryModel: ObservableObject {
 
     /// Dedicated queue for blocking `NSFileCoordinator` and iCloud download polling so Swift Concurrency's
     /// cooperative thread pool is never stalled.
-    nonisolated static let icloudIOQueue = DispatchQueue(label: "roshiring.icloud-io", qos: .userInitiated,
+    nonisolated static let icloudIOQueue = DispatchQueue(label: "raavu.icloud-io", qos: .userInitiated,
                                                          attributes: .concurrent)
 
     nonisolated static func runBlockingIO<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
@@ -111,7 +111,7 @@ final class SummaryModel: ObservableObject {
             folderName = url.lastPathComponent
             reload(force: true)
         } catch {
-            state = .problem("Roshi Ring couldn't keep access to that folder. Please choose it again.")
+            state = .problem("Raavu couldn't keep access to that folder. Please choose it again.")
         }
     }
 
@@ -163,7 +163,7 @@ final class SummaryModel: ObservableObject {
         var freshBookmark: Data?
     }
 
-    nonisolated static let lostAccess = "Roshi Ring lost access to your backups folder. Open the Ring tab, then tap Choose the folder again."
+    nonisolated static let lostAccess = "Raavu lost access to your backups folder. Open the Ring tab, then tap Choose the folder again."
     nonisolated static let stillDownloading = "Your Mac's summary is still downloading from iCloud. Pull down to try again in a minute. Check that your phone is online."
     nonisolated static let notThere = "Your Mac's summary isn't in this folder yet. It appears after the Mac's next morning sync. Check that you chose iCloud Drive > Colmi Ring Backups."
 

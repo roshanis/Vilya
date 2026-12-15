@@ -3,7 +3,7 @@ import RingTime
 @testable import RingScores
 
 /// The promises in docs/PROMISES.md on the phone, with answers worked out by hand and synthetic
-/// histories: no generated answers or files. Adapted from Codex's IPhonePromiseTests (vilya PR 71)
+/// histories: no generated answers or files. Adapted from Codex's IPhonePromiseTests (PR 71)
 /// to the combined list. Each test name carries the promises it checks.
 final class PromiseScoreTests: XCTestCase {
     private let day = RingDay(iso: "2026-11-30")!
