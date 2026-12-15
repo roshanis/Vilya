@@ -4,6 +4,14 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-15
+
+A fix release on top of 0.3.0. App version 0.3.1 (`MARKETING_VERSION`), sent to TestFlight with `tools/testflight_upload.sh --upload`.
+
+### Changed
+
+- App version 0.3.1 (`MARKETING_VERSION` in all four build configurations), with this heading and the README's current release line.
+
 ## 0.3.0 - 2026-12-15
 
 The third tagged release, and the first sent to TestFlight from the script below. App version 0.3.0 (`MARKETING_VERSION`).
