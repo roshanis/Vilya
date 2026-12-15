@@ -7,17 +7,16 @@ final class TodayMomentTests: XCTestCase {
     }
 
     func testTheFourMomentsThroughOneDay() {
-        // Wake-up 06:30, an 8 h need: bed at 22:30.
+        // Wake-up 06:30, an 8 h need: bed at 22:30, night from 23:00.
         XCTAssertEqual(at(0, 0), .night)
         XCTAssertEqual(at(6, 29), .night)
         XCTAssertEqual(at(6, 30), .morning)
-        XCTAssertEqual(at(10, 59), .morning)
-        XCTAssertEqual(at(11, 0), .day)
+        XCTAssertEqual(at(11, 59), .morning)
         XCTAssertEqual(at(12, 0), .day)
         XCTAssertEqual(at(17, 59), .day)
         XCTAssertEqual(at(18, 0), .evening)
-        XCTAssertEqual(at(22, 29), .evening)
-        XCTAssertEqual(at(22, 30), .night)
+        XCTAssertEqual(at(22, 59), .evening)
+        XCTAssertEqual(at(23, 0), .night)
         XCTAssertEqual(at(23, 59), .night)
     }
 
@@ -32,7 +31,7 @@ final class TodayMomentTests: XCTestCase {
                     // Never night in the middle of the day, never morning before the wake-up time.
                     if (wake..<TodayMoment.dayMinute).contains(minute) { XCTAssertEqual(m, .morning) }
                     if (TodayMoment.dayMinute..<TodayMoment.eveningMinute).contains(minute) { XCTAssertEqual(m, .day) }
-                    if minute < wake, minute >= 3 * 60 { XCTAssertEqual(m, .night, "\(wake) \(minute)") }
+                    if minute < wake, minute >= 4 * 60 { XCTAssertEqual(m, .night, "\(wake) \(minute)") }
                 }
                 XCTAssertEqual(seen, Set(TodayMoment.Moment.allCases), "wake \(wake) need \(String(describing: need))")
             }
@@ -40,18 +39,18 @@ final class TodayMomentTests: XCTestCase {
     }
 
     func testALateBedtimeKeepsTheEveningPastMidnight() {
-        // Wake-up 10:00 and a 9 h need: bed at 01:00, so 00:30 is still evening.
-        XCTAssertEqual(at(0, 30, wake: 600, need: 540), .evening)
-        XCTAssertEqual(at(1, 0, wake: 600, need: 540), .night)
+        // Wake-up 10:00 and a 9 h need: bed at 01:00, so 01:29 is still evening.
+        XCTAssertEqual(at(1, 29, wake: 600, need: 540), .evening)
+        XCTAssertEqual(at(1, 30, wake: 600, need: 540), .night)
         XCTAssertEqual(at(9, 59, wake: 600, need: 540), .night)
         XCTAssertEqual(at(10, 0, wake: 600, need: 540), .morning)
     }
 
     func testAnEarlyBedtimeNeverCutsIntoTheDay() {
-        // Wake-up 05:00 with a 9 h need: bed at 20:00; the day still ends at 18:00.
+        // Wake-up 05:00 with a 9 h need: bed at 20:00, night from 20:30; the day still ends at 18:00.
         XCTAssertEqual(at(17, 59, wake: 300, need: 540), .day)
-        XCTAssertEqual(at(19, 59, wake: 300, need: 540), .evening)
-        XCTAssertEqual(at(20, 0, wake: 300, need: 540), .night)
+        XCTAssertEqual(at(20, 29, wake: 300, need: 540), .evening)
+        XCTAssertEqual(at(20, 30, wake: 300, need: 540), .night)
     }
 
     func testUnknownNeedUsesEightHours() {
@@ -83,8 +82,9 @@ final class TodayMomentTests: XCTestCase {
     func testWhatComesFirst() {
         XCTAssertEqual(TodayMoment.order(.morning).prefix(5), [.hero, .checkin, .nudges, .drift, .night])
         XCTAssertEqual(TodayMoment.order(.day).first, .stepsNow)
-        XCTAssertEqual(TodayMoment.order(.day)[TodayMoment.order(.day).firstIndex(of: .drift)! + 1], .day)
-        XCTAssertEqual(TodayMoment.order(.evening).prefix(4), [.yourDay, .lightsOut, .tags, .battery])
+        // An early-warning card stays right under the moment's own first card.
+        XCTAssertEqual(TodayMoment.order(.day).prefix(3), [.stepsNow, .drift, .hero])
+        XCTAssertEqual(TodayMoment.order(.evening).prefix(5), [.yourDay, .drift, .lightsOut, .tags, .battery])
         XCTAssertEqual(TodayMoment.order(.night), TodayMoment.order(.evening))
         XCTAssertTrue(TodayMoment.nightOpens(.morning))
         XCTAssertFalse(TodayMoment.heroFolds(.morning))
@@ -95,37 +95,40 @@ final class TodayMomentTests: XCTestCase {
         XCTAssertEqual(TodayMoment.morningLine(readiness: 84, sleep: 91), "Readiness 84 · Sleep 91")
         XCTAssertEqual(TodayMoment.morningLine(readiness: nil, sleep: 91), "Sleep 91")
         XCTAssertNil(TodayMoment.morningLine(readiness: nil, sleep: nil))
-        XCTAssertEqual(TodayMoment.paceLine(delta: 600, throughHour: 13),
-                       "Compared with you: 600 ahead of your usual by 14:00")
-        XCTAssertEqual(TodayMoment.paceLine(delta: -1_250, throughHour: 9),
-                       "Compared with you: 1,250 behind your usual by 10:00")
-        XCTAssertEqual(TodayMoment.paceLine(delta: 100, throughHour: 9),
-                       "Compared with you: right on your usual pace by 10:00")
-        XCTAssertEqual(TodayMoment.trackLine(projected: 9_100), "On track for about 9,100 today.")
-        XCTAssertEqual(TodayMoment.lightsOut("23:00"), "Lights out by 23:00")
-        XCTAssertEqual(TodayMoment.until(23 * 60, from: 20 * 60 + 30), "in " + DashboardWording.shortDuration(150))
-        XCTAssertNil(TodayMoment.until(20 * 60, from: 20 * 60))
-        XCTAssertNil(TodayMoment.until(20 * 60, from: 21 * 60))   // just past: not "in 23 h"
-        XCTAssertEqual(TodayMoment.wakeLine(wakeMinute: 390, now: 23 * 60 + 40),
-                       "06:30 · in " + DashboardWording.shortDuration(410))
+        XCTAssertEqual(TodayMoment.paceLine(usualByNow: 4_600, throughHour: 13), "Usually 4,600 by 14:00")
+        XCTAssertEqual(TodayMoment.paceLine(usualByNow: 0, throughHour: 6), "Usually 0 by 07:00")
+        XCTAssertEqual(TodayMoment.trackLine(projected: 9_100), "At your usual pace, about 9,100 by tonight.")
+        XCTAssertEqual(TodayMoment.bedWindow(bedMinute: 23 * 60, wakeMinute: 390), "23:00 – 06:30")
+        XCTAssertEqual(TodayMoment.wakeLine(wakeMinute: 390), "06:30")
         XCTAssertEqual(TodayMoment.minutesUntil(390, from: 23 * 60 + 40), 410)
+        XCTAssertEqual(TodayMoment.readLine(readMinute: 14 * 60 + 5, now: 14 * 60 + 10), "Steps read at 14:05")
+        XCTAssertEqual(TodayMoment.readLine(readMinute: 7 * 60 + 42, now: 14 * 60 + 10),
+                       "Steps read at 07:42 · pull down to update")
+        // Calm words only: nothing ahead, behind, on track, a deadline or a live recording.
+        for text in [TodayMoment.paceLine(usualByNow: 100, throughHour: 9), TodayMoment.trackLine(projected: 100),
+                     TodayMoment.nightLine, TodayMoment.noStepsYet, TodayMoment.bedWindow(bedMinute: 0, wakeMinute: 1)] {
+            for word in ["ahead", "behind", "on track", "Lights out", "recording", "must", "should"] {
+                XCTAssertFalse(text.lowercased().contains(word.lowercased()), "\(text) has \(word)")
+            }
+        }
     }
 
     func testBatteryLine() {
-        XCTAssertEqual(TodayMoment.batteryLine(percent: 58, hoursLeft: 30, minutesToWake: 410), "58%, enough until morning")
-        XCTAssertEqual(TodayMoment.batteryLine(percent: 8, hoursLeft: 5, minutesToWake: 410),
-                       "8%, may run low before morning")
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 58, hoursLeft: 30, minutesToWake: 410),
+                       "58% · enough through morning")
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 8, hoursLeft: 5, minutesToWake: 410), "8%")
         XCTAssertEqual(TodayMoment.batteryLine(percent: 62, hoursLeft: nil, minutesToWake: 410), "62%")
         XCTAssertNil(TodayMoment.batteryLine(percent: nil, hoursLeft: 30, minutesToWake: 410))
     }
 
-    func testTitles() {
-        XCTAssertEqual(TodayMoment.title(.morning, minuteOfDay: 400), "Good morning")
-        XCTAssertEqual(TodayMoment.title(.day, minuteOfDay: 11 * 60 + 30), "Late morning")
-        XCTAssertEqual(TodayMoment.title(.day, minuteOfDay: 14 * 60), "This afternoon")
-        XCTAssertEqual(TodayMoment.title(.evening, minuteOfDay: 20 * 60), "This evening")
-        XCTAssertNil(TodayMoment.title(.night, minuteOfDay: 60))
-        XCTAssertNil(TodayMoment.title(nil, minuteOfDay: 600))
+    func testTitlesAndSymbols() {
+        XCTAssertEqual(TodayMoment.title(.morning), "Good morning")
+        XCTAssertEqual(TodayMoment.title(.day), "This afternoon")
+        XCTAssertEqual(TodayMoment.title(.evening), "This evening")
+        XCTAssertNil(TodayMoment.title(.night))
+        XCTAssertNil(TodayMoment.title(nil))
+        XCTAssertEqual([.morning, .day, .evening].map(TodayMoment.symbol), ["sunrise", "sun.max", "sunset"])
+        XCTAssertNil(TodayMoment.symbol(.night))
     }
 
     func testUsualDayAsRunningTotals() {

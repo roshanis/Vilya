@@ -118,6 +118,11 @@ struct TodayView: View {
     @State var morningOpen = false
     /// The day whose numbers were asked for on the night page ("Show today's numbers").
     @State var nightNumbersDay: String? = nil
+    /// When the page's moment was last read: on opening Today and on coming back to the app, never while
+    /// the page is being read, so the cards never move under someone's finger. The next open shows the new
+    /// moment.
+    @State var momentClock = Date()
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     @Environment(\.colorScheme) private var colorScheme
 
@@ -129,8 +134,9 @@ struct TodayView: View {
         /// The moment whose colour the top of the page takes: Ambient look only, never while the page is
         /// covered (Privacy mode, the check-in wait), never on the night page's "today's numbers".
         var tinted: TodayMoment.Moment? = nil
-        /// "Good morning", "This afternoon", "This evening" in place of "Today".
+        /// "Good morning", "This afternoon", "This evening" in place of "Today", with its small symbol.
         var title: String? = nil
+        var symbol: String? = nil
     }
 
     func shownMoment(now: Date) -> ShownMoment {
@@ -142,7 +148,7 @@ struct TodayView: View {
         let nightPage = moment == .night && nightNumbersDay != page.iso
         let ambient = AmbientLook.look(stored: lookRaw) == .ambient && !privacyMode && moment != .night
         return ShownMoment(moment: moment, nightPage: nightPage, tinted: ambient ? moment : nil,
-                           title: TodayMoment.title(moment, minuteOfDay: DashboardDates.nowMinute(now)))
+                           title: TodayMoment.title(moment), symbol: TodayMoment.symbol(moment))
     }
 
     /// The check-in card's report for `day`. An answer cleared after it was given counts as a skip, so
@@ -185,8 +191,8 @@ struct TodayView: View {
         NavigationStack {
             // Read again every minute: the moment of the day tints the top of the page (Ambient look), and at
             // night the whole page turns dark while the night page shows.
-            TimelineView(.everyMinute) { context in
-            let shown = shownMoment(now: DashboardDates.fixedNow ?? context.date)
+            TimelineView(.everyMinute) { _ in
+            let shown = shownMoment(now: DashboardDates.fixedNow ?? momentClock)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: sectionSpacing) {
@@ -222,6 +228,12 @@ struct TodayView: View {
             }
             .environment(\.colorScheme, shown.nightPage ? .dark : colorScheme)
             .toolbarColorScheme(shown.nightPage ? .dark : nil, for: .navigationBar, .tabBar)
+            }
+            .onAppear { momentClock = Date() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { momentClock = Date() }
+                // Leaving the app ends "Show today's numbers": the next look at night is the night page.
+                if phase == .background { nightNumbersDay = nil; morningOpen = false }
             }
             .navigationTitle(scrolled ? screenTitle : "")
             .navigationBarTitleDisplayMode(.inline)
@@ -266,7 +278,7 @@ struct TodayView: View {
                 DayHeader(dash: dash, store: ring.dashboardStore,
                           subtitle: daySub,
                           updating: ring.isSyncing && shownDay == index.today,
-                          momentTitle: shown.title)
+                          momentTitle: shown.title, momentSymbol: shown.symbol)
             }
             banners
             if let page = dash.shownPage {
@@ -413,7 +425,8 @@ struct TodayView: View {
         TimelineView(.everyMinute) { context in
         let now = DashboardDates.fixedNow ?? context.date
         let minute = DashboardDates.nowMinute(now)
-        let moment = todayMoment(page, isToday: isToday, live: live, waiting: waiting, now: now)
+        let moment = todayMoment(page, isToday: isToday, live: live, waiting: waiting,
+                                 now: DashboardDates.fixedNow ?? momentClock)
         // At night the page is the dim night card until "Show today's numbers" is tapped for this day.
         let nightPage = moment == .night && nightNumbersDay != page.iso
         VStack(alignment: .leading, spacing: sectionSpacing) {
@@ -424,10 +437,13 @@ struct TodayView: View {
                     .id("checkin")
             }
             if nightPage {
-                NightPageCard(wakeMinute: ring.wakeMinute, minuteOfDay: minute,
-                              batteryLine: tonightBattery(until: "morning", minute: minute),
+                NightPageCard(wakeMinute: ring.wakeMinute,
+                              batteryLine: tonightBattery(minute: minute),
                               onShow: { nightNumbersDay = page.iso })
             } else {
+            if moment == .night {
+                BackToNightButton { nightNumbersDay = nil }
+            }
             Group {
             // Under the scores every card is one line until tapped (FoldCard); sample mode shows them all.
             // Its one screenshot of the folded page is the sample screen "folded".
@@ -462,6 +478,9 @@ struct TodayView: View {
                           demoExplainer: live ? demoExplainer : nil,
                           minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? context.date) : nil,
                           daySteps: page.steps)
+                if TodayMoment.heroFolds(moment) {
+                    MorningFoldButton(open: $morningOpen)
+                }
                 if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
                     ScoreRevisionNoticeCard(revision: rev) {
                         shownRevision = rev
@@ -553,15 +572,15 @@ struct TodayView: View {
                 }
                 .id("tags")
             case .stepsNow:
-                StepsNowCard(page: page, stepsReadAt: stepsAsOf)
+                StepsNowCard(page: page, stepsReadAt: stepsAsOf, minuteOfDay: minute)
             case .yourDay:
                 YourDayCard(page: page, stepsReadAt: stepsAsOf, activityInProgress: activityLabel.muted)
             case .lightsOut:
                 if let line = page.tonightBedtime(wakeMinute: ring.wakeMinute) {
-                    LightsOutCard(line: line, minuteOfDay: minute)
+                    TonightCard(line: line, wakeMinute: ring.wakeMinute)
                 }
             case .battery:
-                if let line = tonightBattery(until: "tonight", minute: minute) {
+                if let line = tonightBattery(minute: minute) {
                     TonightBatteryRow(line: line)
                 }
             }
@@ -575,14 +594,13 @@ struct TodayView: View {
         }
     }
 
-    /// The ring's battery for the evening card and the night page: its level and whether it lasts until the
-    /// wake-up time ("enough until tonight" in the evening means until the wake-up time as well).
-    func tonightBattery(until: String, minute: Int) -> String? {
+    /// The ring's battery for the evening card and the night page: its level, and "enough through morning"
+    /// when the battery card's estimate lasts until the wake-up time.
+    func tonightBattery(minute: Int) -> String? {
         let battery = dash.index?.battery
         return TodayMoment.batteryLine(percent: battery?.lastPercent ?? ring.lastSync?.battery,
                                        hoursLeft: battery?.hoursLeft,
-                                       minutesToWake: TodayMoment.minutesUntil(ring.wakeMinute, from: minute),
-                                       until: until)
+                                       minutesToWake: TodayMoment.minutesUntil(ring.wakeMinute, from: minute))
     }
 
     /// When today's steps were last read from the ring, for today's page only, and only when that read

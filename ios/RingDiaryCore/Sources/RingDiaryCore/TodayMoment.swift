@@ -16,9 +16,12 @@ public enum TodayMoment {
     public static let switchTitle = "Same order all day"
     public static let switchNote = "keeps Today in one order all day. Off, what comes first follows the time of day: last night in the morning, your steps in the day, tonight's bedtime in the evening and a dim page at night."
 
-    /// The day starts at 11:00 (the wake-up time is never later than 10:00, so the morning is at least an
-    /// hour long), and the evening at 18:00, the same minute the Ambient look turns to dusk.
-    public static let dayMinute = 11 * 60
+    /// The day starts at noon (the wake-up time is never later than 10:00, so the morning is at least two
+    /// hours long and a late sync still finds the morning), and the evening at 18:00, the same minute the
+    /// Ambient look turns to dusk. The night starts `nightDelay` minutes after bedtime, so tagging the day
+    /// at bedtime is never cut off.
+    public static let dayMinute = 12 * 60
+    public static let nightDelay = 30
     public static let eveningMinute = AmbientLook.eveningMinute
 
     /// Bedtime for the moments: the wake-up time minus the sleep need, as "Tonight's bedtime" counts it,
@@ -30,10 +33,10 @@ public enum TodayMoment {
 
     /// The moment for today's page, or nil when the page keeps its one fixed order: a past day
     /// (`minuteOfDay` nil) or the switch turned on.
-    /// - Night: from bedtime to the wake-up time.
-    /// - Morning: from the wake-up time to 11:00.
-    /// - Day: from 11:00 to 18:00.
-    /// - Evening: from 18:00 to bedtime, also after midnight when bedtime is later.
+    /// - Night: from 30 minutes after bedtime to the wake-up time.
+    /// - Morning: from the wake-up time to noon.
+    /// - Day: from noon to 18:00.
+    /// - Evening: from 18:00 to 30 minutes after bedtime, also after midnight when bedtime is later.
     public static func moment(minuteOfDay: Int?, wakeMinute: Int, needMinutes: Int?,
                               sameOrderAllDay: Bool = false) -> Moment? {
         guard !sameOrderAllDay, let minuteOfDay else { return nil }
@@ -42,7 +45,7 @@ public enum TodayMoment {
         let bed = bedtimeMinute(wakeMinute: wake, needMinutes: needMinutes)
         // Counted from noon, so 23:30 comes before 00:30 and the night runs from bed to wake without a break.
         let n = TonightBedtime.fromNoon(now)
-        let b = max(TonightBedtime.fromNoon(bed), TonightBedtime.fromNoon(eveningMinute))
+        let b = max(TonightBedtime.fromNoon(bed) + nightDelay, TonightBedtime.fromNoon(eveningMinute))
         let w = TonightBedtime.fromNoon(wake)
         if b < w, n >= b, n < w { return .night }
         if n >= TonightBedtime.fromNoon(eveningMinute), n < b { return .evening }
@@ -76,10 +79,10 @@ public enum TodayMoment {
             return [.hero, .checkin, .nudges, .drift, .night, .readiness, .sleep, .activityScore, .vitals, .activity,
                     .day, .timeline, .tags]
         case .day:
-            return [.stepsNow, .hero, .checkin, .nudges, .drift, .day, .activity, .timeline, .readiness, .sleep,
+            return [.stepsNow, .drift, .hero, .checkin, .nudges, .day, .activity, .timeline, .readiness, .sleep,
                     .activityScore, .night, .vitals, .tags]
         case .evening, .night:
-            return [.yourDay, .lightsOut, .tags, .battery, .hero, .checkin, .nudges, .drift, .day, .activity,
+            return [.yourDay, .drift, .lightsOut, .tags, .battery, .hero, .checkin, .nudges, .day, .activity,
                     .timeline, .readiness, .sleep, .activityScore, .night, .vitals]
         }
     }
@@ -94,13 +97,23 @@ public enum TodayMoment {
 
     // MARK: wording
 
-    /// The page's title for the moment, in place of "Today": "Good morning", "Late morning" (11:00 to noon),
-    /// "This afternoon", "This evening". Nil at night (the night page has its own) and for the fixed order.
-    public static func title(_ moment: Moment?, minuteOfDay: Int) -> String? {
+    /// The page's title for the moment, in place of "Today": "Good morning", "This afternoon", "This
+    /// evening". Nil at night (the night page has its own) and for the fixed order.
+    public static func title(_ moment: Moment?) -> String? {
         switch moment {
         case .morning: return "Good morning"
-        case .day: return minuteOfDay < 12 * 60 ? "Late morning" : "This afternoon"
+        case .day: return "This afternoon"
         case .evening: return "This evening"
+        case .night, nil: return nil
+        }
+    }
+
+    /// A small symbol beside the title, so the moment shows without colour too (Plain, Increase Contrast).
+    public static func symbol(_ moment: Moment?) -> String? {
+        switch moment {
+        case .morning: return "sunrise"
+        case .day: return "sun.max"
+        case .evening: return "sunset"
         case .night, nil: return nil
         }
     }
@@ -139,61 +152,61 @@ public enum TodayMoment {
     public static let stepsNowTitle = "Steps so far"
     public static let yourDayTitle = "Your day"
 
-    /// "Compared with you: 600 ahead of your usual by 14:00", "... 300 behind ...", or "right on your usual"
-    /// when within `StepPaceComparison.steadyBandSteps`. `throughHour` is the last whole hour counted.
-    public static func paceLine(delta: Int, throughHour: Int) -> String {
-        let by = AutoSyncPolicy.clock(min(24, throughHour + 1) % 24 * 60)
-        if abs(delta) < StepPaceComparison.steadyBandSteps {
-            return "Compared with you: right on your usual pace by \(by)"
-        }
-        let amount = Wording.steps(abs(delta)) ?? "\(abs(delta))"
-        return "Compared with you: \(amount) \(delta > 0 ? "ahead of" : "behind") your usual by \(by)"
+    /// "Usually 4,600 by 14:00": the person's own usual by the end of the last whole hour counted. No
+    /// "ahead" or "behind": the steps are above it, the usual is said beside them, and that is all.
+    public static func paceLine(usualByNow: Int, throughHour: Int) -> String {
+        let by = AutoSyncPolicy.clock((throughHour + 1) % 24 * 60)
+        return "Usually \(Wording.steps(max(0, usualByNow)) ?? "\(usualByNow)") by \(by)"
     }
 
-    /// "On track for about 9,100 today." from the projection rounded to 100 steps.
+    /// "At your usual pace, about 9,100 by tonight." from the projection rounded to 100 steps.
     public static func trackLine(projected: Int) -> String {
-        "On track for about \(Wording.steps(projected) ?? "\(projected)") today."
+        "At your usual pace, about \(Wording.steps(projected) ?? "\(projected)") by tonight."
     }
 
     /// Without three earlier days with steps there is no usual pace yet.
     public static let noPaceYet = "Your usual pace shows after 3 days with steps."
+    /// Before today's first read of the steps: no number at all, never a "0" that is only a sync away.
+    public static let noStepsYet = "Today's steps appear after the next sync."
+    /// A read of the steps older than this many minutes says when it was and how to update it.
+    public static let staleStepsMinutes = 120
+
+    /// "Steps read at 14:05", or "Steps read at 07:42 · pull down to update" once the read is 2 hours old.
+    public static func readLine(readMinute: Int, now: Int) -> String {
+        let clock = AutoSyncPolicy.clock((readMinute % 1440 + 1440) % 1440)
+        return minutesUntil(now, from: readMinute) >= staleStepsMinutes
+            ? "Steps read at \(clock) · pull down to update" : "Steps read at \(clock)"
+    }
 
     public static let tonightTitle = "Tonight"
 
-    /// "Lights out by 23:00"
-    public static func lightsOut(_ value: String) -> String { "Lights out by \(value)" }
-
-    /// How long until a minute of the day, from now, across midnight: "in 2 h 30 m", or nil when it is now
-    /// or past (more than 12 hours away reads as past).
-    public static func until(_ minute: Int, from now: Int) -> String? {
-        let gap = ((minute - now) % 1440 + 1440) % 1440
-        guard gap > 0, gap <= 12 * 60 else { return nil }
-        return "in \(DashboardWording.shortDuration(gap))"
+    /// The night ahead as a window, not a deadline: "23:00 – 06:30".
+    public static func bedWindow(bedMinute: Int, wakeMinute: Int) -> String {
+        "\(AutoSyncPolicy.clock((bedMinute % 1440 + 1440) % 1440)) – \(AutoSyncPolicy.clock((wakeMinute % 1440 + 1440) % 1440))"
     }
 
     // MARK: the night page
 
     public static let nightTitle = "Good night"
-    public static let nightLine = "Your ring keeps recording while you sleep. Everything will be here in the morning."
+    /// Never a claim that the ring is recording right now: the phone has no live link to it at night.
+    public static let nightLine = "Rest well. Everything will be here in the morning."
     public static let wakeTitle = "Wake-up"
     public static let batteryTitle = "Ring battery"
     public static let showNumbers = "Show today's numbers"
+    public static let backToNight = "Back to Good night"
 
-    /// "06:30 · in 6 h 50 m", or the time alone at the moment itself.
-    public static func wakeLine(wakeMinute: Int, now: Int) -> String {
-        let clock = AutoSyncPolicy.clock((wakeMinute % 1440 + 1440) % 1440)
-        return until(wakeMinute, from: now).map { "\(clock) · \($0)" } ?? clock
+    /// "06:30": the wake-up time alone, no countdown.
+    public static func wakeLine(wakeMinute: Int) -> String {
+        AutoSyncPolicy.clock((wakeMinute % 1440 + 1440) % 1440)
     }
 
-    /// "58%, enough until morning", "18%, may run low before morning", or "58%" when how long it lasts is not
-    /// known. `hoursLeft` is the battery card's estimate; `minutesToWake` how long until the wake-up time.
-    public static func batteryLine(percent: Int?, hoursLeft: Double?, minutesToWake: Int,
-                                   until: String = "morning") -> String? {
+    /// "58% · enough through morning" when the battery card's estimate lasts to the wake-up time, else the
+    /// level alone ("18%"), never in an alarm colour; nil without a level. `minutesToWake` is how long until
+    /// the wake-up time.
+    public static func batteryLine(percent: Int?, hoursLeft: Double?, minutesToWake: Int) -> String? {
         guard let percent else { return nil }
-        guard let hoursLeft else { return "\(percent)%" }
-        return hoursLeft * 60 >= Double(minutesToWake)
-            ? "\(percent)%, enough until \(until)"
-            : "\(percent)%, may run low before \(until)"
+        guard let hoursLeft, hoursLeft * 60 >= Double(minutesToWake) else { return "\(percent)%" }
+        return "\(percent)% · enough through morning"
     }
 
     /// Minutes from `now` to the next `minute` of the day (0 when it is now).

@@ -86,18 +86,25 @@ private struct MomentPill: View {
     }
 }
 
-/// Day: "Steps so far", the person's own pace for this hour, where the day is heading.
+/// Day: "Steps so far", the person's own usual by this hour beside it, where the day is heading. Before
+/// today's first read of the steps there is no number at all, only when they will appear.
 struct StepsNowCard: View {
     let page: DayPage
     let stepsReadAt: Date?
+    /// The clock the page's moment was read at, for how old the read is.
+    let minuteOfDay: Int
 
     var body: some View {
         let pace = stepPace(page: page, stepsReadAt: stepsReadAt)
         VStack(spacing: Space.m) {
-            MomentNumber(label: TodayMoment.stepsNowTitle, value: Wording.steps(page.steps ?? 0) ?? "0",
+            MomentNumber(label: TodayMoment.stepsNowTitle,
+                         value: stepsReadAt == nil ? "–" : Wording.steps(page.steps ?? 0) ?? "0",
                          ink: Metric.activityInk)
-            if let pace {
-                MomentPill(text: TodayMoment.paceLine(delta: pace.delta, throughHour: pace.throughHour))
+            if stepsReadAt == nil {
+                Text(TodayMoment.noStepsYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                    .multilineTextAlignment(.center)
+            } else if let pace {
+                MomentPill(text: TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour))
                 if let hourly = page.hourly, let history = page.stepHistory,
                    let usual = TodayMoment.usualCumulative(todayISO: page.iso, history: history) {
                     PaceChart(today: TodayMoment.cumulative(hourly, throughHour: pace.throughHour), usual: usual,
@@ -106,15 +113,15 @@ struct StepsNowCard: View {
                     Text(TodayMoment.trackLine(projected: pace.projectedTotal))
                         .font(DashFont.caption).foregroundStyle(Ink.secondary)
                 }
-            } else if stepsReadAt != nil {
+            } else {
                 Text(TodayMoment.noPaceYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
                     .multilineTextAlignment(.center)
             }
             if let read = stepsReadAt {
-                Text("Steps read at \(RingWording.hourMinute(read))")
+                Text(TodayMoment.readLine(readMinute: DashboardDates.nowMinute(read), now: minuteOfDay))
                     .font(DashFont.caption).foregroundStyle(Ink.secondary)
             }
-            if let hours = page.activeHours {
+            if let hours = page.activeHours, stepsReadAt != nil {
                 MomentPair(left: ("\(hours)", "hours with movement"), right: nil)
             }
         }
@@ -180,7 +187,7 @@ struct YourDayCard: View {
             Text(page.steps == 1 ? "step" : "steps").font(DashFont.body).foregroundStyle(Ink.secondary)
                 .padding(.top, -Space.s)
             if let pace {
-                MomentPill(text: TodayMoment.paceLine(delta: pace.delta, throughHour: pace.throughHour))
+                MomentPill(text: TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour))
             }
             let activity: (value: String, label: String)? = {
                 if activityInProgress { return ("…", "Activity, in progress") }
@@ -194,22 +201,17 @@ struct YourDayCard: View {
     }
 }
 
-/// Evening: "Lights out by 23:00", the Last night card's own "Tonight's bedtime" line put first. Not shown
-/// when that line is not (too few nights, or another line on the page already speaks of bedtime).
-struct LightsOutCard: View {
+/// Evening: tonight as a window, "23:00 – 06:30", from the Last night card's own "Tonight's bedtime" line
+/// to the wake-up time. A window, not a deadline, and no countdown. Not shown when that line is not (too few
+/// nights, or another line on the page already speaks of bedtime).
+struct TonightCard: View {
     let line: TonightBedtime.Line
-    let minuteOfDay: Int
+    let wakeMinute: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(TodayMoment.tonightTitle).font(DashFont.moduleTitle).foregroundStyle(Ink.primary)
-                Spacer()
-                if let gap = TodayMoment.until(line.minute, from: minuteOfDay) {
-                    Text(gap).font(DashFont.caption).foregroundStyle(Ink.secondary)
-                }
-            }
-            Text(TodayMoment.lightsOut(line.value))
+            Text(TodayMoment.tonightTitle).font(DashFont.moduleTitle).foregroundStyle(Ink.primary)
+            Text(TodayMoment.bedWindow(bedMinute: line.minute, wakeMinute: wakeMinute))
                 .font(DashFont.heroNumber)
                 .foregroundStyle(Ink.primary)
             Text(line.caption).font(DashFont.caption).foregroundStyle(Ink.secondary)
@@ -238,14 +240,16 @@ struct TonightBatteryRow: View {
     }
 }
 
-/// Day and evening: the morning's scores as one line that opens the score card in place.
+/// Day and evening: the morning's scores as one line that opens the score card in place ("Show less" under
+/// the opened card folds it again, `MorningFoldButton`).
 struct MorningScoresRow: View {
     let line: String?
     @Binding var open: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.25)) { open = true }
+            if reduceMotion { open = true } else { withAnimation(.easeInOut(duration: 0.25)) { open = true } }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Text(TodayMoment.morningTitle).font(DashFont.body.weight(.semibold)).foregroundStyle(Ink.primary)
@@ -268,10 +272,50 @@ struct MorningScoresRow: View {
     }
 }
 
+/// Under the opened morning scores in the day and the evening: folds them back to one line.
+struct MorningFoldButton: View {
+    @Binding var open: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            if reduceMotion { open = false } else { withAnimation(.easeInOut(duration: 0.25)) { open = false } }
+        } label: {
+            HStack(spacing: 4) {
+                Text(CardFolding.showLess)
+                Image(systemName: "chevron.up").imageScale(.small).accessibilityHidden(true)
+            }
+            .font(DashFont.caption)
+            .foregroundStyle(Ink.secondary)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(CardFolding.showLess), \(TodayMoment.morningTitle)")
+    }
+}
+
+/// At night with today's numbers shown: one quiet pill at the top that goes back to the night page.
+struct BackToNightButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(TodayMoment.backToNight, systemImage: "moon")
+                .font(DashFont.body)
+                .foregroundStyle(NightPageCard.amber)
+                .padding(.horizontal, Space.l)
+                .frame(minHeight: 44)
+                .background(Surface.band, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+    }
+}
+
 /// Night: a dim amber page with no scores and no charts. "Show today's numbers" opens the page.
 struct NightPageCard: View {
     let wakeMinute: Int
-    let minuteOfDay: Int
     let batteryLine: String?
     let onShow: () -> Void
 
@@ -281,8 +325,8 @@ struct NightPageCard: View {
 
     var body: some View {
         VStack(spacing: Space.l) {
-            Image(systemName: "moon.fill")
-                .font(.system(size: 56))
+            Image(systemName: "moon")
+                .font(.system(size: 44, weight: .light))
                 .foregroundStyle(Self.amber)
                 .padding(.top, Space.xxl)
                 .accessibilityHidden(true)
@@ -295,7 +339,7 @@ struct NightPageCard: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
-                row(TodayMoment.wakeTitle, TodayMoment.wakeLine(wakeMinute: wakeMinute, now: minuteOfDay))
+                row(TodayMoment.wakeTitle, TodayMoment.wakeLine(wakeMinute: wakeMinute))
                 if let batteryLine { row(TodayMoment.batteryTitle, batteryLine) }
             }
             .padding(.top, Space.l)
@@ -310,8 +354,8 @@ struct NightPageCard: View {
             .padding(.top, Space.xxl)
         }
         .padding(Space.xl)
-        .frame(maxWidth: .infinity, minHeight: 520)
-        .background(Self.ground, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .padding(.top, 60)
+        .frame(maxWidth: .infinity)
         .environment(\.colorScheme, .dark)
         .id("nightPage")
     }

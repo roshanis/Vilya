@@ -20,6 +20,8 @@ struct DayHeader: View {
     /// Today's page in a moment of the day: "Good morning", "This afternoon", "This evening" in place of
     /// "Today" (TodayMoment.title). The day menu lists the days by their usual names.
     var momentTitle: String? = nil
+    /// The moment's small symbol beside that title (TodayMoment.symbol), so it shows without colour too.
+    var momentSymbol: String? = nil
 
     func title(_ iso: String) -> String {
         DashboardWording.dayTitle(iso, today: dash.today ?? iso)
@@ -47,6 +49,12 @@ struct DayHeader: View {
                     }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let momentSymbol {
+                            Image(systemName: momentSymbol)
+                                .font(.title2.weight(.semibold))
+                                .foregroundStyle(Ink.secondary)
+                                .accessibilityHidden(true)
+                        }
                         Text(momentTitle ?? dash.selected.map(title) ?? "Today")
                             .font(.largeTitle.bold())
                             .foregroundStyle(Ink.primary)
