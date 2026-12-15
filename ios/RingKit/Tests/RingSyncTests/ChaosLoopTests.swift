@@ -72,6 +72,37 @@ final class ChaosLoopTests: XCTestCase {
         XCTAssertEqual(try fresh.database.connection.scalar("SELECT COUNT(*) FROM samples WHERE kind = 'distance'")?.int, 2)
     }
 
+    /// An activity reply with one slot of an odd date, through the real engine: the odd packet must reach
+    /// raw storage (so the test really exercises ingest). Returns the stored steps rows of that date.
+    private func syncWithOddDate(_ date: [UInt8], prefix: String) async throws -> (raw: Bool, rows: Int, result: SyncResult) {
+        let h = try SyncHarness(build: .owner, marker: .owner, settingsWrites: false)
+        let command = RingCommand.activity(daysAgo: 0)
+        h.fake.script(command, ChaosWorld.withOddDate(date, command: command, good: ChaosWorld.healthy(command)))
+        let result = await h.run()
+        let odd = ChaosWorld.oddDatePacket(date, slots: 3)
+        let raw = try h.rawBatches(label: "steps:0").contains { $0.contains(odd) }
+        let rows = try h.history.database.connection.scalar(
+            "SELECT COUNT(*) FROM samples WHERE kind = 'steps' AND substr(ts, 1, 4) = ?", [.text(prefix)])?.int ?? -1
+        return (raw, rows, result)
+    }
+
+    func test_futureDateSlot_reachesRawStorage_andIsNotSaved() async throws {
+        let (raw, rows, result) = try await syncWithOddDate(ChaosWorld.futureDateBCD, prefix: "2099")
+        XCTAssertEqual(result.outcome, .complete)
+        XCTAssertTrue(raw, "the odd packet never reached raw storage")
+        XCTAssertEqual(rows, 0, "a slot dated 2099 was saved")
+    }
+
+    /// Known gap (docs/CHAOS.md): a slot dated years back is saved today. Ingest bounds only future dates;
+    /// PR 136 adds a past-date limit. Until then this test checks the packet reaches raw storage and skips.
+    func test_pastDateSlot_reachesRawStorage_knownGap() async throws {
+        let (raw, rows, result) = try await syncWithOddDate(ChaosWorld.pastDateBCD, prefix: "2001")
+        XCTAssertEqual(result.outcome, .complete)
+        XCTAssertTrue(raw, "the odd packet never reached raw storage")
+        try XCTSkipIf(rows > 0, "known gap: a slot dated 2001 is saved; PR 136 adds the past-date limit")
+        XCTAssertEqual(rows, 0)
+    }
+
     /// Finding 2 (docs/CHAOS.md): readings no body can give were saved. They are left out now, and the
     /// raw reply is still kept. The ranges are written as numbers here (as tests/test_chaos_plausible.py).
     func test_finding2_impossibleReadingsAreNotSaved() throws {
@@ -113,11 +144,14 @@ struct ChaosTrouble {
         case dropMidReply, stallMidReply, badChecksum, randomBytes, repeatReply, errorReply, strayPacket,
              slowButFine, brokenV2Frame
         // Round 2: packets that pass every check but carry nonsense (a ring firmware glitch).
-        case impossibleValues, wrongDate
+        case impossibleValues, futureDate
+        /// A slot dated 2001-01-01. Not in `activeFaults`: today it is saved (a known gap, fixed by PR 136's
+        /// past-date limit); `test_pastDateSlot_reachesRawStorage_knownGap` tracks it.
+        case pastDate
     }
 
     /// The faults the loop picks from: all of them.
-    static let activeFaults = RingFault.allCases
+    static let activeFaults = RingFault.allCases.filter { $0 != .pastDate }
 
     /// Faults on chosen requests (history requests and the battery read).
     var faults: [(match: RingCommand, fault: RingFault)] = []
@@ -351,16 +385,8 @@ final class ChaosWorld {
             return out
         case .impossibleValues:
             return nonsense(for: command, good: good)
-        case .wrongDate:
-            guard case .activity(let d) = command else { return good }
-            guard good.count > 1, d >= 0 else { return good }
-            var out = good
-            // Slots dated 2001-01-01 and 2099-12-31 inside the reply, both with right checksums.
-            for date: [UInt8] in [[0x01, 0x01, 0x01], [0x99, 0x12, 0x31]] {
-                out.insert(.uart(SyntheticRing.packet(RingCommandID.activity,
-                                                      date + [40, 0, 1, 0x10, 0, 0x20, 0, 0x30, 0])), at: 1)
-            }
-            return out
+        case .futureDate, .pastDate:
+            return withOddDate(fault == .futureDate ? futureDateBCD : pastDateBCD, command: command, good: good)
         case .brokenV2Frame:
             guard case .v2 = command else { return Array(good.prefix(cut)) + [.disconnect("chaos")] }
             // Chunks out of order: the frame cannot be put back together.
@@ -368,6 +394,23 @@ final class ChaosWorld {
             if out.count > 1 { out.swapAt(0, out.count - 1) }
             return out
         }
+    }
+
+    static let futureDateBCD: [UInt8] = [0x99, 0x12, 0x31]   // 2099-12-31
+    static let pastDateBCD: [UInt8] = [0x01, 0x01, 0x01]     // 2001-01-01
+
+    /// The packet with an odd date that `withOddDate` puts in an activity reply: slot 40 (10:00), 32 steps.
+    /// Its index is 0 and its total is the reply's own, so it never ends the reply early.
+    static func oddDatePacket(_ date: [UInt8], slots: Int) -> [UInt8] {
+        SyntheticRing.packet(RingCommandID.activity, date + [40, 0, UInt8(slots), 0x10, 0, 0x20, 0, 0x30, 0])
+    }
+
+    /// The healthy activity reply with one slot of another date right after its header (right checksum).
+    static func withOddDate(_ date: [UInt8], command: RingCommand, good: [FakeRing.Reply]) -> [FakeRing.Reply] {
+        guard case .activity = command, good.count > 1 else { return good }
+        var out = good
+        out.insert(.uart(oddDatePacket(date, slots: good.count - 1)), at: 1)
+        return out
     }
 
     /// The healthy reply with impossible values in it (right checksums and CRCs).

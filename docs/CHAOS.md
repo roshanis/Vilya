@@ -34,7 +34,7 @@ Before most syncs the loop picks one or more of these at random:
 - **The ring's firmware (round 2):** packets that pass every checksum but carry nonsense: heart
   rates of 0 to 3 and 240 to 255, HRV and stress of 255, SpO2 of 255 %, skin temperature of 45.5 °C,
   65,535 steps and 65 km in one quarter hour, a night whose stages add up to 17 times its length,
-  and activity slots dated 2001 and 2099.
+  and an activity slot dated 2099 inside an otherwise healthy reply.
 - **The phone:** the app goes to the background (the sync is cancelled at a random request); the
   app is killed (the database files are copied as they are at that moment and opened as the next
   launch would open them); the app is closed and opened again between syncs.
@@ -60,7 +60,13 @@ A failure message names the round, the sync and the trouble picked, so the same 
 
 | 2 | 2026-12-15 | Readings no body can give were saved whenever the ring sent them with a right checksum: a heart rate of 1 (which could become the night's resting heart rate and move Readiness), SpO2 of 255 %, skin temperature of 45.5 °C (which could set off the early-warning nudge), 65,535 steps in 15 minutes, and a 17-hour night inside a 1-hour window. | An app filtering rule: saving now leaves out readings outside wide fixed ranges (heart rate 25 to 230 bpm, HRV 1 to 300 ms, stress 0 to 100, SpO2 50 to 100 %, skin temperature 20 to 42 °C, per 15 minutes at most 6,000 steps and 10 km) and nights whose stages add up to more than 24 hours or more than twice the night's length plus an hour. The ranges are the app's choice: the tests show which values are left out, not that every one of them is a firmware fault. The raw reply is still kept, so a re-parse can bring a reading back if a range is ever widened (`RingIngestor.plausible`, `ingest.PLAUSIBLE`). Tests: `ChaosLoopTests.test_finding2_…`, `tests/test_chaos_plausible.py`. |
 
-Activity slots dated 2001 or 2099 inside a reply were never saved in any run, before or after the fix.
+**Known gap: a slot dated years back is saved.** A slot dated 2099 is left out (ingest already drops
+anything more than a day in the future, and `test_futureDateSlot_…` checks it reaches raw storage
+first). A slot dated 2001 is saved: ingest has no past-date limit yet. PR 136 adds one (30 days);
+until it lands, `test_pastDateSlot_…_knownGap` checks the packet reaches raw storage and then skips,
+and the loop does not send past dates. An earlier version of this page said neither date was saved:
+the test then put both odd packets where the first one ended the reply, so the 2001 packet never
+reached ingest (found in Codex's review).
 
 After the fixes, runs of 40 rounds (seed 20261215), 400 rounds (seed 7) and 2,000 rounds (seed 99),
 2,440 rounds in all, each with 2 to 6 troubled syncs, then 300 rounds (seed 11) and 2,000 rounds
