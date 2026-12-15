@@ -6,6 +6,22 @@ import XCTest
 @testable import RingDiaryCore
 
 final class PromiseDataTests: XCTestCase {
+    func test_D4_afterAWriteTheOldCopyGoesOnlyWhenTheFileReadsBackGood() throws {
+        let good = Data("good".utf8)
+        let isGood: (Data) -> Bool = { $0 == good }
+        XCTAssertTrue(CacheMove.mayRemoveAfterWrite(readBack: good, isGood: isGood))
+        XCTAssertFalse(CacheMove.mayRemoveAfterWrite(readBack: nil, isGood: isGood))
+        XCTAssertFalse(CacheMove.mayRemoveAfterWrite(readBack: Data(), isGood: isGood))
+        XCTAssertFalse(CacheMove.mayRemoveAfterWrite(readBack: Data("goo".utf8), isGood: isGood))
+        // A file over the read limit was written but reads back as nothing: the old copy stays.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("d4-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let big = dir.appendingPathComponent("today.json")
+        try Data(repeating: 0x20, count: CappedRead.limit + 1).write(to: big)
+        XCTAssertFalse(CacheMove.mayRemoveAfterWrite(readBack: CappedRead.data(big), isGood: { _ in true }))
+    }
+
     func test_D4_theOldCopyGoesOnlyWhenTheNewOneReadsBackGood() {
         let good = Data("good".utf8), bad = Data("bad".utf8), empty = Data()
         let isGood: (Data) -> Bool = { $0 == good }
@@ -54,5 +70,15 @@ final class PromiseDataTests: XCTestCase {
             XCTAssertTrue(text.lowercased().contains("nothing was changed"), text)
         }
         XCTAssertTrue(PhoneBackupRestoreWording.confirmMessage.contains("Nothing already on this phone is overwritten or deleted"))
+    }
+
+    /// D5 (part 4): a restore's unlocked or unzipped copy left by an app stopped midway is picked at launch.
+    func test_D5_aRestoresLeftoverCopiesArePickedAtLaunch() {
+        let id = "0F8FAD5B-D9CB-469F-A165-70867728950E"
+        let names = ["phone-restore-\(id)", "ring-import-gz-\(id)", "phone-restore-notanid", "ring-import-gz-",
+                     "photo-restore-\(id)", "Ring report"]
+        XCTAssertEqual(TempCopies.leftovers(in: names, prefixes: TempCopies.restorePrefixes),
+                       ["phone-restore-\(id)", "ring-import-gz-\(id)"])
+        XCTAssertEqual(TempCopies.restorePrefixes, ["phone-restore-", "ring-import-gz-"])
     }
 }

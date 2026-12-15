@@ -295,8 +295,12 @@ enum SummaryCache {
         case .removeOld, .dropOld:
             defaults.removeObject(forKey: key)
         case .writeOldThenRemove:
-            // The setting stays when the file could not be written, so the next start tries again.
-            if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }
+            // The setting stays when the file could not be written, or does not read back good (D4: a summary
+            // over the 1 MB read limit would be written, then refused), so the next start tries again.
+            if let old = defaults.data(forKey: key), write(old),
+               CacheMove.mayRemoveAfterWrite(readBack: read(), isGood: isGood) {
+                defaults.removeObject(forKey: key)
+            }
         }
     }
 }

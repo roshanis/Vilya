@@ -56,9 +56,10 @@ final class RingScoresModuleTests: XCTestCase {
                                tempNight: 37.5)
         let base = Baseline(restingHR: 55.0, hrvNight: 45.0, tempNight: 36.5, steps: 8000.0, nights: 10)
         let r = Scores.readinessScore(today: today, baseline: base, sleep: 40, previousSteps: 1000)
-        XCTAssertEqual(r.score, 22)
+        // 20 / 45 of usual gives 18.33 HRV points before rounding.
+        XCTAssertEqual(r.score, 24)
         XCTAssertEqual(r.parts.map(\.name), ["resting_hr", "hrv", "temperature", "sleep", "activity_balance"])
-        XCTAssertEqual(r.parts.map(\.value), [10, 10, 0, 40, 72])
+        XCTAssertEqual(r.parts.map(\.value), [10, 18, 0, 40, 72])
         XCTAssertFalse(r.calibrating)
         XCTAssertEqual(r.nights, 10)
 
@@ -270,7 +271,7 @@ final class RingScoresModuleTests: XCTestCase {
         XCTAssertNil(out.ranges?.hrv.method)
     }
 
-    func testLearningKeepsVersion1AndSaysSo() {
+    func testLearningUsesTheFourteenDayBaselineAndSaysSo() {
         let day = RingDay(iso: "2026-09-30")!
         let base12: [Double?] = Array(repeating: Double?(54), count: 12) + Array(repeating: Double?.none, count: 16)
         let learning = Scores.normalRange(.restingHR, nights: nights(58, Array(repeating: Double?(56), count: 6), base12))

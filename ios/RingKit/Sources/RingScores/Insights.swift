@@ -179,8 +179,9 @@ extension Scores {
     public static func insights(_ day: DailyScores, sleepRecord: SleepRecord?,
                                 bodySignals: Bool = false) -> Insights {
         let sleepLine: String
-        if let raw = sleepRecord, day.sleep.score != nil {
-            let mins = stageMinutes(raw.stages)
+        let mins = stageMinutes(sleepRecord?.stages ?? [])
+        let unreadable = mins.keys.contains { !["light", "deep", "rem", "awake"].contains($0) }
+        if sleepRecord != nil, day.sleep.score != nil {
             let asleep = asleepMinutes(mins)
             func why(_ k: String) -> String {
                 switch k {
@@ -190,7 +191,7 @@ extension Scores {
                         : "short night (\(hm(asleep)) vs 7h+ target)"
                 case "rem": return "low REM (\(mins["rem"] ?? 0) min)"
                 case "deep": return "little deep sleep (\(mins["deep"] ?? 0) min)"
-                case "efficiency": return "lots of time awake in bed"
+                case "efficiency": return unreadable ? "low sleep efficiency" : "lots of time awake in bed"
                 case "restfulness": return "restless night"
                 case "timing": return lateOrIrregularBedtime
                 default: return k
@@ -204,7 +205,12 @@ extension Scores {
             if asleep <= 540, lowParts.contains(where: { $0.name == "rem" || $0.name == "total" }) {
                 line += " " + earlierBedtime
             }
+            if unreadable {
+                line += " Efficiency uses the full time in bed, including unreadable minutes."
+            }
             sleepLine = line
+        } else if unreadable {
+            sleepLine = "The ring recorded a session, but some stages were unreadable and no sleep could be confirmed."
         } else {
             sleepLine = "No sleep recorded. Wear the ring overnight and sync in the morning."
         }

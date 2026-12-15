@@ -30,6 +30,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Yesterday's and today's rows by the phone's clock at writing, oldest first, or, when no read
     /// worked, those of `previous` (`make`). A day without a row is left out.
     public var days: [Day]
+    /// True while Privacy mode is on in the app (promise P2): then `days` is empty, so the entry holds no
+    /// score at all, and the widget draws its placeholder. Nil (left out of the file) otherwise, so an entry
+    /// written before this field existed reads the same.
+    public var readingsHidden: Bool?
 
     public struct Day: Codable, Equatable, Sendable {
         /// The ring's wall-clock day, "2026-11-19".
@@ -68,12 +72,13 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         case lastFullSync = "last_full_sync"
         case appExpires = "app_expires"
         case nightEnd = "night_end"
+        case readingsHidden = "readings_hidden"
     }
 
     /// Every date is cut to whole seconds, as the file holds them, so a snapshot compares equal to the
     /// same snapshot read back from the file.
     init(writtenAt: Date, ringChosen: Bool, wakeMinute: Int, lastSync: Date?, lastFullSync: Date?,
-         appExpires: Date?, nightEnd: Date?, days: [Day]) {
+         appExpires: Date?, nightEnd: Date?, days: [Day], readingsHidden: Bool? = nil) {
         self.schema = WidgetSnapshot.supportedSchema
         self.kind = WidgetSnapshot.kindName
         self.writtenAt = WidgetDays.wholeSeconds(writtenAt)
@@ -84,6 +89,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.appExpires = appExpires.map(WidgetDays.wholeSeconds)
         self.nightEnd = nightEnd.map(WidgetDays.wholeSeconds)
         self.days = days
+        self.readingsHidden = readingsHidden == true ? true : nil
     }
 
     /// Today's and yesterday's rows of the phone's summary, and the sync facts. `read` is false when no
@@ -92,10 +98,16 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// `previous`, `days` is empty. With `read` true and no summary, `days` is empty: the phone has
     /// nothing. `calibrationNights` is `todayReadinessNights` clamped to 0...3, on today's row only and
     /// only while it calibrates. "Today" and "yesterday" are the days of `now` in `calendar`.
+    /// With `readingsHidden` (Privacy mode on, promise P2) `days` is empty and the entry says so.
     public static func make(summary: TodaySummary?, todayReadinessNights: Int?, nightEnd: Date?, read: Bool,
                             ringChosen: Bool, wakeMinute: Int, lastSync: Date?, lastFullSync: Date?,
                             appExpires: Date?, previous: WidgetSnapshot?,
-                            now: Date, calendar: Calendar) -> WidgetSnapshot {
+                            now: Date, calendar: Calendar, readingsHidden: Bool = false) -> WidgetSnapshot {
+        if readingsHidden {
+            return WidgetSnapshot(writtenAt: now, ringChosen: ringChosen, wakeMinute: wakeMinute, lastSync: lastSync,
+                                  lastFullSync: lastFullSync, appExpires: appExpires, nightEnd: nil, days: [],
+                                  readingsHidden: true)
+        }
         let today = WidgetDays.day(of: now, calendar: calendar)
         let yesterday = WidgetDays.dayBefore(today)
         let days: [Day]
