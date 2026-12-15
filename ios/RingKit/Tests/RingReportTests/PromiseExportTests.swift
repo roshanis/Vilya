@@ -1,4 +1,4 @@
-// RingReportTests: the data promise D6 (docs/PROMISES.md): export files hold no name, ring or device
+// RingReportTests: the data promise D6 (docs/PROMISES.md): daily CSV and JSON hold no name, ring or device
 // identifier; one row per day, at most 90 days and 256 KB; a missing value is left empty, never zero.
 // Random made-up days from a fixed seed. Limits are written out here, never read from DataExport.
 import Foundation
@@ -45,6 +45,15 @@ final class PromiseExportTests: XCTestCase {
 
     private let mac = #"[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}"#
     private let uuid = #"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"#
+
+    func test_D6_aReportNameNeverChangesTheDailyFiles() throws {
+        let named = randomReport(.days30, seed: 42)
+        let unnamed = DoctorReport(window: named.window, made: named.made, name: nil, days: named.days)
+        XCTAssertEqual(try DataExport.csv(named), try DataExport.csv(unnamed))
+        XCTAssertEqual(try DataExport.json(named), try DataExport.json(unnamed))
+        XCTAssertTrue(FHIRReport.json(named, seed: "test", offsetSeconds: { _ in 0 }).contains("Sample Person"))
+        XCTAssertFalse(FHIRReport.json(unnamed, seed: "test", offsetSeconds: { _ in 0 }).contains("Sample Person"))
+    }
 
     func test_D6_exportsHoldOneRowPerDayNoIdentifiersAndLeaveMissingValuesEmpty() throws {
         for (n, length) in [ReportLength.days30, .days60, .days90, .days90, .days90].enumerated() {

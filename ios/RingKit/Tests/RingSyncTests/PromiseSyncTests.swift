@@ -28,6 +28,16 @@ final class PromiseSyncTests: XCTestCase {
         XCTAssertTrue(commands[..<clock].contains(where: isHistory))
     }
 
+    func test_R2_stepsOnlyNeverMovesTheClockEvenWhenRequested() async throws {
+        for yesterday in [false, true] {
+            let h = try SyncHarness(build: .owner, marker: .owner)
+            _ = await h.run(SyncOptions(scope: .steps(yesterday: yesterday), setClock: true))
+            XCTAssertTrue(h.fake.commands.contains(where: isHistory))
+            XCTAssertFalse(h.fake.commands.contains(where: isSetTime))
+            XCTAssertNil(h.fake.clockSetTo)
+        }
+    }
+
     private func address(_ n: UInt8) -> RingAddress { RingAddress(bytes: [0x02, 0, 0, 0, 0x01, n])! }
 
     private func uuid(_ n: Int) -> UUID {

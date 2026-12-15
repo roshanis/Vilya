@@ -10,11 +10,13 @@ import RingStore
 /// then decodes with tiny made-up rules (byte 1 = slot, byte 2 = value).
 final class GuardProbeDecoder: RingReplyDecoding {
     var database: RingDatabase?
+    private(set) var rawCountsAtDecode: [Int] = []
     private(set) var guardOn: [Bool] = []
     private(set) var deleteRefused: [Bool] = []
 
     private func probe() {
         guard let database else { return }
+        rawCountsAtDecode.append((try? database.rawPackets().count) ?? -1)
         guardOn.append(database.deletesBlocked)
         let row: [SQLValue] = [.text("guard-probe"), .text("2000-01-01T00:00"), .real(0)]
         _ = try? database.connection.execute("INSERT OR REPLACE INTO samples VALUES (?,?,?)", row)
@@ -106,6 +108,25 @@ final class SyncSessionTests: XCTestCase {
     }
 
     // MARK: sync sessions
+
+    func test_D1_historyIsStoredBeforeDecodeAndBothRevisionsRemain() throws {
+        let probe = GuardProbeDecoder()
+        let history = RingHistory(database: try RingDatabase.inMemory(), decoder: probe)
+        probe.database = history.database
+        try history.syncSession(at: at) { session in
+            try session.recordBattery(percent: 81, charging: false, at: at)
+            for control in [RingCommand.battery, .settingsRead(.heartRate)] {
+                XCTAssertNil(try session.record(control, packets: [[0x03, 0x51]], requestedAt: at, receivedAt: at))
+            }
+            XCTAssertTrue(try history.database.rawPackets().isEmpty)
+            for value: UInt8 in [40, 42] {
+                try session.record(.hrv(daysAgo: 0), packets: [[0x39, 0x01, value]], requestedAt: at, receivedAt: at)
+            }
+        }
+        XCTAssertEqual(probe.rawCountsAtDecode, [1, 2])
+        XCTAssertEqual(try history.database.rawPackets().map(\.hex), ["39 01 28", "39 01 2a"])
+        XCTAssertEqual(try history.database.batteryHistory().count, 1)
+    }
 
     func testSyncSessionStoresRepliesUnderTheirLabelsAndLogsTheRun() throws {
         let probe = GuardProbeDecoder()

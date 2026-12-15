@@ -3,7 +3,7 @@
 # Vilya
 
 **Local-first iPhone app for smart rings, with a Python reference toolkit.**
-No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stored before decoding in SQLite.
+No Ads. No account. No cloud server. No subscription. Accepted ring history replies are stored in SQLite before decoding.
 
 [![Tests](https://github.com/roshanis/Vilya/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/Vilya/actions/workflows/ci.yml)
 ![iOS · Swift 6](https://img.shields.io/badge/iOS-Swift%206%20%2F%20SwiftUI-0A84FF?logo=swift&logoColor=white)
@@ -57,13 +57,13 @@ The iPhone app does everything on its own: sync, scores, backups, the report for
 
 ## What's included
 
-The iPhone app is the product. The Python reference copy shares its SQLite schema, and cross-language golden tests check identical sentences and matching scores between Python and Swift (within a small floating-point tolerance for log-scale HRV). All readings are consumer-ring estimates for general wellness; see [docs/ACCURACY.md](docs/ACCURACY.md).
+The [product promises](docs/PROMISES.md) cover the phone and widget. Daily CSV and JSON omit names. The separate PDF and FHIR report can include a name you enter. The Python reference copy shares its SQLite schema, and cross-language golden tests check identical sentences and matching scores between Python and Swift (within a small floating-point tolerance for log-scale HRV). All readings are consumer-ring estimates for general wellness; see [docs/ACCURACY.md](docs/ACCURACY.md).
 
 | Area | iPhone app (`ios/RingDiary`) | Python reference copy and spare Mac sync (`reference/`, `./vilya`) |
 |---|---|---|
 | **Bluetooth sync** | Direct CoreBluetooth via `RingKit` with live sync stages, pinned ring verification, configurable HR interval (`5/10/15/30 min`) and sensor toggles | CoreBluetooth sync via `reference/ring_client.py` with pinned ring (`ring-pin.local.json`), history pulled before clock sync; run by hand (`./vilya sync`) |
 | **Write safety** | `RingGuard` allow-lists every outgoing GATT packet and blocks destructive opcodes (`0x08` power-off, `0xFF` reset, settings delete) | `reference/ring_guard.py` enforces the same allow-list and logs every TX packet to `logs/ring-tx.log` |
-| **Raw-first storage** | Every raw BLE reply saved in SQLite before decoding; `RingHistory.reparse()` rebuilds decoded rows offline | `raw_packets` stored first; `reference/ring_sync.py --reparse` replays history offline without Bluetooth |
+| **Raw-first storage** | Accepted history replies saved before decoding. `RingHistory.reparse()` rebuilds decoded rows offline | `raw_packets` stored first; `reference/ring_sync.py --reparse` replays history offline without Bluetooth |
 | **Scores & insights** | Today (Readiness as one large number with "Compared with you: 5 above your usual", from your own last 28 days; Sleep and Activity in a row below it; "Why this score?" shows Readiness as points per part; the cards below fold to one line until tapped; an optional "Check in before the score" asks how you feel first and covers the numbers until you answer or skip; a Plain or Ambient look, Ambient adding a faint tint and horizon that follow where Readiness stands next to your usual), Trends (7d / 30d), Interactive Daily Timeline, Score Revision History, Weekly Review, Daily Tags (with undo), Personal Experiments, Morning Check-in, Data Coverage Calendar, Weekend Sleep & Step Pace comparisons, Early-Warning Drift (with an optional notice, off by default, no numbers on the lock screen), optional on-device Apple Intelligence morning note (iOS 26+, off by default, nothing leaves the phone) | The same scores, baselines, insights, drift nudge and morning-note wording in Python (`scores.py`, `build_dashboard.build_data`, `note_facts.py`), checked against the Swift; `tools/replay_scores.py` multi-year simulator |
 | **Display & privacy** | Home Screen & Lock Screen widgets (`RingWidget`, reading a summary shared through Keychain), Privacy Mode (a switch under Ring tab > Display, no button on Today or Trends; the readings and the widget's scores are hidden, not just blurred), App Store privacy manifests (no tracking, no collected data), size-capped file reads, Metric/Imperial units, Compact dashboard, Hide stress/calories, long-press score comparisons | None (no Mac screens) |
 | **Backups & export** | Locked phone backups sealed with an AES-256-GCM key in iCloud Keychain, in-app restore screen, Mac backup import, report for your doctor (30, 60, or 90 days as PDF and FHIR R4, made on the phone and shared only via the share sheet), plain daily data as JSON and CSV for a spreadsheet or AI tool you choose (no name or device details), per-kind Apple Health export (Sleep / Steps) | Compacted (`VACUUM INTO`) & verified `.db.gz` backups in `backups/daily` on the Mac only (skips unchanged days) |
