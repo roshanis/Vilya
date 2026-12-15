@@ -49,10 +49,10 @@ def test_the_night_page_shows_no_scores():
 
 def test_screenshots_and_docs():
     shots = (HERE / "tools" / "ios_screenshots.sh").read_text()
-    for name in ["morning=8:15", "day=14:10", "evening=20:30", "night=23:40", 'shot "15-moment-${pair%%=*}-$look"']:
+    for name in ["morning=8:15", "day=14:10", "evening=20:30", "night=3:00", 'shot "15-moment-${pair%%=*}-$look"']:
         assert name in shots, name
     model = _code(APP / "SummaryModel.swift")
-    for line in ['case "moment-day": (14, 10)', 'case "moment-evening": (20, 30)', 'case "moment-night": (23, 40)']:
+    for line in ['case "moment-day": (14, 10)', 'case "moment-evening": (20, 30)', 'case "moment-night": (3, 0)']:
         assert line in model, line
     for name in ["README.md", "CHANGELOG.md", "docs/IPHONE.md", "docs/SCORES.md"]:
         text = (HERE / name).read_text()

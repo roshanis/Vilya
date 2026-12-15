@@ -115,7 +115,7 @@ if [ -n "${MOMENTS:-}" ]; then
   "$PY" tools/make_screenshot_data.py --day "$(date +%F)" --out "$DATA/sample-today.json" --db "$DATA/sample-ring.db"
   for look in dark light; do
     xcrun simctl ui "$UDID" appearance "$look"
-    for pair in morning=8:15 day=14:10 evening=20:30 night=23:40; do
+    for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
       xcrun simctl status_bar "$UDID" override --time "${pair#*=}"
       DEMO="$DATA/sample-today.json" DEMO_DB="$DATA/sample-ring.db" shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
     done
@@ -180,7 +180,7 @@ for look in light dark; do
   shot "11-folded-cards-$look" folded        # under the scores, every card folded to one line (FoldCard)
   shot "11b-checkin-first-$look" checkin-first   # "Check in before the score": numbers covered until an answer or Skip
   # Today at the four moments of the day (TodayMoment): what comes first follows the clock.
-  for pair in morning=8:15 day=14:10 evening=20:30 night=23:40; do
+  for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
     xcrun simctl status_bar "$UDID" override --time "${pair#*=}"
     shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
   done
