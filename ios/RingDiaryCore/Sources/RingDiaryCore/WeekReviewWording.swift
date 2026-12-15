@@ -227,7 +227,7 @@ public enum WeekReminder {
     public static let idPrefix = "week-"
     /// The notification's category identifier.
     public static let category = "week-review"
-    public static let title = "Roshi Ring"
+    public static let title = "Raavu"
     public static let body = "Tap to see your week"
     /// It comes this long after the wake time: 09:00 for 07:30, half an hour after the morning reminder.
     public static let minutesAfterWake = 90

@@ -207,13 +207,13 @@ public enum MorningNote {
         }
 
         var steps = metrics(1)?.steps
-        if let s = steps, s <= 0 { steps = nil }   // 0 or less counts as not recorded
+        if let s = steps, s < 0 { steps = nil }   // An explicit zero is still a reading.
         var stepsVs: String?
         if let s = steps {
             values.stepsYesterday = s == 1 ? "1 step" : "\(Py.grouped(s)) steps"
             if stage != "learning" {
-                let earlier = (stepsWindow.0...stepsWindow.1).compactMap { metrics($0)?.steps }.filter { $0 > 0 }
-                if earlier.count >= stepsMinDays, let med = Py.median(earlier) {
+                let earlier = (stepsWindow.0...stepsWindow.1).compactMap { metrics($0)?.steps }.filter { $0 >= 0 }
+                if earlier.count >= stepsMinDays, let med = Py.median(earlier), med > 0 {
                     let ratio = Double(s) / med
                     stepsVs = ratio < stepsFewer ? "fewer" : (ratio > stepsMore ? "more" : "about the same")
                 }

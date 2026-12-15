@@ -130,7 +130,7 @@ public enum SummaryError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .notASummary:
-            return "This file isn't a Roshi Ring summary."
+            return "This file isn't a Raavu summary."
         case .newerFormat:
             return "Your Mac wrote a newer kind of summary. The next app refresh will read it."
         case .unreadable:
@@ -154,7 +154,17 @@ public extension TodaySummary {
         }
         guard schema <= supportedSchema else { throw SummaryError.newerFormat(schema) }
         do {
-            return try JSONDecoder().decode(TodaySummary.self, from: data)
+            let summary = try JSONDecoder().decode(TodaySummary.self, from: data)
+            for day in summary.days {
+                for score in [day.sleep, day.readiness, day.activity].compactMap({ $0 }) {
+                    guard (0...100).contains(score) else {
+                        throw SummaryError.unreadable("Score outside the supported range")
+                    }
+                }
+            }
+            return summary
+        } catch let error as SummaryError {
+            throw error
         } catch {
             throw SummaryError.unreadable(String(describing: error))
         }

@@ -180,4 +180,10 @@ final class FHIRReportTests: XCTestCase {
             }
         }
     }
+
+    /// The ring's own HRV and SpO2 codes keep the code system they had before the app was renamed, so a
+    /// reader matching (system, code) sees one key across reports made before and after the rename.
+    func testTheLocalCodeSystemKeepsItsSpellingFromBeforeTheRename() {
+        XCTAssertEqual(FHIRReport.localSystem, "https://github.com/roshanis/vilya/fhir/measure")
+    }
 }

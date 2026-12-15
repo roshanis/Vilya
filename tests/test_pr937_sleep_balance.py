@@ -27,7 +27,7 @@ def test_sleep_doc_exists_covers_all_sleep_calculations_and_is_linked():
         "### 5.3 Personal week comparison and 90-day recovery pattern",
         "### 5.4 Circadian phase, social jetlag, and Tonight's Sleep Gate",
         "### 5.5 Check-ins vs. overnight readings (Adaptation blindness)",
-        "## 6. Other sleep summaries in Vilya",
+        "## 6. Other sleep summaries in Raavu",
         "## 7. Sleep balance promises (verified by tests)",
     ):
         assert required_heading in text, f"missing heading: {required_heading}"

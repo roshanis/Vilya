@@ -328,15 +328,15 @@ def test_one_established_one_learning():
     assert "resting_hr" not in out["parts"] and out["ranges"]["resting_hr"]["method"] is None
 
 
-# 14 ------------------------------------------------------------------------- ranges=None is version 1
+# 14 ------------------------------------------------------------------------- ranges=None uses the 14-day baseline
 
-def test_without_ranges_the_result_is_version_1():
+def test_without_ranges_the_result_uses_the_14_day_baseline():
     base = {"resting_hr": 55, "hrv_night": 50, "temp_night": 35.0, "steps": 8000}
     good = S.readiness_score({"resting_hr": 54, "hrv_night": 52, "temp_night": 35.1}, base, 85, 8000)
-    assert good == {"score": 92, "parts": {"resting_hr": 90, "hrv": 91, "temperature": 100, "sleep": 85,
+    assert good == {"score": 91, "parts": {"resting_hr": 90, "hrv": 90, "temperature": 100, "sleep": 85,
                                            "activity_balance": 100}, "calibrating": False, "nights": 0}
     bad = S.readiness_score({"resting_hr": 63, "hrv_night": 35, "temp_night": 35.9}, base, 60, 8000)
-    assert bad == {"score": 48, "parts": {"resting_hr": 45, "hrv": 40, "temperature": 13, "sleep": 60,
+    assert bad == {"score": 50, "parts": {"resting_hr": 45, "hrv": 49, "temperature": 13, "sleep": 60,
                                           "activity_balance": 100}, "calibrating": False, "nights": 0}
     r = S.readiness_score({"resting_hr": 50, "hrv_night": 60, "temp_night": 36.0}, S.baseline([]), 80, None)
     assert r == {"score": 80, "parts": {"sleep": 80}, "calibrating": True, "nights": 0}

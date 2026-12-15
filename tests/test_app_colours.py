@@ -157,7 +157,7 @@ def test_the_greys_pass_on_the_track_in_dark_mode():
 
 def test_the_greys_pass_on_the_track_in_light_mode():
     # The "Yours" heading, the calibrating pill and the setup step numbers on the light track: Ink.secondary was
-    # 4.34:1 there until roshi-ring #118; now both greys pass AA for small text.
+    # 4.34:1 there until the grey was darkened; now both greys pass AA for small text.
     track = T["Surface.track"][LIGHT]
     for name in ("Ink.primary", "Ink.secondary"):
         assert contrast(T[name][LIGHT], track) >= 4.5, (name, round(contrast(T[name][LIGHT], track), 2))

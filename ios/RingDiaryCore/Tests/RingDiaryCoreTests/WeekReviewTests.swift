@@ -1074,7 +1074,7 @@ final class WeekReminderTests: XCTestCase {
         for other in [MorningReminder.idPrefix, AppExpiry.warningIDPrefix] {
             XCTAssertFalse(other.hasPrefix(WeekReminder.idPrefix) || WeekReminder.idPrefix.hasPrefix(other), other)
         }
-        XCTAssertEqual(WeekReminder.title, "Roshi Ring")
+        XCTAssertEqual(WeekReminder.title, "Raavu")
         XCTAssertEqual(WeekReminder.body, "Tap to see your week")
         for text in [WeekReminder.title, WeekReminder.body] {
             XCTAssertNil(text.rangeOfCharacter(from: .decimalDigits), text)

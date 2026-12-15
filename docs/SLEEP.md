@@ -1,6 +1,6 @@
-# Sleep calculations in Vilya
+# Sleep calculations in Raavu
 
-This page brings together every sleep calculation across Vilya (both the Python reference copy in `reference/` and the iPhone app in `ios/RingKit` and `ios/RingDiaryCore`). All calculations run locally on your device, compare your nights against your own history wherever possible, and are consumer-ring wellness estimates rather than clinical measurements. See [ACCURACY.md](ACCURACY.md) and [PROMISES.md](PROMISES.md).
+This page brings together every sleep calculation across Raavu (both the Python reference copy in `reference/` and the iPhone app in `ios/RingKit` and `ios/RingDiaryCore`). All calculations run locally on your device, compare your nights against your own history wherever possible, and are consumer-ring wellness estimates rather than clinical measurements. See [ACCURACY.md](ACCURACY.md) and [PROMISES.md](PROMISES.md).
 
 ## 1. Inputs and ring sensor limits
 
@@ -124,7 +124,7 @@ During multi-night sleep restriction, people often stop feeling progressively sl
 - **Words-only mode (`SleepDebtPreferences.wordsOnlyKey`, off by default).** Hides exact shortfall hours and minutes on the Sleep balance sheet, showing calm band wording and your own relative week history instead.
 - **No red, no streaks, no alarms.** Uses the app's calm `Metric.sleep` / `Metric.sleepInk` palette and plain language (promise W1).
 
-## 6. Other sleep summaries in Vilya
+## 6. Other sleep summaries in Raavu
 
 - **Weekdays vs. weekends** (Trends, `ios/RingDiaryCore/Sources/RingDiaryCore/WellnessInsights.swift`): compares nights ending Sat/Sun against Mon to Fri over the last 30 days (`>= 4` weekday and `>= 2` weekend usable nights). See [SCORES.md](SCORES.md#weekdays-vs-weekends-data-coverage-and-step-pace).
 - **Weekly summary** (Trends, `WeekReview.swift`): averages asleep time (`light + deep + REM`), median bedtime/wake time, and 7-night regularity for the last full Monday-to-Sunday week against the 4 weeks before. See [SCORES.md](SCORES.md#weekly-summary).

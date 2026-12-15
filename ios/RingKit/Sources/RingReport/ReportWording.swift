@@ -7,7 +7,7 @@ public enum ReportWording {
 
     /// The wellness note on the first page and in the FHIR file.
     public static let wellnessNote =
-        "Roshi Ring is a wellness app, not a medical device. These numbers come from a consumer smart ring "
+        "Raavu is a wellness app, not a medical device. These numbers come from a consumer smart ring "
         + "(Colmi R09) and have not been checked against medical equipment. Readings can be missing or wrong, "
         + "for example when the ring was loose, off the finger or charging."
 
@@ -32,9 +32,9 @@ public enum ReportWording {
         "The same day-by-day numbers are also in a FHIR file (the health record standard, version R4), "
         + "for systems that can import it."
 
-    /// "Made on 22 Nov 2026 by the Roshi Ring iPhone app."
+    /// "Made on 22 Nov 2026 by the Raavu iPhone app."
     public static func madeLine(_ made: String) -> String {
-        "Made on \(made) by the Roshi Ring iPhone app."
+        "Made on \(made) by the Raavu iPhone app."
     }
 
     /// "21 Oct 2026 to 19 Nov 2026 (30 days)".

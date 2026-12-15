@@ -28,7 +28,7 @@ from ring_client import make_packet
 from read_connected import HR_INTERVALS_OK, PREFS, Tap, connected_ring, make_client, read_prefs, ts, write_prefs
 
 # The logging profile lives in settings.py: its defaults there, a person's own choice in
-# settings.local.json, changed with ./vilya settings (README "Mac settings"). A settings file that
+# settings.local.json, changed with ./raavu settings (README "Mac settings"). A settings file that
 # breaks the rules is not used: the sync says so, leaves the ring's settings as they are and still
 # reads the history. PROFILE is the default, kept under its old name.
 PROFILE = settings.DEFAULT_LOGGING
@@ -119,7 +119,7 @@ async def keep_profile(client, tap, started: datetime) -> None:
         profile = settings.logging_profile()
     except settings.SettingsProblem as e:
         print(f"[{ts()}] the logging settings were not used: {e}. "
-              "The ring's logging settings were left as they are. Fix with ./vilya settings reset")
+              "The ring's logging settings were left as they are. Fix with ./raavu settings reset")
         return
     before = await read_prefs(client, tap)
     drift = profile_drift(before, profile)
