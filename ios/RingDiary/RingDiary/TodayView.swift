@@ -118,6 +118,32 @@ struct TodayView: View {
     @State var morningOpen = false
     /// The day whose numbers were asked for on the night page ("Show today's numbers").
     @State var nightNumbersDay: String? = nil
+    @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// The moment of the page on screen now (TodayMoment): nil unless today's page from this phone is shown.
+    struct ShownMoment {
+        var moment: TodayMoment.Moment? = nil
+        /// The dim night page shows in place of the cards: the whole page turns dark.
+        var nightPage = false
+        /// The moment whose colour the top of the page takes: Ambient look only, never while the page is
+        /// covered (Privacy mode, the check-in wait), never on the night page's "today's numbers".
+        var tinted: TodayMoment.Moment? = nil
+        /// "Good morning", "This afternoon", "This evening" in place of "Today".
+        var title: String? = nil
+    }
+
+    func shownMoment(now: Date) -> ShownMoment {
+        guard source == .ring, let index = dash.index, let page = dash.shownPage else { return ShownMoment() }
+        let isToday = page.iso == index.today
+        let waiting = checkInWaits(day: page.iso, isToday: isToday,
+                                   demoCheckIn: ring.isDemo && model.demoScreen == "checkin-first")
+        let moment = todayMoment(page, isToday: isToday, live: true, waiting: waiting, now: now)
+        let nightPage = moment == .night && nightNumbersDay != page.iso
+        let ambient = AmbientLook.look(stored: lookRaw) == .ambient && !privacyMode && moment != .night
+        return ShownMoment(moment: moment, nightPage: nightPage, tinted: ambient ? moment : nil,
+                           title: TodayMoment.title(moment, minuteOfDay: DashboardDates.nowMinute(now)))
+    }
 
     /// The check-in card's report for `day`. An answer cleared after it was given counts as a skip, so
     /// numbers already seen are not covered again.
@@ -157,12 +183,16 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
+            // Read again every minute: the moment of the day tints the top of the page (Ambient look), and at
+            // night the whole page turns dark while the night page shows.
+            TimelineView(.everyMinute) { context in
+            let shown = shownMoment(now: DashboardDates.fixedNow ?? context.date)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: sectionSpacing) {
                         switch source {
                         case .ring:
-                            phoneContent(proxy)
+                            phoneContent(proxy, shown: shown)
                         case .mac:
                             if let s = model.summary { macContent(s, proxy: proxy) }
                         case .none:
@@ -172,7 +202,14 @@ struct TodayView: View {
                     .padding(.top, Space.xs)
                     .padding(.bottom, Space.xxl)
                 }
-                .dashPage()
+                .background(alignment: .top) {
+                    if shown.nightPage {
+                        MomentWash(moment: .night)
+                    } else if let tinted = shown.tinted {
+                        MomentWash(moment: tinted)
+                    }
+                }
+                .dashPage(barAlwaysShown: shown.tinted == nil && !shown.nightPage)
                 .onScrollGeometryChange(for: Bool.self) { g in
                     g.contentOffset.y + g.contentInsets.top > 56
                 } action: { _, isScrolled in
@@ -182,6 +219,9 @@ struct TodayView: View {
                     await PullToSync.run(summary: model, dash: dash, ring: ring)
                 }
                 .task { await demoScroll(proxy) }
+            }
+            .environment(\.colorScheme, shown.nightPage ? .dark : colorScheme)
+            .toolbarColorScheme(shown.nightPage ? .dark : nil, for: .navigationBar, .tabBar)
             }
             .navigationTitle(scrolled ? screenTitle : "")
             .navigationBarTitleDisplayMode(.inline)
@@ -210,7 +250,7 @@ struct TodayView: View {
 
     // MARK: this phone
 
-    @ViewBuilder func phoneContent(_ proxy: ScrollViewProxy) -> some View {
+    @ViewBuilder func phoneContent(_ proxy: ScrollViewProxy, shown: ShownMoment = ShownMoment()) -> some View {
         if let index = dash.index {
             let shownDay = dash.selected ?? index.today
             let daySub: String? = {
@@ -221,9 +261,13 @@ struct TodayView: View {
                 return DashboardWording.daySubtitle(shownDay, today: index.today, synced: syncedClock,
                                                     updating: ring.isSyncing)
             }()
-            DayHeader(dash: dash, store: ring.dashboardStore,
-                      subtitle: daySub,
-                      updating: ring.isSyncing && shownDay == index.today)
+            // The night page has no header: only the moon, the wake-up time and the battery.
+            if !shown.nightPage {
+                DayHeader(dash: dash, store: ring.dashboardStore,
+                          subtitle: daySub,
+                          updating: ring.isSyncing && shownDay == index.today,
+                          momentTitle: shown.title)
+            }
             banners
             if let page = dash.shownPage {
                 dayCards(page, today: index.today, proxy: proxy)

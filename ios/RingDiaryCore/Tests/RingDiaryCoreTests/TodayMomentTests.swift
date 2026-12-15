@@ -118,4 +118,32 @@ final class TodayMomentTests: XCTestCase {
         XCTAssertEqual(TodayMoment.batteryLine(percent: 62, hoursLeft: nil, minutesToWake: 410), "62%")
         XCTAssertNil(TodayMoment.batteryLine(percent: nil, hoursLeft: 30, minutesToWake: 410))
     }
+
+    func testTitles() {
+        XCTAssertEqual(TodayMoment.title(.morning, minuteOfDay: 400), "Good morning")
+        XCTAssertEqual(TodayMoment.title(.day, minuteOfDay: 11 * 60 + 30), "Late morning")
+        XCTAssertEqual(TodayMoment.title(.day, minuteOfDay: 14 * 60), "This afternoon")
+        XCTAssertEqual(TodayMoment.title(.evening, minuteOfDay: 20 * 60), "This evening")
+        XCTAssertNil(TodayMoment.title(.night, minuteOfDay: 60))
+        XCTAssertNil(TodayMoment.title(nil, minuteOfDay: 600))
+    }
+
+    func testUsualDayAsRunningTotals() {
+        // 2026-12-15 is a Tuesday. Three weekdays with 100 steps an hour from 08:00, one weekend day with more.
+        var hourly = Array(repeating: 0, count: 24)
+        for h in 8..<20 { hourly[h] = 100 }
+        let days = ["2026-12-14", "2026-12-11", "2026-12-10"].map { HourlyStepDay(iso: $0, hourly: hourly) }
+            + [HourlyStepDay(iso: "2026-12-13", hourly: Array(repeating: 1000, count: 24))]
+        let usual = TodayMoment.usualCumulative(todayISO: "2026-12-15", history: days)!
+        XCTAssertEqual(usual.count, 24)
+        XCTAssertEqual(usual[7], 0)
+        XCTAssertEqual(usual[8], 100)
+        XCTAssertEqual(usual[23], 1200)   // the weekend day is left out
+        XCTAssertNil(TodayMoment.usualCumulative(todayISO: "2026-12-15", history: Array(days.prefix(2))))
+        // Today's own row is never part of its usual.
+        XCTAssertNil(TodayMoment.usualCumulative(todayISO: "2026-12-14",
+                                                 history: Array(days.prefix(3))))
+        XCTAssertEqual(TodayMoment.cumulative(hourly, throughHour: 9), [0, 0, 0, 0, 0, 0, 0, 0, 100, 200])
+        XCTAssertEqual(TodayMoment.cumulative([1, 2], throughHour: 1), [])
+    }
 }

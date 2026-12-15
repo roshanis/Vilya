@@ -58,3 +58,31 @@ def test_screenshots_and_docs():
         text = (HERE / name).read_text()
         assert "Same order all day" in text, name
     assert "## Four moments on Today" in (HERE / "docs" / "SCORES.md").read_text()
+
+
+def test_V3_grey_text_keeps_its_contrast_over_the_moment_tint_in_both_modes():
+    from test_ambient_look import _over
+    from test_app_colours import contrast
+    wash = _body(_code(APP / "MomentCards.swift"), "struct MomentWash")
+    tints = re.findall(r"case \.(\w+): return Color\(light: 0x(\w{6}), dark: 0x(\w{6}), "
+                       r"lightAlpha: ([\d.]+), darkAlpha: ([\d.]+)\)", wash)
+    assert [t[0] for t in tints] == ["morning", "day", "evening"]
+    assert "case .night: return NightPageCard.ground" in wash
+    palette = (HERE / "ios" / "RingDiary" / "Shared" / "Palette.swift").read_text()
+    page = re.search(r"static let page = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    grey = re.search(r"static let secondary = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    for name, light, dark, la, da in tints:
+        for mode, (tint, alpha) in enumerate(((light, float(la)), (dark, float(da)))):
+            ratio = contrast(grey[mode], _over(tint, alpha, page[mode]))
+            assert ratio >= 4.5, (name, mode, round(ratio, 2))
+    # Decoration only, left out with Increase Contrast, and only in the Ambient look on an uncovered page.
+    for line in [".allowsHitTesting(false)", ".accessibilityHidden(true)", "if contrast != .increased"]:
+        assert line in wash, line
+    shown = _body(TODAY, "func shownMoment(")
+    assert "AmbientLook.look(stored: lookRaw) == .ambient && !privacyMode && moment != .night" in shown
+    assert "tinted: ambient ? moment : nil" in shown
+    assert "} else if let tinted = shown.tinted {\n                        MomentWash(moment: tinted)" in TODAY
+    assert ".environment(\\.colorScheme, shown.nightPage ? .dark : colorScheme)" in TODAY
+    # The bar is clear at the top only while a colour or the night page is behind it.
+    assert ".dashPage(barAlwaysShown: shown.tinted == nil && !shown.nightPage)" in TODAY
+    assert "momentTitle: shown.title" in TODAY and "if !shown.nightPage {" in TODAY

@@ -1,4 +1,5 @@
 import RingDiaryCore
+import Charts
 import RingKit
 import SwiftUI
 
@@ -97,8 +98,14 @@ struct StepsNowCard: View {
                          ink: Metric.activityInk)
             if let pace {
                 MomentPill(text: TodayMoment.paceLine(delta: pace.delta, throughHour: pace.throughHour))
-                Text(TodayMoment.trackLine(projected: pace.projectedTotal))
-                    .font(DashFont.caption).foregroundStyle(Ink.secondary)
+                if let hourly = page.hourly, let history = page.stepHistory,
+                   let usual = TodayMoment.usualCumulative(todayISO: page.iso, history: history) {
+                    PaceChart(today: TodayMoment.cumulative(hourly, throughHour: pace.throughHour), usual: usual,
+                              caption: TodayMoment.trackLine(projected: pace.projectedTotal))
+                } else {
+                    Text(TodayMoment.trackLine(projected: pace.projectedTotal))
+                        .font(DashFont.caption).foregroundStyle(Ink.secondary)
+                }
             } else if stepsReadAt != nil {
                 Text(TodayMoment.noPaceYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
                     .multilineTextAlignment(.center)
@@ -114,6 +121,48 @@ struct StepsNowCard: View {
         .frame(maxWidth: .infinity)
         .dashCard()
         .id("stepsNow")
+    }
+}
+
+/// Today's running step total (a line, up to the last hour read) over the person's usual day (a soft area
+/// with a dotted edge), 06:00 to 22:00, with the line under it that says where the day is heading.
+struct PaceChart: View {
+    let today: [Int]
+    let usual: [Int]
+    let caption: String
+
+    var body: some View {
+        VStack(spacing: Space.s) {
+        Chart {
+            ForEach(6..<23, id: \.self) { h in
+                AreaMark(x: .value("Hour", h), y: .value("Usual", usual[h]))
+                    .foregroundStyle(Ink.secondary.opacity(0.12))
+                LineMark(x: .value("Hour", h), y: .value("Usual", usual[h]), series: .value("Kind", "usual line"))
+                    .foregroundStyle(Ink.secondary)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            }
+            ForEach(Array(today.enumerated()).filter { $0.offset >= 6 }, id: \.offset) { item in
+                LineMark(x: .value("Hour", item.offset), y: .value("Today", item.element), series: .value("Kind", "today"))
+                    .foregroundStyle(Metric.activity)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            }
+            if let last = today.indices.last, last >= 6 {
+                PointMark(x: .value("Hour", last), y: .value("Today", today[last]))
+                    .foregroundStyle(Metric.activity)
+            }
+        }
+        .chartXScale(domain: 6...22)
+        .chartXAxis {
+            AxisMarks(values: [6, 10, 14, 18, 22]) { v in
+                AxisValueLabel { if let h = v.as(Int.self) { Text(String(format: "%02d", h)) } }
+            }
+        }
+        .chartYAxis(.hidden)
+        .frame(height: 120)
+        .accessibilityLabel("Steps today against your usual day")
+        .accessibilityValue(today.last.map { "\($0) steps so far, your usual by now \(usual[today.count - 1])" } ?? "")
+        ChartCaption(caption)
+        }
     }
 }
 
@@ -278,6 +327,46 @@ struct NightPageCard: View {
             .font(DashFont.body)
             .padding(.vertical, Space.m)
             .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// The colour of the moment of the day behind the top of today's page (Ambient look): a warm amber morning,
+/// a fresh green day, a dusk violet evening, fading out down the page; at night the whole page is near-black
+/// (the night page). It sits behind every card, takes no taps, is hidden from VoiceOver, never moves, and is
+/// left out with Increase Contrast on. The opacities keep the page's grey text at 4.5:1 or more over the
+/// strongest point in light and dark, so the tint is stronger in dark mode than in light
+/// (tests/test_four_moments.py does the sum). Plain, Privacy mode and the check-in wait have none.
+struct MomentWash: View {
+    let moment: TodayMoment.Moment
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    static func tint(_ moment: TodayMoment.Moment) -> Color {
+        switch moment {
+        case .morning: return Color(light: 0xE9A23B, dark: 0xF0B45A, lightAlpha: 0.10, darkAlpha: 0.20)
+        case .day: return Color(light: 0x2FA36F, dark: 0x3FC6A0, lightAlpha: 0.06, darkAlpha: 0.20)
+        case .evening: return Color(light: 0x6C63C7, dark: 0x8C84E0, lightAlpha: 0.05, darkAlpha: 0.26)
+        case .night: return NightPageCard.ground
+        }
+    }
+
+    var body: some View {
+        if moment == .night {
+            // The night page is dark whatever the contrast setting: dark is the point of it.
+            NightPageCard.ground
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else if contrast != .increased {
+            let tint = Self.tint(moment)
+            LinearGradient(stops: [.init(color: tint, location: 0), .init(color: tint.opacity(0.55), location: 0.45),
+                                   .init(color: tint.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 620)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

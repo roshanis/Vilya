@@ -94,6 +94,40 @@ public enum TodayMoment {
 
     // MARK: wording
 
+    /// The page's title for the moment, in place of "Today": "Good morning", "Late morning" (11:00 to noon),
+    /// "This afternoon", "This evening". Nil at night (the night page has its own) and for the fixed order.
+    public static func title(_ moment: Moment?, minuteOfDay: Int) -> String? {
+        switch moment {
+        case .morning: return "Good morning"
+        case .day: return minuteOfDay < 12 * 60 ? "Late morning" : "This afternoon"
+        case .evening: return "This evening"
+        case .night, nil: return nil
+        }
+    }
+
+    /// The person's usual day as running step totals, one per hour (the total by the end of each hour), from
+    /// the same days `StepPaceComparison` compares with: the same kind of day (weekday or weekend) when there
+    /// are 3 of them, else all. Nil with fewer than 3 days with steps.
+    public static func usualCumulative(todayISO: String, history: [HourlyStepDay]) -> [Int]? {
+        let valid = history.filter { $0.iso != todayISO && $0.hourly.count == 24 && $0.hourly.reduce(0, +) > 0 }
+        guard valid.count >= StepPaceComparison.minBaselineDays else { return nil }
+        let weekend = StepPaceComparison.isWeekend(todayISO)
+        let same = valid.filter { StepPaceComparison.isWeekend($0.iso) == weekend }
+        let days = same.count >= StepPaceComparison.minBaselineDays ? same : valid
+        return (0..<24).map { h in
+            let totals = days.map { Double($0.hourly[0...h].reduce(0, +)) }
+            return Int((totals.reduce(0, +) / Double(totals.count)).rounded())
+        }
+    }
+
+    /// Today's running step totals through `throughHour` (inclusive).
+    public static func cumulative(_ hourly: [Int], throughHour: Int) -> [Int] {
+        guard hourly.count == 24 else { return [] }
+        var sum = 0
+        return (0...max(0, min(23, throughHour))).map { h in sum += max(0, hourly[h]); return sum }
+    }
+
+
     public static let morningTitle = "This morning"
 
     /// The folded score line: "Readiness 84 · Sleep 91", the parts that have a score; nil with neither.

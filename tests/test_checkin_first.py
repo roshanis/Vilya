@@ -15,8 +15,9 @@ def test_off_unless_turned_on_and_the_rule_is_the_core_one():
     assert "@AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false" in ring
     assert "Toggle(CheckInFirst.switchTitle, isOn: $checkInFirst)" in ring
     # One decision for the dashboard and for the phone summary shown before it: the Core rule, with the
-    # answer counted only for the day it was reported for.
-    assert TODAY.count("CheckInFirst.waits(") == 1 and TODAY.count("checkInWaits(day:") == 3
+    # answer counted only for the day it was reported for. (The fourth call is the moment tint, which is
+    # left out while the page waits.)
+    assert TODAY.count("CheckInFirst.waits(") == 1 and TODAY.count("checkInWaits(day:") == 4
     assert TODAY.count("CheckInFirst.answer(for: day, reportedDay: checkInAnswerDay, reported: checkInAnswer)") == 2
     assert "Text(CheckInFirst.switchTitle" not in ring and "CheckInFirst.switchNote" in ring
     core = _code(CORE / "CheckInFirst.swift")

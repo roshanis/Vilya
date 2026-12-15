@@ -17,6 +17,9 @@ struct DayHeader: View {
     let store: PhoneRingStore?
     let subtitle: String?
     var updating = false
+    /// Today's page in a moment of the day: "Good morning", "This afternoon", "This evening" in place of
+    /// "Today" (TodayMoment.title). The day menu lists the days by their usual names.
+    var momentTitle: String? = nil
 
     func title(_ iso: String) -> String {
         DashboardWording.dayTitle(iso, today: dash.today ?? iso)
@@ -44,7 +47,7 @@ struct DayHeader: View {
                     }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(dash.selected.map(title) ?? "Today")
+                        Text(momentTitle ?? dash.selected.map(title) ?? "Today")
                             .font(.largeTitle.bold())
                             .foregroundStyle(Ink.primary)
                             .lineLimit(1)
