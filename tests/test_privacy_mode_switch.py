@@ -29,7 +29,7 @@ def test_the_switch_is_the_only_control():
     assert 'Toggle("Privacy mode", isOn: $privacyMode)' in ring
     assert "@AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false" in ring
     # The note under Display says what it covers and where to turn it off.
-    assert "Privacy mode: hides the scores and readings on Today, Trends and the widget until you turn it off here." in ring
+    assert "Privacy mode: hides the scores and readings on Today, Trends, the doctor report and the widget until you turn it off here." in ring
     # Switching it tells the sync model, which writes the widget's entry again at once (P2).
     assert "ring.privacyModeChanged()" in ring
 
@@ -61,3 +61,22 @@ def test_the_dimmed_previous_day_is_covered_too():
     today = _read("TodayView.swift")
     assert ("dayCards(previous, today: index.today, proxy: proxy, live: false)\n"
             "                    .privacyCover(privacyMode)") in today
+
+
+def test_the_report_preview_on_the_ring_tab_is_covered_and_sharing_waits():
+    """Codex's review of PR 109: the doctor report's preview (Ring tab) showed averages in Privacy mode."""
+    page = _read("DoctorReportPage.swift")
+    assert "@AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false" in page
+    assert "preview\n                        .privacyCover(privacyMode)" in page
+    assert ".disabled(!report.canShare || privacyMode)" in page
+    assert ".disabled(!report.canShare || report.makingData || privacyMode)" in page
+    assert "DoctorReportWording.privacyFooter" in page
+
+
+def test_a_failed_hidden_widget_write_is_handled():
+    """Codex's review of PR 109: a refused write must not leave the old scores on the widget."""
+    pub = _read("WidgetPublisher.swift")
+    assert "WidgetWrite.publish(snapshot, previous: current()" in pub
+    assert "SecItemDelete(WidgetKeychain.query as CFDictionary)" in pub
+    sync = _read("RingSyncModel.swift")
+    assert "if WidgetPublisher.hiddenWritePending { publishWidget() }" in sync

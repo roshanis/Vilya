@@ -161,7 +161,7 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 | R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
 | D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4, D5, D7 wording), `PromiseExportTests` (D6) |
 | P1, P3, P4 | `tests/test_promises_safety.py` | |
-| P2 | `tests/test_privacy_mode_switch.py` (Today and Trends draw the cover, not the readings) | `PromiseDisplayTests.test_P2_…` (the cover has no number; the widget's entry holds no score) |
+| P2 | `tests/test_privacy_mode_switch.py` (Today, Trends and the report preview draw the cover, not the readings) | `PromiseDisplayTests.test_P2_…` (the cover has no number; the widget's entry holds no score; a refused write removes the old scores) |
 
 ## Internal checks (not promises)
 

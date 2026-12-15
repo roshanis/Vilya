@@ -291,3 +291,35 @@ public enum WidgetSamples {
         return pages(size).contains(page) ? page : nil
     }
 }
+
+/// How the app stores a new widget entry (`WidgetPublisher`), with the keychain calls passed in so the rule
+/// can be tested without a keychain.
+public enum WidgetWrite {
+    public enum Outcome: Equatable, Sendable {
+        /// Nothing changed, so nothing was written.
+        case unchanged
+        /// The new entry is stored.
+        case written
+        /// The write failed and the old entry stays (it holds nothing Privacy mode hides).
+        case keptOld
+        /// Privacy mode (P2): the hidden entry could not be written, so the old entry, which may hold scores,
+        /// was removed instead. With no entry the widget shows no numbers and asks to open the app.
+        case removed
+        /// The hidden entry could not be written and the old one could not be removed either.
+        case failed
+    }
+
+    public static func publish(_ snapshot: WidgetSnapshot, previous: WidgetSnapshot?,
+                               write: (Data) -> Bool, remove: () -> Bool) -> Outcome {
+        guard snapshot.differs(from: previous) else { return .unchanged }
+        if let data = try? snapshot.encoded(), write(data) { return .written }
+        guard snapshot.readingsHidden == true else { return .keptOld }
+        return remove() ? .removed : .failed
+    }
+
+    /// Whether the app should try the write again the next time it comes to the front: a hidden entry that
+    /// is not confirmed in place.
+    public static func retryOnForeground(_ outcome: Outcome) -> Bool {
+        outcome == .removed || outcome == .failed
+    }
+}

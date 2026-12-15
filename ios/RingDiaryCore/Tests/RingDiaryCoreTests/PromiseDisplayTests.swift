@@ -154,4 +154,46 @@ final class PromiseDisplayTests: XCTestCase {
         // An entry written before the field existed reads as not hidden.
         XCTAssertNil(try WidgetSnapshot.decode(try example.encoded()).readingsHidden)
     }
+
+    /// P2 (Codex's review of PR 109): a Privacy mode entry the keychain refuses never leaves the old scores on
+    /// the widget. The old entry is removed instead, and the app tries again when it next comes to the front.
+    func test_P2_aFailedHiddenWidgetWriteRemovesTheOldScores() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_764_500_000)
+        let visible = WidgetSnapshot.example(now: now, calendar: calendar)
+        let hidden = WidgetSnapshot.make(summary: nil, todayReadinessNights: 2, nightEnd: now, read: true,
+                                         ringChosen: true, wakeMinute: 450, lastSync: now, lastFullSync: now,
+                                         appExpires: nil, previous: visible, now: now, calendar: calendar,
+                                         readingsHidden: true)
+        // A stand-in keychain: one entry, and a write that fails once, then succeeds.
+        var stored: WidgetSnapshot? = visible
+        var failures = 1
+        func publish(_ s: WidgetSnapshot) -> WidgetWrite.Outcome {
+            WidgetWrite.publish(s, previous: stored, write: { data in
+                if failures > 0 { failures -= 1; return false }
+                stored = try? WidgetSnapshot.decode(data)
+                return true
+            }, remove: { stored = nil; return true })
+        }
+        let first = publish(hidden)
+        XCTAssertEqual(first, .removed)
+        XCTAssertNil(stored, "the old scores are gone")
+        XCTAssertTrue(WidgetWrite.retryOnForeground(first))
+        let again = publish(hidden)
+        XCTAssertEqual(again, .written)
+        XCTAssertEqual(stored, hidden)
+        XCTAssertFalse(WidgetWrite.retryOnForeground(again))
+        XCTAssertEqual(publish(hidden), .unchanged)
+        // The removal refused too: reported as failed, and tried again at the next foreground.
+        stored = visible
+        failures = 1
+        let stuck = WidgetWrite.publish(hidden, previous: stored, write: { _ in false }, remove: { false })
+        XCTAssertEqual(stuck, .failed)
+        XCTAssertTrue(WidgetWrite.retryOnForeground(stuck))
+        // Not hidden: a failed write keeps the old entry, as before.
+        let plain = WidgetWrite.publish(visible, previous: nil, write: { _ in false }, remove: { XCTFail(); return true })
+        XCTAssertEqual(plain, .keptOld)
+        XCTAssertFalse(WidgetWrite.retryOnForeground(plain))
+    }
 }
