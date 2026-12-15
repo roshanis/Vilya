@@ -342,6 +342,53 @@ def test_S6_the_note_body_rule_leaves_out_impossible_temperatures(tmp_path):
     assert temp == 35.4
 
 
+def test_S3_a_negative_count_is_left_out_not_used():
+    """Antigravity's review of PR 90: -100 steps yesterday made activity balance 63, and a negative stage
+    length was summed into the night. Both are now left out, like a missing reading."""
+    base = {"resting_hr": 55.0, "hrv_night": 40.0, "temp_night": None, "steps": 8000.0, "nights": 14}
+    today = {"resting_hr": 55.0, "hrv_night": 40.0}
+    r = scores.readiness_score(today, base, None, -100)
+    assert "activity_balance" not in r["parts"]
+    assert r["score"] == scores.readiness_score(today, base, None, None)["score"]
+    start = datetime(2026, 11, 30, 0, 0)
+    good = [(start, "light", 300), (start + timedelta(minutes=300), "deep", 60), (start + timedelta(minutes=360), "rem", 90)]
+    night = {"start": start, "end": start + timedelta(minutes=450), "stages": good}
+    odd = {**night, "stages": good + [(start + timedelta(minutes=450), "deep", -45), (start, "awake", -10)]}
+    assert scores.sleep_score(odd) == scores.sleep_score(night)
+
+
+def _steps_week(seventh):
+    """Codex's case on PR 111: 8,000 steps on the six days before DAY, `seventh` on the day before
+    those; resting heart rate 55 on those seven days and 60 on DAY; nothing else."""
+    rows = {}
+    for i in range(1, 8):
+        d = DAY - timedelta(days=i)
+        rows[d] = {"steps": 8000 if i <= 6 else seventh, "resting_hr": 55.0}
+    rows[DAY] = {"resting_hr": 60.0}
+
+    def get(d):
+        r = {"date": d.isoformat(), "steps": None, "distance_m": None, "active_hours": None,
+             "resting_hr": None, "hrv_night": None, "temp_night": None, "sleep": None}
+        r.update(rows.get(d, {}))
+        return r
+    return get
+
+
+def test_S3_a_negative_step_count_is_no_reading_in_the_whole_day():
+    """Codex's review of PR 111: -100 steps on an old day made the steps usual ready (Readiness 60 -> 71),
+    and -100 steps today scored as 0 (Activity 100 -> 40). Both now count as missing; 0 stays a count."""
+    missing = scores.daily(_steps_week(None), DAY)["readiness"]
+    negative = scores.daily(_steps_week(-100), DAY)["readiness"]
+    zero = scores.daily(_steps_week(0), DAY)["readiness"]
+    assert missing["score"] == 60 and "activity_balance" not in missing["parts"]
+    assert negative["score"] == missing["score"] and negative["parts"] == missing["parts"]
+    assert "activity_balance" in zero["parts"]          # a real 0 counts towards the usual
+    active = {"active_hours": 10}
+    assert scores.activity_score({**active, "steps": None})["score"] == 100
+    assert scores.activity_score({**active, "steps": -100})["score"] == 100
+    assert scores.activity_score({**active, "steps": 0})["score"] == 40
+
+
 # ------------------------------------------------------------------ S5 and the list itself
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="sum() of floats changed in Python 3.12")

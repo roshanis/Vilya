@@ -119,10 +119,11 @@ public struct DashboardDay: Equatable, Sendable {
             || !s.hypnogram.isEmpty
     }
 
-    /// `totals[stg] = totals.get(stg, 0) + m`, keeping the order in which each stage first appears.
+    /// `totals[stg] = totals.get(stg, 0) + m`, keeping the order in which each stage first appears. A stage
+    /// of 0 minutes or below is left out, as in the scores (S3).
     public static func stageTotals(_ stages: [SleepStage]) -> [StageTotal] {
         var out: [StageTotal] = []
-        for s in stages {
+        for s in stages where s.minutes > 0 {
             if let i = out.firstIndex(where: { $0.stage == s.stage }) {
                 out[i].minutes += s.minutes
             } else {

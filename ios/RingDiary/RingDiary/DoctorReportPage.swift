@@ -160,7 +160,7 @@ struct DoctorReportPage: View {
             }
         }
         .onAppear {
-            DoctorReportFiles.removeAll()
+            // Each share removes only its own files (D5); leftovers from an app stopped midway go at launch.
             report.load(store: ring.dashboardStore)
         }
         .onChange(of: report.length) { _, _ in report.load(store: ring.dashboardStore) }
@@ -170,7 +170,6 @@ struct DoctorReportPage: View {
         }
         .onDisappear {
             report.cancel()
-            DoctorReportFiles.removeAll()
         }
     }
 
@@ -325,7 +324,8 @@ final class DoctorReportModel: ObservableObject {
 }
 
 /// The report's two temporary files, in their own folder in the app's temporary directory, protected while
-/// the phone is locked, and removed after sharing and whenever the report page opens or closes.
+/// the phone is locked, removed after sharing (each request only its own) and, for an app stopped midway,
+/// at the next launch (`TempCopiesOnDisk.removeAtLaunch`).
 enum DoctorReportFiles {
     static var folder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("Ring report", isDirectory: true)
@@ -365,7 +365,7 @@ enum DoctorReportFiles {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    /// Removes every request's folder (the page opening or closing).
+    /// Removes every request's folder (once per launch, before any report is made).
     static func removeAll() {
         try? FileManager.default.removeItem(at: folder)
     }

@@ -54,7 +54,7 @@ final class PhoneBackupModel: ObservableObject {
         lastBackupAt = state.lastBackupAt
         // Once per launch, before any backup or Mac import can start: copies of the ring data left in the
         // app's temporary folder by one that was stopped midway.
-        TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)
+        TempCopiesOnDisk.removeAtLaunch()
     }
 
     var hasFolder: Bool { folderName != nil }

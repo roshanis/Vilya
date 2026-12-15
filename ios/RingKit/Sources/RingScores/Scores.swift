@@ -285,7 +285,7 @@ public enum Scores {
     /// Stage minutes by stage name, in first-seen order.
     static func stageMinutes(_ stages: [SleepStage]) -> [String: Int] {
         var mins: [String: Int] = [:]
-        for s in stages { mins[s.stage, default: 0] += s.minutes }
+        for s in stages where s.minutes > 0 { mins[s.stage, default: 0] += s.minutes }   // 0 or below: left out (S3)
         return mins
     }
 
@@ -396,7 +396,8 @@ public enum Scores {
     /// `scores.activity_score`.
     public static func activityScore(_ m: DayMetrics) -> Score {
         combine([
-            ("steps", m.steps.map { PyNum.float(ramp($0, 0, 10000)) }, 60),
+            // S3: a negative count is no reading; 0 is a real count.
+            ("steps", m.steps.flatMap { $0 >= 0 ? PyNum.float(ramp($0, 0, 10000)) : nil }, 60),
             ("movement", m.activeHours.map { PyNum.float(ramp($0, 0, 10)) }, 40),
         ])
     }
@@ -479,7 +480,7 @@ public enum Scores {
             temp = .float(ramp(abs(t - b), tol + tempRampSpan, tol))
         }
         var balance: PyNum?
-        if let prev = previousSteps, prev != 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn
+        if let prev = previousSteps, prev > 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn; below 0: left out (S3)
             let ratio = Double(prev) / b
             if 0.6 <= ratio && ratio <= 1.5 {
                 balance = .int(100)
@@ -529,7 +530,7 @@ public enum Scores {
             xs.count >= minBaselineNights ? Py.mean(xs) : nil
         }
         let resting = history.compactMap { bodyValue($0.restingHR) }
-        let steps = history.compactMap(\.steps)
+        let steps = history.compactMap(\.steps).filter { $0 >= 0 }
         return Baseline(
             restingHR: floatMean(resting),
             hrvNight: floatMean(history.compactMap { bodyValue($0.hrvNight) }),
