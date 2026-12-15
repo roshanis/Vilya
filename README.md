@@ -208,6 +208,8 @@ The spare Mac sync sends nothing anywhere: its backups stay in `backups/daily` (
 
 Note that stock Colmi ring firmware has no BLE pairing security, so anyone within Bluetooth range can read history stored on an unconnected ring. Full details in [docs/PRIVACY.md](docs/PRIVACY.md).
 
+The [device checklist](docs/PROMISES.md#device-checks) covers VoiceOver, grayscale, large text, privacy transitions and wording alongside the automated checks.
+
 ## Accuracy and limits
 
 An explicit zero-step reading counts in Activity history. A day without step readings stays blank. Readiness shows progress for the signal with the most usable nights.
