@@ -1,6 +1,6 @@
 # Sleep calculations in Vilya
 
-This page brings together every sleep calculation across Vilya (both the Python reference copy in `mac/` and the iPhone app in `ios/RingKit` and `ios/RingDiaryCore`). All calculations run locally on your device, compare your nights against your own history wherever possible, and are consumer-ring wellness estimates rather than clinical measurements. See [ACCURACY.md](ACCURACY.md) and [PROMISES.md](PROMISES.md).
+This page brings together every sleep calculation across Vilya (both the Python reference copy in `reference/` and the iPhone app in `ios/RingKit` and `ios/RingDiaryCore`). All calculations run locally on your device, compare your nights against your own history wherever possible, and are consumer-ring wellness estimates rather than clinical measurements. See [ACCURACY.md](ACCURACY.md) and [PROMISES.md](PROMISES.md).
 
 ## 1. Inputs and ring sensor limits
 
@@ -16,7 +16,7 @@ This page brings together every sleep calculation across Vilya (both the Python 
 
 ## 2. Sleep score (version 2)
 
-Computed identically in `mac/scores.py` and `ios/RingKit/Sources/RingScores/Scores.swift` (checked by cross-language golden tests). Requires a sleep record with `asleep > 0`. Each contributor scores from `0` to `100`; missing contributors are omitted and remaining weights scale up proportionally; totals round to whole integers.
+Computed identically in `reference/scores.py` and `ios/RingKit/Sources/RingScores/Scores.swift` (checked by cross-language golden tests). Requires a sleep record with `asleep > 0`. Each contributor scores from `0` to `100`; missing contributors are omitted and remaining weights scale up proportionally; totals round to whole integers.
 
 "Ramp from A to B" means `0` at A, `100` at B, linear between A and B, and clamped outside `[0, 100]`.
 
@@ -63,25 +63,25 @@ Lab studies of cumulative sleep restriction show shortfalls accumulate across tw
 - **Window and weights.** Covers the **14 nights** ending on the chosen day:
   - **Nights 1 to 7 (most recent 7):** weight `1.0x` (counted in full).
   - **Nights 8 to 14 (earlier week):** weight `0.5x` (counted at half value).
-- **Minimum coverage.** Shows a balance total once at least **5 of the 14 nights** have a usable sleep record (`3 h` to `16 h`). Missing nights are skipped and never counted as zero sleep.
+- **Minimum coverage.** Shows a balance total once at least **5 of the 14 nights** AND at least **2 of the most recent 7 nights** have a usable sleep record (`3 h` to `16 h`), so a week with no ring wear never reads as "Caught up". Missing nights are skipped and never counted as zero sleep.
 - **Per-night update (oldest to newest):**
   - Let `delta = inBedMinutes - needMinutes`.
   - **Short night (`delta < 0`):** adds `round(|delta| * weight)` minutes to shortfall (tracked separately as **acute** during the last 7 nights and **chronic** during nights 8 to 14).
   - **Long night (`delta > 0`):** repays prior carried shortfall at **half value (`0.5x`)** times the night's weight (`min(90, delta) * 0.5 * weight`, capped at `90 m` of surplus, i.e. at most `45 m` repayment in the recent week and `22.5 m` in nights 8 to 14), so one weekend lie-in cannot erase a full short week. During the recent 7 nights, payback reduces acute shortfall first and then carried chronic shortfall; during nights 8 to 14 it reduces chronic shortfall. Total shortfall never drops below `0` (no "banked" negative debt).
-- **Bands (calm wording, no red or alarm colours):** `0` = Caught up, `1` to `119 m` = Slightly short, `120` to `299 m` = Moderate shortfall, `>= 300 m` = Larger shortfall.
-- **Recovery nights estimate.** Simulates consecutive nights at `need + 30 m` (each repaying `15 m` at half credit) until total shortfall drops below `60 m`, capped at `14` nights.
+- **Bands (calm wording, no red or alarm colours):** `0` = Caught up (or "At updated target" when the automatic target moved down by `>= 10 m` over the past week), `1` to `119 m` = Slightly short, `120` to `299 m` = Moderate shortfall, `>= 300 m` = Larger shortfall.
+- **Recovery nights estimate.** Rolls the actual 14-night ledger forward day-by-day, dropping the oldest night out of the window each evening while adding one `need + 30 m` night, until effective shortfall falls below `60 m` (capped at `14` nights).
 
 ### 5.2 Drift-resistant 12-week personal sleep need and manual target
 
 A short 4-week rolling median can absorb a prolonged short-sleep stretch: sleeping `7 h` every night after an `8 h` habit shifts the 4-week median down to `7 h` around day 21 and resets reported debt to `0`.
 
-`SleepDebtModel` protects against baseline drift in four steps:
+`SleepDebtModel` protects against both baseline drift and sudden overnight cliffs in five steps:
 
-1. **12-week lookback (`84` days).** Uses usable nights in days `14..<98` before the chosen day (falling back to `7..<98` for newer users with fewer than 7 nights in `14..<98`). Requires at least `7` prior nights; otherwise starts at `8 h` (`480 m`).
-2. **Well-rested physiological anchor.** Identifies prior nights whose overnight HRV was at or above your long-term median or resting HR was at or below your long-term median and computes their median length (`wellRestedMedianMinutes`, requiring at least `7` rested nights). When that anchor exceeds the 12-week median, the automatic need blends halfway toward it.
-3. **Weekend rebound and drift protection.** When at least `4` weekend nights (Saturday/Sunday wake day) and `6` weekday nights exist over the 98-day window, `freeDayGapMinutes` measures `median(weekend) - median(weekday)`. If weekends run `>= 30 m` longer, the automatic anchor can lift toward `weekdayMedian + freeDayGap / 2` (capped at the weekend median) and the sheet shows a plain weekend-gap clue. Whenever the 12-week anchor sits at least `20 m` above the old 4-week rolling median (or `30 m` above the recent 14-night median), `baselineDriftProtected` is flagged so a short stretch cannot quietly reset your baseline.
-4. **Honest automatic bounds.** Automatic need is kept between **7 hours and 9 hours** (`420` to `540 m`).
-5. **Optional manual target.** Users who know their own sleep need can pick a target from `7 h 00 m` to `9 h 00 m` in `15 m` steps (`SleepDebtPreferences.customNeedKey`, defaulting to `0` = Automatic per promise P4). Programmatic overrides clamp to `6 h` to `10 h` (`360` to `600 m`).
+1. **Disjoint 12-week lookback (`84` days, strictly before the 14-night window).** Reads only usable nights in days `14..<98` before the chosen day (never reading nights `0..<14`, so lengthening any night inside the evaluated 14-night window can never raise your target or increase shortfall in Automatic mode). Requires at least `7` prior nights; otherwise starts at `8 h` (`480 m`).
+2. **Smooth trimmed center (interquartile mean).** Uses the rounded mean of the middle 50% of sorted prior lengths (`interquartileMeanInt`), which stays robust to extreme outlier nights while transitioning smoothly by ~1 to 2 minutes per day across multi-month schedule changes rather than dropping abruptly on a single night.
+3. **Well-rested physiological anchor and weekend rebound.** Computes the median length of prior nights (`14..<98`) with strong overnight HRV or resting HR (`>= 7` nights, blending halfway upward when above the 12-week center), and tracks weekend vs. weekday rebound (`freeDayGapMinutes` strictly over `14..<98`, requiring `>= 4` weekend and `>= 6` weekday nights). If weekends run `>= 30 m` longer, the automatic anchor can lift toward `weekdayMedian + freeDayGap / 2` (capped at the weekend median) and the sheet shows a plain weekend-gap clue.
+4. **Target-shift transparency and bounds.** Automatic need stays within **7 hours to 9 hours** (`420` to `540 m`). The engine also computes the previous week's automatic need (`21..<105`) to report `needShiftMinutes`: whenever the automatic target moved by `>= 10 m` over the past week, the sheet notes that baseline change separately from overnight recovery. Whenever the 14-night sheet's target differs by `>= 10 m` from the Last night card's 7-night 4-week target, the sheet explains both targets plainly.
+5. **Optional manual target.** Users who know their own sleep need can pick a target from `7 h 00 m` to `9 h 00 m` in `15 m` steps (`SleepDebtPreferences.customNeedKey`, defaulting to `0` = Automatic per promise P4). Programmatic overrides clamp to `6 h` to `10 h` (`360` to `600 m`). Target changes persist only after recomputation succeeds; if a Bluetooth sync is running (`busy`), the picker stays aligned with the shown chart and retries automatically when sync completes.
 
 ### 5.3 Personal week comparison and 90-day recovery pattern
 
@@ -101,10 +101,11 @@ Circadian alignment stays orthogonal to the shortfall sum so that sleeping longe
   - **Relative Amplitude (`RA`):** `(M10 - L5) / (M10 + L5)` in `[0, 1]`.
 - **Overnight HR nadir and biological mid-sleep anchor.** Computes the circular mean clock minute of the lowest valid overnight heart rate reading across the last 14 nights (`>= 4` nights). Combines `L5` midpoint and HR nadir (when both exist, weighted equally on the 24-hour circle; otherwise whichever is present, falling back to recent sleep midpoint) into `biologicalMidpointMinute`.
 - **Social jetlag (Roenneberg).** Absolute circular difference between weekend (Saturday/Sunday wake day) and weekday sleep midpoints across the last **28 days** (`>= 4` weekday and `>= 2` weekend nights).
-- **Tonight's Sleep Gate and Wake Maintenance Zone (WMZ).**
+- **Tonight's Sleep Gate and Wake Maintenance Zone (WMZ) (today's page only).**
+  - Shown only on today's page (past dates show historical circadian rhythm only, never offering "Tonight").
   - Estimates habitual sleep onset from the circular mean of recent bedtimes (`>= 4` nights, else `biologicalMidpoint - need / 2`), rounded to 5 minutes.
-  - Marks the evening **Wake Maintenance Zone** from `habitualOnset - 150 m` to `habitualOnset - 15 m`, the biological window of peak evening alertness when trying to go to bed much earlier often causes lying awake.
-  - Advances tonight's suggested 30-minute sleep gate (`gateCenter - 15 m` to `gateCenter + 15 m`) gently by at most **30 minutes**: `0 m` when shortfall `< 60 m`, otherwise `min(30, max(15, (totalDebtMinutes / 60) * 5))` rounded to 5 minutes (`15 m` for `1` to `3 h`, `20 m` at `4 h`, `25 m` at `5 h`, `30 m` at `6 h` or more).
+  - Marks the evening **Wake Maintenance Zone** from `habitualOnset - 180 m` to `habitualOnset - 60 m` (3 hours to 1 hour before habitual onset), the biological window of peak evening alertness when trying to go to bed much earlier often causes lying awake.
+  - Advances tonight's suggested 30-minute sleep gate (`gateCenter - 15 m` to `gateCenter + 15 m`) gently by at most **30 minutes**: `0 m` when shortfall `< 60 m`, otherwise `min(30, max(15, (totalDebtMinutes / 60) * 5))` rounded to 5 minutes (`15 m` for `1` to `3 h`, `20 m` at `4 h`, `25 m` at `5 h`, `30 m` at `6 h` or more). Even at maximum advance (`30 m`), the gate starts at `habitualOnset - 45 m`, staying strictly clear of the Wake Maintenance Zone (`.. habitualOnset - 60 m`) across midnight.
   - When shortfall is `>= 90 m` and a biological midpoint exists, adds an optional early-afternoon rest window anchored around `biologicalMidpoint + 12 h` (kept inside `12:00` to `15:30` and ending at least `7` hours before `gateStart`).
 
 ### 5.5 Check-ins vs. overnight readings (Adaptation blindness)
@@ -113,7 +114,7 @@ During multi-night sleep restriction, people often stop feeling progressively sl
 
 - Pairs the last **5 mornings** of local Morning Check-in entries (`morning-checkins.json`, mapped Poor = 1, Okay = 2, Good = 3, Great = 4; never read in sample mode) with the profile's shortfall and recent 3-night physiology shifts compared against your 28-day usual.
 - Displays a calm wellness observation only when ALL four hold:
-  1. Multi-night shortfall is at least `150 m` (`2 h 30 m`).
+  1. Multi-night shortfall is at least `150 m` (`2 h 30 m`) across at least **3 distinct short nights** (each short by `>= 30 m`, with either `>= 2` in the last 7 nights or carried chronic shortfall `>= 45 m`), so a single short night never triggers a multi-night message.
   2. At least `3` of the last `5` mornings were rated Good or Great, with no Poor ratings.
   3. At least one objective overnight shift occurred over the last 3 nights: HRV `<= -8%`, resting HR `>= +2.0 bpm`, or overnight HR nadir delayed `>= 45 m`.
   4. Never diagnoses any condition, never names a medical outcome, and uses no alarm colours.
@@ -128,7 +129,7 @@ During multi-night sleep restriction, people often stop feeling progressively sl
 - **Weekdays vs. weekends** (Trends, `ios/RingDiaryCore/Sources/RingDiaryCore/WellnessInsights.swift`): compares nights ending Sat/Sun against Mon to Fri over the last 30 days (`>= 4` weekday and `>= 2` weekend usable nights). See [SCORES.md](SCORES.md#weekdays-vs-weekends-data-coverage-and-step-pace).
 - **Weekly summary** (Trends, `WeekReview.swift`): averages asleep time (`light + deep + REM`), median bedtime/wake time, and 7-night regularity for the last full Monday-to-Sunday week against the 4 weeks before. See [SCORES.md](SCORES.md#weekly-summary).
 - **Daily tags and Personal experiments** (`DailyTags.swift`, `PersonalExperiments.swift`): pairs each tagged day with the usable sleep record ending the next calendar morning, comparing time in bed and resting HR. See [SCORES.md](SCORES.md#daily-tags).
-- **Morning note "your usual" sleep** (`mac/note_facts.py`, `NoteWording.swift`): median time in bed of the latest 14 usable nights in the 28 days before the day (unclamped, averaging the two middle values on even counts). Because it uses a different window and no `7 h` to `9 h` bounds, it can differ from Sleep balance's need estimate on the same day.
+- **Morning note "your usual" sleep** (`reference/note_facts.py`, `NoteWording.swift`): median time in bed of the latest 14 usable nights in the 28 days before the day (unclamped, averaging the two middle values on even counts). Because it uses a different window and no `7 h` to `9 h` bounds, it can differ from Sleep balance's need estimate on the same day.
 
 ## 7. Sleep balance promises (verified by tests)
 

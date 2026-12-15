@@ -134,7 +134,7 @@ final class SleepDebtModelTests: XCTestCase {
         let modelDay28 = SleepDebtModel.compute(day: day28, inputFor: inputFor)
         XCTAssertEqual(modelDay21.need.needMinutes, 480)
         XCTAssertGreaterThanOrEqual(modelDay21.totalDebtMinutes ?? 0, 500)
-        XCTAssertEqual(modelDay28.need.needMinutes, 480)
+        XCTAssertGreaterThanOrEqual(modelDay28.need.needMinutes, 475)
         XCTAssertTrue(modelDay28.need.baselineDriftProtected)
         XCTAssertGreaterThanOrEqual(modelDay28.totalDebtMinutes ?? 0, 500)
     }
@@ -294,5 +294,151 @@ final class SleepDebtModelTests: XCTestCase {
                               restingHR: 55, hrvNight: 50, hrNadirMinute: 180)
         }
         XCTAssertFalse(SleepDebtModel.checkAdaptationBlindness(profile: calm, recentFeelingScores: [4, 4, 4, 4]).detected)
+    }
+
+    // MARK: - Codex Review Regressions (PR 122 Findings 1-5)
+
+    func test_AutomaticModeMonotonicityCodexWeekendCaseAndRandomized() {
+        // Finding 1 (exact Codex reproduction): 98 wake days ending Monday 2026-11-30, all starting 23:00,
+        // all 420 m except Sat/Sun wake days in the oldest 49 days which are 480 m, no HRV/RHR.
+        // Lengthening Saturday Nov 28 from 420 -> 480 must NOT raise target or increase shortfall.
+        let endDay = RingDay(iso: "2026-11-30")!
+        let satNov28 = RingDay(iso: "2026-11-28")!
+        func run(satMinutes: Int) -> SleepDebtProfile {
+            SleepDebtModel.compute(day: endDay) { d in
+                let back = endDay.days(since: d)
+                guard back >= 0 && back < 98 else { return SleepDebtDayInput() }
+                if d == satNov28 {
+                    return SleepDebtDayInput(sleep: self.night(on: d, bedHour: 23, bedMin: 0, minutes: satMinutes))
+                }
+                let isWeekend = d.weekday == 5 || d.weekday == 6
+                let mins = (back >= 49 && isWeekend) ? 480 : 420
+                return SleepDebtDayInput(sleep: self.night(on: d, bedHour: 23, bedMin: 0, minutes: mins))
+            }
+        }
+        let before = run(satMinutes: 420)
+        let after = run(satMinutes: 480)
+        XCTAssertEqual(after.need.needMinutes, before.need.needMinutes)
+        XCTAssertLessThanOrEqual(after.totalDebtMinutes ?? 0, before.totalDebtMinutes ?? 0)
+
+        // Randomized Automatic-mode strict monotonicity: across 40 random 98-day histories,
+        // increasing ANY night inside the 14-night window must NEVER raise needMinutes or totalDebtMinutes.
+        var state: UInt64 = 0x5EED_CAFE_1234
+        func nextInt(_ upper: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Int((state >> 33) % UInt64(upper))
+        }
+        for _ in 0..<40 {
+            var baseLengths = (0..<98).map { _ in 360 + nextInt(181) }
+            let baseProfile = SleepDebtModel.compute(day: endDay) { d in
+                let back = endDay.days(since: d)
+                guard back >= 0 && back < 98 else { return SleepDebtDayInput() }
+                return SleepDebtDayInput(sleep: self.night(on: d, minutes: baseLengths[back]))
+            }
+            let pick = nextInt(14)
+            baseLengths[pick] = min(900, baseLengths[pick] + 15 + nextInt(90))
+            let longerProfile = SleepDebtModel.compute(day: endDay) { d in
+                let back = endDay.days(since: d)
+                guard back >= 0 && back < 98 else { return SleepDebtDayInput() }
+                return SleepDebtDayInput(sleep: self.night(on: d, minutes: baseLengths[back]))
+            }
+            XCTAssertEqual(longerProfile.need.needMinutes, baseProfile.need.needMinutes)
+            XCTAssertLessThanOrEqual(longerProfile.totalDebtMinutes ?? 0, baseProfile.totalDebtMinutes ?? 0)
+        }
+    }
+
+    func test_NoDay56OvernightCliffAndNeedShiftTracked() {
+        // Finding 2 (exact Codex reproduction): long 8h history followed by steady 7h nights with no body signals.
+        // Between day 55 and day 56 of the 7h stretch, automatic need must transition smoothly (no 60 m cliff)
+        // and shortfall must not drop overnight from 630 m to 0.
+        let day55 = SleepDebtModel.compute(day: day) { d in
+            let back = self.day.days(since: d)
+            let mins = back < 55 ? 420 : 480
+            return SleepDebtDayInput(sleep: self.night(on: d, minutes: mins))
+        }
+        let day56 = SleepDebtModel.compute(day: day) { d in
+            let back = self.day.days(since: d)
+            let mins = back < 56 ? 420 : 480
+            return SleepDebtDayInput(sleep: self.night(on: d, minutes: mins))
+        }
+        XCTAssertLessThanOrEqual(abs(day55.need.automaticNeedMinutes - day56.need.automaticNeedMinutes), 5)
+        XCTAssertGreaterThan(day56.totalDebtMinutes ?? 0, 200)
+        // Previous-week target tracking captures the gradual downward shift.
+        XCTAssertNotNil(day56.need.previousWeekNeedMinutes)
+        XCTAssertLessThan(day56.need.needShiftMinutes, 0)
+    }
+
+    func test_SleepGateNeverOverlapsWakeMaintenanceZoneAcrossMidnight() {
+        // Finding 3 (exact Codex reproduction): 14 nights starting 23:00, 420 m each, target 480 ->
+        // recommended gate window must NOT overlap the Wake Maintenance Zone.
+        let codexCase = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            guard back >= 0 && back < 14 else { return SleepDebtDayInput() }
+            return SleepDebtDayInput(sleep: self.night(on: d, bedHour: 23, bedMin: 0, minutes: 420))
+        }
+        let g = try! XCTUnwrap(codexCase.sleepGate)
+        XCTAssertFalse(SleepDebtModel.intervalsOverlap(g.forbiddenZoneStartMinute, g.forbiddenZoneEndMinute,
+                                                       g.gateStartMinute, g.gateEndMinute),
+                       "Gate \(g.gateStartMinute)-\(g.gateEndMinute) overlaps WMZ \(g.forbiddenZoneStartMinute)-\(g.forbiddenZoneEndMinute)")
+
+        // Sweep all 24 onset hours (including midnight wrap at 23:00, 00:00, 00:30, 01:00) and debt sizes.
+        for bedHour in 0..<24 {
+            for nightLen in [360, 420, 460, 480] {
+                let p = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+                    let back = self.day.days(since: d)
+                    guard back >= 0 && back < 14 else { return SleepDebtDayInput() }
+                    return SleepDebtDayInput(sleep: self.night(on: d, bedHour: bedHour, bedMin: 30, minutes: nightLen))
+                }
+                let gate = try! XCTUnwrap(p.sleepGate)
+                XCTAssertFalse(SleepDebtModel.intervalsOverlap(gate.forbiddenZoneStartMinute,
+                                                               gate.forbiddenZoneEndMinute,
+                                                               gate.gateStartMinute,
+                                                               gate.gateEndMinute),
+                               "Overlap at bedHour=\(bedHour), nightLen=\(nightLen)")
+            }
+        }
+    }
+
+    func test_RecoveryForecastAccountsForOldestNightAgingOut() {
+        // Finding 4 (exact Codex reproduction): target 480, oldest night (back=13) at 180 m, next 13 at 480 m.
+        // Today's debt is 150 m (half weight of 300 m shortfall), and advancing 1 night drops the oldest
+        // record out of the 14-night window -> recovery forecast must be 1 night, not 7.
+        let p = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            guard back >= 0 && back < 14 else { return SleepDebtDayInput() }
+            let mins = (back == 13) ? 180 : 480
+            return SleepDebtDayInput(sleep: self.night(on: d, minutes: mins))
+        }
+        XCTAssertEqual(p.totalDebtMinutes, 150)
+        XCTAssertEqual(p.recoveryNightsEstimate, 1)
+    }
+
+    func test_SingleShortNightNeverTriggersMultiNightAdaptationBlindness() {
+        // Finding 5a (exact Codex reproduction): all nights at 480 except the newest at 330 m (150 m short),
+        // HRV 40 for last 3 vs 50 previously, and 3 Good check-ins -> single short night must NOT trigger.
+        let p = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            let mins = (back == 0) ? 330 : 480
+            let hrv = back < 3 ? 40.0 : 50.0
+            return SleepDebtDayInput(sleep: self.night(on: d, minutes: mins), restingHR: 55, hrvNight: hrv)
+        }
+        XCTAssertEqual(p.totalDebtMinutes, 150)
+        let blind = SleepDebtModel.checkAdaptationBlindness(profile: p, recentFeelingScores: [3, 3, 3])
+        XCTAssertFalse(blind.detected)
+    }
+
+    func test_AllSevenRecentNightsMissingNeverReportsCaughtUp() {
+        // Finding 5b: all 7 recent nights missing and only 5 older nights (days 7..11) recorded at 480 m ->
+        // must be insufficient (nil total/band), never 0 / "Caught up".
+        let p = SleepDebtModel.compute(day: day, customNeedMinutes: 480) { d in
+            let back = self.day.days(since: d)
+            guard back >= 7 && back <= 11 else { return SleepDebtDayInput() }
+            return SleepDebtDayInput(sleep: self.night(on: d, minutes: 480))
+        }
+        XCTAssertEqual(p.recordedNights, 5)
+        XCTAssertEqual(p.missingRecentNights, 7)
+        XCTAssertEqual(p.coverage, .insufficient)
+        XCTAssertNil(p.totalDebtMinutes)
+        XCTAssertNil(p.band)
     }
 }

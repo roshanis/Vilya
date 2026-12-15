@@ -291,7 +291,7 @@ public final class RingHistory {
     /// of sleep sessions and HR/HRV/steps in 3 SQL queries (no per-day queries).
     public func sleepDebtProfile(for day: RingDay,
                                  customNeedMinutes: Int? = nil) throws -> RingScores.SleepDebtProfile {
-        let lookback = SleepDebtModel.windowDays + SleepDebtModel.needLookbackDays
+        let lookback = SleepDebtModel.windowDays + SleepDebtModel.needLookbackDays + SleepDebtModel.recentDays
         let startDay = day.adding(days: -lookback) ?? day
         let sessions = try database.sleepSessions(from: startDay, to: day)
         var nights: [RingDay: SleepRecord] = [:]

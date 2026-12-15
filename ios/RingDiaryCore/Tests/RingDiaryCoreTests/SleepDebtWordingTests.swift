@@ -27,9 +27,22 @@ final class SleepDebtWordingTests: XCTestCase {
             for wordsOnly in [false, true] {
                 lines.append(SleepDebtWording.headline(totalMinutes: 210, band: band, wordsOnly: wordsOnly))
                 lines.append(SleepDebtWording.headline(totalMinutes: 0, band: band, wordsOnly: wordsOnly))
+                lines.append(SleepDebtWording.headline(totalMinutes: 0, band: band, wordsOnly: wordsOnly,
+                                                       needShiftMinutes: -15, isManual: false))
                 lines.append(SleepDebtWording.headline(totalMinutes: nil, band: nil, wordsOnly: wordsOnly))
             }
         }
+        if let shiftDown = SleepDebtWording.needShiftLine(shiftMinutes: -15, isManual: false) { lines.append(shiftDown) }
+        if let shiftUp = SleepDebtWording.needShiftLine(shiftMinutes: 20, isManual: false) { lines.append(shiftUp) }
+        XCTAssertNil(SleepDebtWording.needShiftLine(shiftMinutes: -15, isManual: true))
+        XCTAssertNil(SleepDebtWording.needShiftLine(shiftMinutes: -5, isManual: false))
+        if let recAuto = SleepDebtWording.targetReconciliationLine(shortWindowNeed: 420, twoWeekNeed: 480, isManual: false) {
+            lines.append(recAuto)
+        }
+        if let recManual = SleepDebtWording.targetReconciliationLine(shortWindowNeed: 420, twoWeekNeed: 495, isManual: true) {
+            lines.append(recManual)
+        }
+        XCTAssertNil(SleepDebtWording.targetReconciliationLine(shortWindowNeed: 480, twoWeekNeed: 485, isManual: false))
         for manual in [false, true] {
             for drift in [false, true] {
                 for prior in [3, 40] {
@@ -84,5 +97,28 @@ final class SleepDebtWordingTests: XCTestCase {
         XCTAssertEqual(SleepDebtPreferences.customChoices.first, 420)
         XCTAssertEqual(SleepDebtPreferences.customChoices.last, 540)
         XCTAssertEqual(SleepDebtPreferences.customChoices.count, 9)
+    }
+
+    func test_NeedShiftZeroDebtAvoidsCaughtUpAndPickerStateRollsBackOnSyncBusy() {
+        // When automatic target moved down recently, 0 debt says "At updated target", not "Caught up".
+        let shifted = SleepDebtWording.headline(totalMinutes: 0, band: "none", wordsOnly: false,
+                                                needShiftMinutes: -15, isManual: false)
+        XCTAssertTrue(shifted.contains("At updated target"), shifted)
+        XCTAssertFalse(shifted.contains("Caught up"), shifted)
+
+        // Finding 6: picker failure during sync keeps displayed and persisted values consistent,
+        // queues retry, and persists both once recomputation succeeds after sync finishes.
+        var picker = SleepNeedPickerState(displayedMinutes: 0, persistedMinutes: 0)
+        picker.applyAttempt(requestedMinutes: 495, succeeded: false)
+        XCTAssertEqual(picker.displayedMinutes, 0)
+        XCTAssertEqual(picker.persistedMinutes, 0)
+        XCTAssertEqual(picker.pendingMinutes, 495)
+        XCTAssertTrue(picker.syncBusy)
+
+        picker.applyAttempt(requestedMinutes: 495, succeeded: true)
+        XCTAssertEqual(picker.displayedMinutes, 495)
+        XCTAssertEqual(picker.persistedMinutes, 495)
+        XCTAssertNil(picker.pendingMinutes)
+        XCTAssertFalse(picker.syncBusy)
     }
 }

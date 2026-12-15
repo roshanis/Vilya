@@ -50,6 +50,9 @@ def test_sleep_debt_sheet_uses_calm_palette_p4_defaults_and_no_text_access():
     # P4: optional preferences default to automatic / off
     assert "@AppStorage(SleepDebtPreferences.customNeedKey) private var customNeedMinutes: Int = 0" in sheet
     assert "@AppStorage(SleepDebtPreferences.wordsOnlyKey) private var wordsOnly: Bool = false" in sheet
+    # Keeps picker and persisted preference synchronized on sync busy
+    assert "SleepNeedPickerState" in sheet
+    assert "if isToday, let gate = profile.sleepGate" in sheet
     # Respects readsCheckIns gate before reading local check-ins
     assert "guard readsCheckIns, let log = MorningCheckInStore.read().shownLog" in sheet
     # Uses calm Sleep ink/mark tokens and honesty footer

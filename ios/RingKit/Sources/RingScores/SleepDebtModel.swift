@@ -58,13 +58,19 @@ public struct PersonalSleepNeed: Equatable, Sendable {
     public var wellRestedMedianMinutes: Int?
     /// Median night length on weekends (Sat/Sun wake day) minus weekdays (Mon-Fri), or nil.
     public var freeDayGapMinutes: Int?
+    /// Automatic sleep need computed 7 days earlier (days 21..<105), or nil when unavailable.
+    public var previousWeekNeedMinutes: Int?
+    /// Signed change in automatic sleep need over the past week (`automaticNeedMinutes - previousWeekNeedMinutes`),
+    /// or 0 when no earlier estimate exists. Separates baseline shifts from overnight recovery.
+    public var needShiftMinutes: Int
     /// True when recent nights dropped sharply enough that the automatic need was anchored to longer
     /// well-rested history so prolonged restriction cannot erase debt.
     public var baselineDriftProtected: Bool
 
     public init(needMinutes: Int, automaticNeedMinutes: Int, customNeedMinutes: Int?, source: Source,
                 priorNightsCount: Int, habitualMedianMinutes: Int?, wellRestedMedianMinutes: Int?,
-                freeDayGapMinutes: Int?, baselineDriftProtected: Bool) {
+                freeDayGapMinutes: Int?, previousWeekNeedMinutes: Int? = nil, needShiftMinutes: Int = 0,
+                baselineDriftProtected: Bool) {
         self.needMinutes = needMinutes
         self.automaticNeedMinutes = automaticNeedMinutes
         self.customNeedMinutes = customNeedMinutes
@@ -73,6 +79,8 @@ public struct PersonalSleepNeed: Equatable, Sendable {
         self.habitualMedianMinutes = habitualMedianMinutes
         self.wellRestedMedianMinutes = wellRestedMedianMinutes
         self.freeDayGapMinutes = freeDayGapMinutes
+        self.previousWeekNeedMinutes = previousWeekNeedMinutes
+        self.needShiftMinutes = needShiftMinutes
         self.baselineDriftProtected = baselineDriftProtected
     }
 }
@@ -307,6 +315,8 @@ public enum SleepDebtModel {
     public static let recentDays = 7
     /// Minimum usable nights in the 14-night window before showing a debt total.
     public static let minNights = 5
+    /// Minimum usable nights in the most recent 7 nights before showing a debt total or "Caught up".
+    public static let minRecentNights = 2
     /// Long 12-week lookback for personal sleep need (resists short-term baseline drift).
     public static let needLookbackDays = 84
     public static let minNeedNights = 7
@@ -356,8 +366,10 @@ public enum SleepDebtModel {
         // 2. 14-night weighted debt with half-credit payback (monotonically non-increasing in night length).
         let sim = simulateWindow(endingBack: 0, day: day, needMinutes: need.needMinutes, usableSleep: usableSleep)
         let missingRecent = (0..<recentDays).filter { usableSleep($0) == nil }.count
+        let recentRecorded = recentDays - missingRecent
+        let hasEnoughData = sim.recordedNights >= minNights && recentRecorded >= minRecentNights
         let coverage: SleepDebtProfile.Coverage
-        if sim.recordedNights < minNights {
+        if !hasEnoughData {
             coverage = .insufficient
         } else if sim.recordedNights >= 11 && missingRecent <= 1 {
             coverage = .good
@@ -365,11 +377,13 @@ public enum SleepDebtModel {
             coverage = .partial
         }
 
-        let totalDebt: Int? = sim.recordedNights >= minNights ? sim.totalDebt : nil
-        let acute: Int? = sim.recordedNights >= minNights ? sim.acute : nil
-        let chronic: Int? = sim.recordedNights >= minNights ? sim.chronic : nil
+        let totalDebt: Int? = hasEnoughData ? sim.totalDebt : nil
+        let acute: Int? = hasEnoughData ? sim.acute : nil
+        let chronic: Int? = hasEnoughData ? sim.chronic : nil
         let band: SleepDebtProfile.DebtBand? = totalDebt.map(Self.band(for:))
-        let recoveryNights: Int? = totalDebt.map { estimateRecoveryNights(currentDebt: $0) }
+        let recoveryNights: Int? = hasEnoughData
+            ? simulateRecoveryNights(ledger: sim.ledger, needMinutes: need.needMinutes)
+            : nil
 
         // 3. Past-week personal comparison (up to 12 prior weeks).
         let weekComparison: PersonalWeekComparison? = totalDebt.flatMap { current in
@@ -431,7 +445,11 @@ public enum SleepDebtModel {
 
         let total = profile.totalDebtMinutes ?? 0
         let chronic = profile.chronicMinutes ?? 0
-        let multiNightDebt = total >= 150 && (chronic >= 45 || profile.recordedNights >= 5)
+        // Require genuinely multi-night restriction: at least 3 distinct nights short by >= 30 m,
+        // with either >= 2 of those in the last 7 nights or carried chronic shortfall >= 45 m.
+        let shortNights = profile.ledger.filter { ($0.deltaMinutes ?? 0) <= -30 }.count
+        let recentShortNights = profile.ledger.filter { $0.isRecentWeek && ($0.deltaMinutes ?? 0) <= -30 }.count
+        let multiNightDebt = total >= 150 && shortNights >= 3 && (recentShortNights >= 2 || chronic >= 45)
 
         let hrvStrained = (profile.recentHRVDeltaPct ?? 0) <= -8.0
         let rhrStrained = (profile.recentRHRDeltaBpm ?? 0) >= 2.0
@@ -451,25 +469,36 @@ public enum SleepDebtModel {
 
     // MARK: - 1. Anti-drift personal sleep need
 
-    private static func computePersonalNeed(customNeedMinutes: Int?,
-                                            maxLookback: Int,
-                                            input: (Int) -> SleepDebtDayInput,
-                                            usableSleep: (Int) -> SleepRecord?) -> PersonalSleepNeed {
-        // Primary long-horizon lookback sits BEFORE the 14-night debt window (days 14..<98).
-        // When the user has fewer than 7 nights there (new user in weeks 2-3), fall back to days 7..<98.
-        var priorIndices = Array(windowDays..<maxLookback)
-        var priorLengths = priorIndices.compactMap { usableSleep($0)?.lengthMinutes }
-        if priorLengths.count < minNeedNights {
-            priorIndices = Array(recentDays..<maxLookback)
-            priorLengths = priorIndices.compactMap { usableSleep($0)?.lengthMinutes }
-        }
+    private struct AutoNeedEstimate {
+        var clampedNeed: Int
+        var priorNightsCount: Int
+        var habitualCenterMinutes: Int?
+        var wellRestedMedianMinutes: Int?
+        var freeDayGapMinutes: Int?
+        var driftProtected: Bool
+    }
 
-        let habitualMedian: Int? = priorLengths.count >= minNeedNights ? medianInt(priorLengths) : nil
+    /// Evaluates the automatic personal sleep need strictly from nights BEFORE the 14-night window
+    /// ending `offsetDays` back (`(offsetDays + 14)..<(offsetDays + 98)`). Because it never reads any night
+    /// inside the evaluated 14-night window, lengthening any night in that window can never raise the target
+    /// or increase shortfall in Automatic mode.
+    private static func evaluateAutomaticNeed(offsetDays: Int,
+                                              input: (Int) -> SleepDebtDayInput,
+                                              usableSleep: (Int) -> SleepRecord?) -> AutoNeedEstimate {
+        let start = offsetDays + windowDays
+        let end = start + needLookbackDays
+        let priorIndices = Array(start..<end)
+        let priorLengths = priorIndices.compactMap { usableSleep($0)?.lengthMinutes }
 
-        // Free-day (Sat/Sun wake day) vs workday (Mon-Fri wake day) rebound over the full 98-day history.
+        // Interquartile mean (trimmed mean of middle 50%) stays robust to extreme outlier nights while
+        // moving smoothly by ~1-2 min/day across long schedule transitions instead of dropping 60 m overnight.
+        let habitualCenter: Int? = priorLengths.count >= minNeedNights ? interquartileMeanInt(priorLengths) : nil
+
+        // Free-day (Sat/Sun wake day) vs workday (Mon-Fri wake day) rebound strictly from prior nights
+        // (`start..<end`), never from nights inside the 14-night evaluated window.
         var weekendLengths: [Int] = []
         var weekdayLengths: [Int] = []
-        for back in 0..<maxLookback {
+        for back in priorIndices {
             guard let s = usableSleep(back) else { continue }
             let wd = s.end.ringDay.weekday   // 0 = Mon ... 4 = Fri, 5 = Sat, 6 = Sun
             if wd == 5 || wd == 6 {
@@ -504,17 +533,19 @@ public enum SleepDebtModel {
         }
         let wellRestedMedian: Int? = wellRestedLengths.count >= minNeedNights ? medianInt(wellRestedLengths) : nil
 
-        // Anti-drift check: compare the last 4 weeks (`7..<35`, what the old 7-day rule used) against the
-        // longer 12-week anchor and well-rested anchor.
-        let shortWindowLengths = (recentDays..<(recentDays + 28)).compactMap { usableSleep($0)?.lengthMinutes }
-        let recent14Lengths = (0..<windowDays).compactMap { usableSleep($0)?.lengthMinutes }
+        // Compare the 12-week anchor against the old 4-week rolling window (`offsetDays + 7 ..< + 35`) and
+        // recent 14 nights purely to flag drift protection in copy; never alters `rawAuto`.
+        let shortWindowLengths = ((offsetDays + recentDays)..<(offsetDays + recentDays + 28))
+            .compactMap { usableSleep($0)?.lengthMinutes }
+        let recent14Lengths = (offsetDays..<(offsetDays + windowDays))
+            .compactMap { usableSleep($0)?.lengthMinutes }
         let shortMedian = shortWindowLengths.count >= minNeedNights ? medianInt(shortWindowLengths) : nil
         let recentMedian = recent14Lengths.count >= minNights ? medianInt(recent14Lengths) : nil
 
         let rawAuto: Int
         var driftProtected = false
-        if let longMed = habitualMedian {
-            var anchor = longMed
+        if let longCenter = habitualCenter {
+            var anchor = longCenter
             if let wr = wellRestedMedian, wr > anchor {
                 anchor = (anchor + wr + 1) / 2
             }
@@ -525,10 +556,9 @@ public enum SleepDebtModel {
                     anchor = min(medianInt(weekendLengths), reboundTarget)
                 }
             }
-            // Protect against sustained restriction pulling a 4-week median downward.
             if let sm = shortMedian, anchor - sm >= 20 {
                 driftProtected = true
-            } else if let rm = recentMedian, anchor - rm >= 30, (wellRestedMedian ?? longMed) >= anchor {
+            } else if let rm = recentMedian, anchor - rm >= 30, (wellRestedMedian ?? longCenter) >= anchor {
                 driftProtected = true
             }
             rawAuto = anchor
@@ -536,15 +566,35 @@ public enum SleepDebtModel {
             rawAuto = defaultNeedMinutes
         }
 
-        let clampedAuto = min(autoNeedCeiling, max(autoNeedFloor, rawAuto))
+        return AutoNeedEstimate(
+            clampedNeed: min(autoNeedCeiling, max(autoNeedFloor, rawAuto)),
+            priorNightsCount: priorLengths.count,
+            habitualCenterMinutes: habitualCenter,
+            wellRestedMedianMinutes: wellRestedMedian,
+            freeDayGapMinutes: freeDayGap,
+            driftProtected: driftProtected
+        )
+    }
+
+    private static func computePersonalNeed(customNeedMinutes: Int?,
+                                            maxLookback: Int,
+                                            input: (Int) -> SleepDebtDayInput,
+                                            usableSleep: (Int) -> SleepRecord?) -> PersonalSleepNeed {
+        let current = evaluateAutomaticNeed(offsetDays: 0, input: input, usableSleep: usableSleep)
+        let priorWeek = evaluateAutomaticNeed(offsetDays: recentDays, input: input, usableSleep: usableSleep)
+        let prevNeed: Int? = priorWeek.habitualCenterMinutes != nil ? priorWeek.clampedNeed : nil
+        let shift: Int = (current.habitualCenterMinutes != nil && prevNeed != nil)
+            ? (current.clampedNeed - (prevNeed ?? current.clampedNeed))
+            : 0
+
         let clampedCustom = customNeedMinutes.map { min(customNeedCeiling, max(customNeedFloor, $0)) }
-        let effectiveNeed = clampedCustom ?? clampedAuto
+        let effectiveNeed = clampedCustom ?? current.clampedNeed
         let source: PersonalSleepNeed.Source
         if clampedCustom != nil {
             source = .manualOverride
-        } else if habitualMedian == nil {
+        } else if current.habitualCenterMinutes == nil {
             source = .defaultEstimate
-        } else if driftProtected {
+        } else if current.driftProtected {
             source = .driftProtected
         } else {
             source = .personalHistory
@@ -552,14 +602,16 @@ public enum SleepDebtModel {
 
         return PersonalSleepNeed(
             needMinutes: effectiveNeed,
-            automaticNeedMinutes: clampedAuto,
+            automaticNeedMinutes: current.clampedNeed,
             customNeedMinutes: clampedCustom,
             source: source,
-            priorNightsCount: priorLengths.count,
-            habitualMedianMinutes: habitualMedian,
-            wellRestedMedianMinutes: wellRestedMedian,
-            freeDayGapMinutes: freeDayGap,
-            baselineDriftProtected: driftProtected
+            priorNightsCount: current.priorNightsCount,
+            habitualMedianMinutes: current.habitualCenterMinutes,
+            wellRestedMedianMinutes: current.wellRestedMedianMinutes,
+            freeDayGapMinutes: current.freeDayGapMinutes,
+            previousWeekNeedMinutes: prevNeed,
+            needShiftMinutes: shift,
+            baselineDriftProtected: current.driftProtected
         )
     }
 
@@ -630,18 +682,51 @@ public enum SleepDebtModel {
                                 chronic: chronicInt, ledger: ledger)
     }
 
-    /// Simulates consecutive recovery nights at `need + 30 min` (half credit = 15 min cleared/night)
-    /// until effective debt drops under 60 minutes (capped at 14 nights).
-    static func estimateRecoveryNights(currentDebt: Int) -> Int {
-        guard currentDebt >= 60 else { return 0 }
-        let clearPerNight = Double(maxSafeAdvanceMinutes) * paybackRate   // 15 min/night
-        var remaining = Double(currentDebt)
-        var nights = 0
-        while remaining >= 60 && nights < 14 {
-            remaining -= clearPerNight
-            nights += 1
+    /// Evaluates the 14-night weighted recurrence over an explicit array of 14 oldest-to-newest night lengths.
+    private static func simulateLengths(_ lengths: [Int?], needMinutes: Int) -> Int {
+        var chronic: Double = 0
+        var acute: Double = 0
+        let count = lengths.count
+        for (step, maybeLen) in lengths.enumerated() {
+            let offsetFromEnd = count - 1 - step
+            let isRecent = offsetFromEnd < recentDays
+            let weight = isRecent ? 1.0 : priorWeekWeight
+            guard let inBed = maybeLen else { continue }
+            let delta = inBed - needMinutes
+            if delta < 0 {
+                let add = Double(-delta) * weight
+                if isRecent { acute += add } else { chronic += add }
+            } else if delta > 0 {
+                let cappedSurplus = Double(min(maxSurplusCreditBase, delta))
+                let payback = cappedSurplus * paybackRate * weight
+                if isRecent {
+                    let fromAcute = min(acute, payback)
+                    acute -= fromAcute
+                    chronic = max(0, chronic - (payback - fromAcute))
+                } else {
+                    chronic = max(0, chronic - payback)
+                }
+            }
         }
-        return nights
+        return max(0, Int((acute + chronic).rounded()))
+    }
+
+    /// Rolls the actual 14-night ledger forward day-by-day, adding one `need + 30 min` night per future
+    /// evening so older nights naturally age from 1.0x -> 0.5x -> out of the window, until effective
+    /// shortfall drops below 60 minutes (capped at 14 nights).
+    static func simulateRecoveryNights(ledger: [SleepDebtNightEntry], needMinutes: Int) -> Int {
+        var window = ledger.map(\.inBedMinutes)
+        guard window.count == windowDays else { return 0 }
+        if simulateLengths(window, needMinutes: needMinutes) < 60 { return 0 }
+        let recoveryNightLength = needMinutes + maxSafeAdvanceMinutes
+        for nights in 1...windowDays {
+            window.removeFirst()
+            window.append(recoveryNightLength)
+            if simulateLengths(window, needMinutes: needMinutes) < 60 {
+                return nights
+            }
+        }
+        return windowDays
     }
 
     // MARK: - 3. Past-week personal comparison
@@ -895,11 +980,13 @@ public enum SleepDebtModel {
             return nil
         }
 
-        // Wake Maintenance Zone: ~2.5 hours before habitual biological onset (onset - 150m ..< onset - 15m).
-        let wmzStart = wrapMinute(habitualOnset - 150)
-        let wmzEnd = wrapMinute(habitualOnset - 15)
+        // Wake Maintenance Zone (Lavie evening forbidden zone): 3 h to 1 h before habitual sleep onset
+        // (`onset - 180m ..< onset - 60m`). Peak evening alerting ends ~1 h before habitual onset.
+        let wmzStart = wrapMinute(habitualOnset - 180)
+        let wmzEnd = wrapMinute(habitualOnset - 60)
 
-        // Safe advance: capped at <= 30 min earlier per night so recovery never dumps into the WMZ.
+        // Safe advance: capped at <= 30 min earlier per night so even the gate's earliest edge
+        // (`onset - 45m`) stays strictly clear of the Wake Maintenance Zone (`.. onset - 60m`).
         let advance: Int
         if totalDebtMinutes < 60 {
             advance = 0
@@ -1011,6 +1098,29 @@ public enum SleepDebtModel {
         var angle = atan2(sumSin, sumCos)
         if angle < 0 { angle += 2.0 * .pi }
         return wrapMinute(Int((angle / (2.0 * .pi) * 1440.0).rounded()))
+    }
+
+    /// True when two half-open circular clock intervals `[aStart, aEnd)` and `[bStart, bEnd)` on the
+    /// 24-hour clock share at least one minute (handles intervals wrapping past midnight).
+    public static func intervalsOverlap(_ aStart: Int, _ aEnd: Int, _ bStart: Int, _ bEnd: Int) -> Bool {
+        func contains(_ start: Int, _ end: Int, _ minute: Int) -> Bool {
+            let s = wrapMinute(start), e = wrapMinute(end), m = wrapMinute(minute)
+            if s == e { return false }
+            return s < e ? (m >= s && m < e) : (m >= s || m < e)
+        }
+        for m in 0..<1440 where contains(aStart, aEnd, m) && contains(bStart, bEnd, m) {
+            return true
+        }
+        return false
+    }
+
+    private static func interquartileMeanInt(_ values: [Int]) -> Int {
+        let s = values.sorted()
+        guard s.count >= 4 else { return medianInt(s) }
+        let trim = s.count / 4
+        let mid = s[trim..<(s.count - trim)]
+        let sum = mid.reduce(0, +)
+        return Int((Double(sum) / Double(mid.count)).rounded())
     }
 
     private static func medianInt(_ values: [Int]) -> Int {

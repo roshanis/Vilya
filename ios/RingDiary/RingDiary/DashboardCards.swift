@@ -819,11 +819,14 @@ struct LastNightCard: View {
     /// The Ring tab's wake-up time on today's page, nil on any other day: "Tonight's bedtime" shows only
     /// with it.
     var wakeMinute: Int? = nil
+    /// True only on today's page (gates "Tonight's sleep gate" inside the Sleep balance details sheet).
+    var isToday: Bool = false
     /// Whether the Sleep balance sheet may read local morning check-ins (false in sample mode).
     var readsCheckIns: Bool = false
     /// Recomputes the two-week Sleep balance profile when the person changes their sleep need target.
     var recomputeSleepDebt: ((Int?) async -> SleepDebtProfile?)? = nil
     @State private var showingSleepBalance = false
+    @AppStorage(SleepDebtPreferences.wordsOnlyKey) private var sleepBalanceWordsOnly: Bool = false
     @ScaledMetric(relativeTo: .body) var chartHeight: CGFloat = 160
     @ScaledMetric(relativeTo: .body) var hrHeight: CGFloat = 160
     /// The width of a night chart's clock label ("02:00"), grown with the text size as the label's
@@ -989,9 +992,17 @@ struct LastNightCard: View {
         .accessibilityValue(SleepBalanceWording.spoken(debt: b.debtMinutes, regularity: b.regularity, nights: b.nights))
     }
 
-    /// Button opening the two-week Sleep balance and body-clock details sheet.
+    /// Button opening the two-week Sleep balance and body-clock details sheet, showing a concise two-week
+    /// summary on the trailing side so any difference from the 7-night row is immediately transparent.
     private func sleepBalanceDetailsRow(_ profile: SleepDebtProfile) -> some View {
-        Button {
+        let trailing: String? = {
+            guard let total = profile.totalDebtMinutes, let band = profile.band else { return nil }
+            if sleepBalanceWordsOnly {
+                return SleepDebtWording.bandLabel(band.rawValue)
+            }
+            return total == 0 ? "None" : DashboardWording.shortDuration(total)
+        }()
+        return Button {
             showingSleepBalance = true
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -999,6 +1010,11 @@ struct LastNightCard: View {
                     .font(DashFont.body.weight(.medium))
                     .foregroundStyle(Ink.primary)
                 Spacer(minLength: Space.s)
+                if let trailing {
+                    Text(trailing)
+                        .font(DashFont.caption.monospacedDigit())
+                        .foregroundStyle(Ink.secondary)
+                }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Ink.secondary)
@@ -1009,7 +1025,9 @@ struct LastNightCard: View {
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showingSleepBalance) {
-            SleepDebtDetailSheet(profile: profile, readsCheckIns: readsCheckIns, recompute: recomputeSleepDebt)
+            SleepDebtDetailSheet(profile: profile, isToday: isToday,
+                                 shortWindowNeedMinutes: page.balance?.needMinutes,
+                                 readsCheckIns: readsCheckIns, recompute: recomputeSleepDebt)
         }
     }
 

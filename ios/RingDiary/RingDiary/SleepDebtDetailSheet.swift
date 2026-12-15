@@ -11,12 +11,15 @@ import SwiftUI
 /// never uses alarm colours, and keeps all optional preferences off/automatic by default (P4).
 struct SleepDebtDetailSheet: View {
     let initialProfile: SleepDebtProfile
+    let isToday: Bool
+    let shortWindowNeedMinutes: Int?
     let readsCheckIns: Bool
     var recompute: ((Int?) async -> SleepDebtProfile?)? = nil
 
     @State private var profile: SleepDebtProfile
     @State private var blindness: AdaptationBlindness? = nil
     @State private var recomputing = false
+    @State private var pickerState: SleepNeedPickerState
 
     @AppStorage(SleepDebtPreferences.customNeedKey) private var customNeedMinutes: Int = 0
     @AppStorage(SleepDebtPreferences.wordsOnlyKey) private var wordsOnly: Bool = false
@@ -24,12 +27,17 @@ struct SleepDebtDetailSheet: View {
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 172
     @Environment(\.dismiss) private var dismiss
 
-    init(profile: SleepDebtProfile, readsCheckIns: Bool = false,
-         recompute: ((Int?) async -> SleepDebtProfile?)? = nil) {
+    init(profile: SleepDebtProfile, isToday: Bool = true, shortWindowNeedMinutes: Int? = nil,
+         readsCheckIns: Bool = false, recompute: ((Int?) async -> SleepDebtProfile?)? = nil) {
         self.initialProfile = profile
+        self.isToday = isToday
+        self.shortWindowNeedMinutes = shortWindowNeedMinutes
         self.readsCheckIns = readsCheckIns
         self.recompute = recompute
         self._profile = State(initialValue: profile)
+        let activeNeed = profile.need.customNeedMinutes ?? 0
+        self._pickerState = State(initialValue: SleepNeedPickerState(displayedMinutes: activeNeed,
+                                                                     persistedMinutes: activeNeed))
     }
 
     var body: some View {
@@ -67,32 +75,74 @@ struct SleepDebtDetailSheet: View {
         .onAppear {
             evaluateBlindness()
         }
-        .onChange(of: customNeedMinutes) { _, newValue in
-            let overrideMinutes = newValue > 0 ? newValue : nil
-            guard let recompute else { return }
-            recomputing = true
-            Task {
-                if let updated = await recompute(overrideMinutes) {
-                    profile = updated
-                    evaluateBlindness()
-                }
-                recomputing = false
+        .onChange(of: initialProfile) { _, refreshed in
+            if let pending = pickerState.pendingMinutes {
+                applyNeedSelection(pending)
+            } else {
+                profile = refreshed
+                let active = refreshed.need.customNeedMinutes ?? 0
+                pickerState = SleepNeedPickerState(displayedMinutes: active, persistedMinutes: active)
+                evaluateBlindness()
             }
+        }
+    }
+
+    // MARK: - Target selection (stays consistent with displayed profile on sync busy)
+
+    private var pickerBinding: Binding<Int> {
+        Binding(
+            get: { pickerState.displayedMinutes },
+            set: { newValue in
+                guard newValue != pickerState.displayedMinutes else { return }
+                applyNeedSelection(newValue)
+            }
+        )
+    }
+
+    private func applyNeedSelection(_ requested: Int) {
+        guard let recompute else {
+            pickerState.applyAttempt(requestedMinutes: requested, succeeded: true)
+            customNeedMinutes = pickerState.persistedMinutes
+            return
+        }
+        let overrideMinutes = requested > 0 ? requested : nil
+        recomputing = true
+        Task {
+            if let updated = await recompute(overrideMinutes) {
+                profile = updated
+                pickerState.applyAttempt(requestedMinutes: requested, succeeded: true)
+                customNeedMinutes = pickerState.persistedMinutes
+                evaluateBlindness()
+            } else {
+                pickerState.applyAttempt(requestedMinutes: requested, succeeded: false)
+            }
+            recomputing = false
         }
     }
 
     // MARK: - Cards
 
     private var summaryCard: some View {
-        DashCard(title: "Two-week balance") {
+        let isManual = profile.need.source == .manualOverride
+        return DashCard(title: "Two-week balance") {
             VStack(alignment: .leading, spacing: Space.m) {
                 Text(SleepDebtWording.headline(totalMinutes: profile.totalDebtMinutes,
                                                band: profile.band?.rawValue,
-                                               wordsOnly: wordsOnly))
+                                               wordsOnly: wordsOnly,
+                                               needShiftMinutes: profile.need.needShiftMinutes,
+                                               isManual: isManual))
                     .font(DashFont.statNumber)
                     .foregroundStyle(Metric.sleepInk)
                     .fixedSize(horizontal: false, vertical: true)
                     .opacity(recomputing ? 0.6 : 1.0)
+
+                if let shiftNote = SleepDebtWording.needShiftLine(shiftMinutes: profile.need.needShiftMinutes,
+                                                                  isManual: isManual) {
+                    Text(shiftNote)
+                        .font(DashFont.body)
+                        .foregroundStyle(Ink.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if let comp = profile.weekComparison {
                     Text(SleepDebtWording.weekComparisonLine(
@@ -117,10 +167,17 @@ struct SleepDebtDetailSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                if let reconcile = SleepDebtWording.targetReconciliationLine(
+                    shortWindowNeed: shortWindowNeedMinutes,
+                    twoWeekNeed: profile.need.needMinutes,
+                    isManual: isManual) {
+                    ChartCaption(reconcile)
+                }
+
                 ChartCaption(SleepDebtWording.methodLine(
                     recordedNights: profile.recordedNights,
                     needMinutes: profile.need.needMinutes,
-                    isManual: profile.need.source == .manualOverride,
+                    isManual: isManual,
                     driftProtected: profile.need.baselineDriftProtected,
                     priorNights: profile.need.priorNightsCount))
             }
@@ -188,7 +245,7 @@ struct SleepDebtDetailSheet: View {
                 Hairline()
 
                 LabeledContent {
-                    Picker(SleepDebtWording.needPickerTitle, selection: $customNeedMinutes) {
+                    Picker(SleepDebtWording.needPickerTitle, selection: pickerBinding) {
                         Text(SleepDebtWording.automaticLabel).tag(0)
                         ForEach(SleepDebtPreferences.customChoices, id: \.self) { mins in
                             Text(DashboardWording.shortDuration(mins)).tag(mins)
@@ -200,6 +257,10 @@ struct SleepDebtDetailSheet: View {
                     Text(SleepDebtWording.needPickerTitle)
                         .font(DashFont.body)
                         .foregroundStyle(Ink.primary)
+                }
+
+                if pickerState.syncBusy {
+                    ChartCaption(SleepDebtWording.syncBusyLine)
                 }
 
                 Hairline()
@@ -215,7 +276,7 @@ struct SleepDebtDetailSheet: View {
     }
 
     private var bodyClockCard: some View {
-        DashCard(title: "Body clock and tonight's gate") {
+        DashCard(title: isToday ? "Body clock and tonight's gate" : "Body clock") {
             VStack(alignment: .leading, spacing: Space.m) {
                 Text(SleepDebtWording.circadianLine(
                     bioMidpoint: profile.circadian.biologicalMidpointMinute,
@@ -225,7 +286,7 @@ struct SleepDebtDetailSheet: View {
                     .foregroundStyle(Ink.primary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if let gate = profile.sleepGate {
+                if isToday, let gate = profile.sleepGate {
                     Hairline()
                     Text(SleepDebtWording.sleepGateLine(
                         gateStart: gate.gateStartMinute,
@@ -302,7 +363,9 @@ struct SleepDebtDetailSheet: View {
     private var ledgerSpokenSummary: String {
         let head = SleepDebtWording.headline(totalMinutes: profile.totalDebtMinutes,
                                              band: profile.band?.rawValue,
-                                             wordsOnly: wordsOnly)
+                                             wordsOnly: wordsOnly,
+                                             needShiftMinutes: profile.need.needShiftMinutes,
+                                             isManual: profile.need.source == .manualOverride)
         return "\(profile.recordedNights) of 14 nights recorded. \(head)."
     }
 

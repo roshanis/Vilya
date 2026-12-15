@@ -14,12 +14,43 @@ public enum SleepDebtPreferences {
     public static let customChoices: [Int] = stride(from: 420, through: 540, by: 15).map { $0 }
 }
 
+/// Pure state helper for the Sleep need target picker: keeps the displayed selection consistent with
+/// the computed profile and defers persisting/retrying when a live BLE sync temporarily refuses reads.
+public struct SleepNeedPickerState: Equatable, Sendable {
+    public var displayedMinutes: Int
+    public var persistedMinutes: Int
+    public var pendingMinutes: Int?
+    public var syncBusy: Bool
+
+    public init(displayedMinutes: Int, persistedMinutes: Int) {
+        self.displayedMinutes = displayedMinutes
+        self.persistedMinutes = persistedMinutes
+        self.pendingMinutes = nil
+        self.syncBusy = false
+    }
+
+    /// Applies the result of attempting to recompute the profile for `requestedMinutes` (`0` = Automatic).
+    public mutating func applyAttempt(requestedMinutes: Int, succeeded: Bool) {
+        if succeeded {
+            displayedMinutes = requestedMinutes
+            persistedMinutes = requestedMinutes
+            pendingMinutes = nil
+            syncBusy = false
+        } else {
+            // Roll selection back to the profile actually on screen and queue a retry once sync finishes.
+            pendingMinutes = requestedMinutes
+            syncBusy = true
+        }
+    }
+}
+
 public enum SleepDebtWording {
     public static let sheetTitle = "Sleep balance"
     public static let buttonTitle = "Sleep balance and body clock"
     public static let wordsOnlyTitle = "Words only (hide hours)"
     public static let needPickerTitle = "Sleep need target"
     public static let automaticLabel = "Automatic"
+    public static let syncBusyLine = "A sync is running. Your target choice will apply once sync finishes."
 
     /// Calm, plain band label. Never uses alarm or clinical words.
     public static func bandLabel(_ band: String) -> String {
@@ -32,15 +63,37 @@ public enum SleepDebtWording {
         }
     }
 
-    /// Headline shown at the top of the details sheet. Honours Words-only mode by omitting exact hours.
-    public static func headline(totalMinutes: Int?, band: String?, wordsOnly: Bool) -> String {
+    /// Headline shown at the top of the details sheet. Honours Words-only mode by omitting exact hours,
+    /// and avoids saying "Caught up" when the automatic target moved down over the last week.
+    public static func headline(totalMinutes: Int?, band: String?, wordsOnly: Bool,
+                                needShiftMinutes: Int = 0, isManual: Bool = false) -> String {
         guard let total = totalMinutes, let band else {
-            return "Needs 5 of the last 14 nights"
+            return "Needs at least 2 recent nights (5 of 14)"
         }
+        let zeroLabel = (!isManual && needShiftMinutes <= -10) ? "At updated target" : bandLabel(band)
         if wordsOnly {
-            return bandLabel(band)
+            return total == 0 ? zeroLabel : bandLabel(band)
         }
-        return total == 0 ? "None · Caught up" : "\(DashboardWording.shortDuration(total)) · \(bandLabel(band))"
+        return total == 0 ? "None · \(zeroLabel)" : "\(DashboardWording.shortDuration(total)) · \(bandLabel(band))"
+    }
+
+    /// Plain notice when the automatic 12-week target shifted by at least 10 minutes over the last week,
+    /// keeping a baseline change distinct from overnight recovery.
+    public static func needShiftLine(shiftMinutes: Int, isManual: Bool) -> String? {
+        guard !isManual, abs(shiftMinutes) >= 10 else { return nil }
+        let dir = shiftMinutes < 0 ? "down" : "up"
+        return "Your automatic target moved \(dir) by \(DashboardWording.shortDuration(abs(shiftMinutes))) over the last week as your longer history changed, separate from overnight recovery."
+    }
+
+    /// Plain reconciliation line when the Last night card's 7-night 4-week target differs from this sheet's
+    /// 12-week or chosen target by at least 10 minutes.
+    public static func targetReconciliationLine(shortWindowNeed: Int?, twoWeekNeed: Int,
+                                                isManual: Bool) -> String? {
+        guard let shortNeed = shortWindowNeed, abs(shortNeed - twoWeekNeed) >= 10 else { return nil }
+        let sevenText = DashboardWording.shortDuration(shortNeed)
+        let fourteenText = DashboardWording.shortDuration(twoWeekNeed)
+        let targetDesc = isManual ? "your chosen \(fourteenText) target" : "your steadier 12-week target (\(fourteenText))"
+        return "The 7-night summary on Last night compares against your recent 4-week target (\(sevenText)), while this two-week view uses \(targetDesc)."
     }
 
     /// Transparent one-line method disclosure (App Store 1.4.1).
@@ -213,6 +266,6 @@ public enum SleepDebtWording {
 
     /// All fixed wording strings for W1 wellness-wording tests.
     public static let allStaticTexts: [String] = [
-        sheetTitle, buttonTitle, wordsOnlyTitle, needPickerTitle, automaticLabel, honestyFooter
+        sheetTitle, buttonTitle, wordsOnlyTitle, needPickerTitle, automaticLabel, syncBusyLine, honestyFooter
     ]
 }
