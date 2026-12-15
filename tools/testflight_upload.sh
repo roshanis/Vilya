@@ -10,14 +10,14 @@
 #   1. Checks ios/RingDiary/Config/Local.xcconfig (git-ignored) has a team and a bundle id. The team id
 #      is never printed (it is masked as X in error lines); the full logs in the work folder keep it and
 #      stay on this Mac. TestFlight needs the paid team and the bundle id the phones already use.
-#   2. Fetches origin/main and stops unless HEAD is exactly origin/main, so only merged code ships.
-#   3. Copies HEAD with `git archive` into a new folder in the temporary folder (uncommitted changes never ship),
-#      with Local.xcconfig beside it.
+#   2. Fetches main from origin and stops unless HEAD is exactly that commit, so only merged code ships.
+#   3. Copies that commit with `git archive` into a new folder in the temporary folder (uncommitted changes
+#      never ship), with a Local.xcconfig that holds only the checked team and bundle id.
 #   4. Archives the Release build. The build number is the UTC time (YYYYMMDDHHMM): it only goes up,
 #      which App Store Connect needs. Two runs in the same minute get the same number and App Store
 #      Connect refuses the second upload, so wait a minute before a retry. The version is MARKETING_VERSION in the project (one value).
 #   5. Exports the archive for App Store Connect. With --upload the export sends it there; without,
-#      it leaves the .ipa in the folder and nothing leaves the Mac.
+#      it leaves the .ipa in the folder and the build is not uploaded to App Store Connect.
 # It never installs on a phone, never deletes anything outside its own new folder, and never commits.
 set -euo pipefail
 
@@ -61,18 +61,22 @@ if ! command -v xcodebuild >/dev/null 2>&1; then
   exit 1
 fi
 
-git fetch --quiet origin main
-if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
-  echo "HEAD is not origin/main. Check out main and pull first; only merged code goes to TestFlight." >&2
+# Ask GitHub for main now; a cached origin/main could be out of date.
+git fetch --quiet origin refs/heads/main
+MAIN="$(git rev-parse FETCH_HEAD)"
+if [ "$(git rev-parse HEAD)" != "$MAIN" ]; then
+  echo "HEAD is not origin's main ($MAIN). Check out main and pull first; only merged code goes to TestFlight." >&2
   exit 1
 fi
-SHA="$(git rev-parse --short HEAD)"
+SHA="$(git rev-parse --short "$MAIN")"
 
 BUILD="$(date -u +%Y%m%d%H%M)"
 TMP="${TMPDIR:-/tmp}"
 WORK="$(mktemp -d "${TMP%/}/app-testflight-$BUILD.XXXXXX")"
-git archive HEAD | tar -x -C "$WORK"
-cp "$LOCAL" "$WORK/ios/RingDiary/Config/Local.xcconfig"
+git archive "$MAIN" | tar -x -C "$WORK"
+# Only the two checked settings go into the build copy, so no other local line (a test flag, say) can
+# reach a TestFlight build.
+printf 'DEVELOPMENT_TEAM = %s\nRING_BUNDLE_ID = %s\n' "$TEAM" "$BUNDLE" > "$WORK/ios/RingDiary/Config/Local.xcconfig"
 
 VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION = \(.*\);$/\1/p' \
   "$WORK/ios/RingDiary/RingDiary.xcodeproj/project.pbxproj" | sort -u)"

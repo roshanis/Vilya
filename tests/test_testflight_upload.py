@@ -24,6 +24,8 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None or shutil.which("gi
 
 STUB = """#!/bin/bash
 printf '%s\\n' "$*" >> "$CALLS_DIR/calls.txt"
+if [ "$1" = "archive" ]; then cp Config/Local.xcconfig "$CALLS_DIR/staged.xcconfig"; fi
+if [ "$1" = "archive" ]; then cp Config/Local.xcconfig "$CALLS_DIR/staged.xcconfig"; fi
 for ((i=1; i<=$#; i++)); do
   if [ "${!i}" = "-exportOptionsPlist" ]; then j=$((i+1)); cp "${!j}" "$CALLS_DIR/ExportOptions.plist"; fi
 done
@@ -119,7 +121,32 @@ def test_only_merged_main_is_built(repo):
     _git(work, "add", "extra.txt")
     _git(work, "commit", "-q", "-m", "local only")
     out = _run(repo)
-    assert out.returncode == 1 and "HEAD is not origin/main" in out.stderr
+    assert out.returncode == 1 and "HEAD is not origin's main" in out.stderr
+    assert _calls(repo) == []
+
+
+def test_the_build_copy_gets_only_the_team_and_bundle_id(repo):
+    (repo[0] / "ios" / "RingDiary" / "Config" / "Local.xcconfig").write_text(
+        f"DEVELOPMENT_TEAM = {TEAM}\nRING_BUNDLE_ID = {BUNDLE}\n"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) RING_GESTURE_TEST\n")
+    out = _run(repo)
+    assert out.returncode == 0, out.stderr
+    assert (repo[2] / "staged.xcconfig").read_text() == f"DEVELOPMENT_TEAM = {TEAM}\nRING_BUNDLE_ID = {BUNDLE}\n"
+
+
+def test_a_stale_origin_main_is_not_trusted(repo):
+    work, _, _, tmp = repo
+    _local(work)
+    # Main moves on GitHub; this checkout's origin/main is not updated by the fetch.
+    other = tmp / "other"
+    _git(tmp, "clone", "-q", str(tmp / "origin.git"), str(other))
+    (other / "newer.txt").write_text("merged later\n")
+    _git(other, "add", "newer.txt")
+    _git(other, "commit", "-q", "-m", "newer main")
+    _git(other, "push", "-q", "origin", "main")
+    _git(work, "config", "--unset-all", "remote.origin.fetch")
+    out = _run(repo, "--upload")
+    assert out.returncode == 1 and "HEAD is not origin's main" in out.stderr
     assert _calls(repo) == []
 
 
