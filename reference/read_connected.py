@@ -8,9 +8,9 @@ CoreBluetooth) or the ring is advertising (falls back to a scan).
 Protocol constants: see docs/PROTOCOL.md; docs/PROVENANCE.md says where they come from.
 
 Usage (run from Terminal.app or another app that holds the macOS Bluetooth permission):
-  .venv/bin/python mac/read_connected.py --set-time --enable-logging --listen-input --seconds 60
-  .venv/bin/python mac/read_connected.py --restore settings-backup-XXXX.json
-  .venv/bin/python mac/read_connected.py --pin   (once, by hand: choose the one ring this Mac may sync)
+  .venv/bin/python reference/read_connected.py --set-time --enable-logging --listen-input --seconds 60
+  .venv/bin/python reference/read_connected.py --restore settings-backup-XXXX.json
+  .venv/bin/python reference/read_connected.py --pin   (once, by hand: choose the one ring this Mac may sync)
 """
 import argparse
 import asyncio
@@ -475,7 +475,7 @@ async def main(a) -> None:
             for n in PREFS:
                 ok = after[n].get("enabled") is True
                 print(f"    {n:<12} {'ENABLED' if ok else 'NOT accepted'}  (was {before[n].get('enabled')})")
-            print(f"[{ts()}] undo with: .venv/bin/python mac/read_connected.py --restore {backup_path.name}")
+            print(f"[{ts()}] undo with: .venv/bin/python reference/read_connected.py --restore {backup_path.name}")
 
         for label, coro in [
             ("device info", client.get_device_info()),

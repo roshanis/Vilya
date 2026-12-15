@@ -1,5 +1,5 @@
 // RingScoresTests: the promises (docs/PROMISES.md) on the phone. Golden/promises.json holds forty random
-// made-up months and six short ones (tools/make_promise_golden.py) and what the Mac's mac/scores.py and mac/body_drift.py make of
+// made-up months and six short ones (tools/make_promise_golden.py) and what the reference copy's reference/scores.py and reference/body_drift.py make of
 // their last days. Scores.daily and BodyDrift.compute must give exactly the same numbers (S5), and what
 // they give must keep S1, N1 and N2. Synthetic data only.
 import Foundation

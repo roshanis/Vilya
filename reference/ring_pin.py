@@ -7,7 +7,7 @@ Pinning is done by hand, on the Mac: read_connected.py --pin.
 
 This module only reads and writes the pin file. It imports nothing for Bluetooth, so a shell script can run it
 before the sync to check the pin without scanning or connecting:
-  .venv/bin/python mac/ring_pin.py   exits 0 for a usable pin, 3 without a pin file, and 4 (printing why) for a
+  .venv/bin/python reference/ring_pin.py   exits 0 for a usable pin, 3 without a pin file, and 4 (printing why) for a
                                  pin file that cannot be used.
 read_connected.py imports these names, so read_connected.load_pin and the others keep working.
 """
@@ -19,16 +19,16 @@ import tempfile
 from pathlib import Path
 
 _HERE_DIR = Path(__file__).parent
-HERE = _HERE_DIR.parent if _HERE_DIR.name == "mac" else _HERE_DIR
+HERE = _HERE_DIR.parent if _HERE_DIR.name == "reference" else _HERE_DIR
 PIN_FILE = HERE / "ring-pin.local.json"
-PIN_COMMAND = ".venv/bin/python mac/read_connected.py --pin"
+PIN_COMMAND = ".venv/bin/python reference/read_connected.py --pin"
 RING_COMPANY_ID = 0x1234
 RING_DATA_PREFIX = b"\xfe\xe7"
 _ADDRESS = re.compile(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}")
 _MAC_IDENTIFIER = re.compile(r"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}")
 NOT_PINNED = ("No ring is pinned on this Mac, so it connects to none. To pin yours, run this in Terminal on "
               f"this Mac, with the ring next to it and not connected to a phone: {PIN_COMMAND}")
-NO_PIN, BAD_PIN = 3, 4  # exit codes of `python mac/ring_pin.py`, for a shell script
+NO_PIN, BAD_PIN = 3, 4  # exit codes of `python reference/ring_pin.py`, for a shell script
 
 
 class RingNotPinned(RuntimeError):

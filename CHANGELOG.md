@@ -15,6 +15,7 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Changed
 
+- Repository layout: the `mac/` folder is now `reference/` ([Mac trim 3/3]). Most of it is the reference copy the iPhone app's Swift is tested against, not a Mac app, and the name now says so. Nothing inside changed; every path in the scripts, tools, tests, golden makers and documents was updated, and `./vilya` works as before. A checkout that still has a `mac/` folder of its own (files not in git) keeps it untouched.
 - Documentation: updated `docs/IPHONE.md`, `docs/PRIVACY.md`, and `ios/RingKit/README.md` to match current behavior (fixed stale claims that `mac/ring_sync.py` sets the clock before reading history, that the phone restore screen and owner mode are not built yet, and removed the dead `IPHONE-PLAN.md` reference; documented restore confirmation-before-file-picker order and clock + optional sensor-preference writes vs steps-only syncs; added `CZlib`, `DataExport`, `TempExport`, and `RingReport` dependencies to `ios/RingKit/README.md`; added early-warning notice settings and per-kind sleep/steps Health export switches to `docs/PRIVACY.md` and `docs/IPHONE.md`). Added `tests/test_iphone_ringkit_docs.py`.
 
 ## 0.2.0 - 2026-12-14
