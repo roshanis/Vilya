@@ -252,6 +252,46 @@ final class HealthWordingTests: XCTestCase {
                 }
             }
         }
+        // Morning check-in agreement summaries (single-band, above chance, around chance, below chance).
+        let checkInScenarios: [(MorningFeeling, MorningFeeling, Int, Int)] = [
+            (.okay, .okay, 76, 88),
+            (.good, .low, 88, 62),
+            (.okay, .good, 76, 88),
+            (.low, .great, 90, 45),
+        ]
+        for (idx, item) in checkInScenarios.enumerated() {
+            var cLog = MorningCheckInLog()
+            var cScores: [String: Int] = [:]
+            for d in 1...14 {
+                let iso = String(format: "2026-11-%02d", d)
+                let firstHalf = idx == 2 ? (d % 2 == 0) : (d <= 7)
+                cLog.select(firstHalf ? item.0 : item.1, on: iso)
+                cScores[iso] = d <= 7 ? item.2 : item.3
+            }
+            if let agreement = CheckInAgreement.evaluate(log: cLog, readinessByDay: cScores) {
+                lines.append(agreement.summaryLine)
+            }
+        }
+        // Personal experiment summaries and detail notes across clear, matched-confounded, and disjoint-confounded runs.
+        let baseDay = IsoDay.days("2026-10-01")!
+        let exp = PersonalExperiment(tag: .morningWalk, startDay: "2026-10-01", targetDays: 28)
+        for mode in 0...2 {
+            var tagDays: [String: [String]] = [:]
+            var expNights: [TagComparison.Night] = []
+            for i in 0..<28 {
+                let dISO = IsoDay.iso(baseDay + i)!
+                let wISO = IsoDay.iso(baseDay + i + 1)!
+                let isWE = StepPaceComparison.isWeekend(wISO)
+                let tagged = mode == 0 ? (i < 12) : (mode == 1 ? (isWE || i < 4) : isWE)
+                tagDays[dISO] = tagged ? [TagKind.morningWalk.rawValue] : [DayTagLog.nothing]
+                let mins = mode == 0 ? (tagged ? 470 : 420) : (isWE ? 500 : 420)
+                expNights.append(TagComparison.Night(day: wISO, inBedMinutes: mins, restingHR: isWE ? 59 : 55))
+            }
+            let out = ExperimentEvaluator.evaluate(exp, log: DayTagLog(days: tagDays), nights: expNights,
+                                                   today: IsoDay.iso(baseDay + 28)!, lastNightIn: true)
+            lines.append(out.summaryLine)
+            lines.append(out.detailNote)
+        }
         let banned = try NSRegularExpression(pattern:
             #"(?i)\b(diag[n]os\w*|disease\w*|illness\w*|ill|sick\w*|infect\w*|fever|covid|flu|treat\w*|symptom\w*|abnormal)\b"#)
         for text in lines {

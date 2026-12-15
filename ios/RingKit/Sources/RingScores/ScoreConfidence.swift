@@ -18,25 +18,6 @@ public struct ScoreConfidence: Equatable, Sendable {
     /// The contributors without a reading, in plain words, in Readiness's order.
     public let missing: [String]
 
-    /// Share of Readiness's weight that was missing (0 to 100).
-    public var missingWeightPercent: Int { max(0, 100 - coveragePercent) }
-
-    /// Plain-English note explaining that Readiness redistributes missing contributor weights across
-    /// the remaining signals, so an incomplete morning is not directly comparable to a full morning.
-    public var redistributionNote: String {
-        let names = ScoreConfidence.joined(missing)
-        return "Based on \(coveragePercent)% of Readiness inputs (\(names) left out). "
-            + "Missing inputs are left out and the remaining signals carry full weight, "
-            + "so this score is not directly comparable with complete mornings."
-    }
-
-    /// True when two mornings rest on the same Readiness evidence coverage (both full, or the same
-    /// reduced coverage percentage), preventing an apples-to-oranges comparison when a missing input
-    /// redistributes weight.
-    public static func comparableEvidence(_ a: ScoreConfidence?, _ b: ScoreConfidence?) -> Bool {
-        (a?.coveragePercent ?? 100) == (b?.coveragePercent ?? 100)
-    }
-
     /// "Moderate data · Missing HRV and temperature." or "Limited data · Only part of the data was
     /// recorded (missing resting heart rate, HRV and temperature)."
     public var line: String {

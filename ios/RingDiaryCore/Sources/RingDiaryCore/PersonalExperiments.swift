@@ -280,12 +280,12 @@ public struct ExperimentMetricResult: Equatable, Sendable {
     public let otherNights: Int
     public let limit: Int
     public let direction: TagComparison.Direction
-    /// Day-type-matched (weekday/weekend stratified) difference when both strata overlap, else nil.
-    public let matchedDifference: Int?
-    /// True when weekday/weekend skew explains a raw difference that disappears or flips on matched days.
-    public let dayTypeConfounded: Bool
+    /// Wake-day-matched (weekday/weekend stratified) difference when at least one stratum overlaps, else nil.
+    let matchedDifference: Int?
+    /// True when weekday/weekend wake-day skew explains or prevents separating a raw difference.
+    let dayTypeConfounded: Bool
 
-    public init(
+    init(
         measure: TagComparison.Measure,
         taggedMean: Int,
         otherMean: Int,
@@ -325,11 +325,11 @@ public struct ExperimentOutcome: Equatable, Sendable {
     public let summaryLine: String
     public let detailNote: String
     /// True when weekday/weekend imbalance confounds a raw difference on time in bed or resting HR.
-    public let dayTypeConfounded: Bool
-    /// Plain-English note shown when weekday/weekend skew explains the raw gap.
-    public let confoundingNote: String?
+    let dayTypeConfounded: Bool
+    /// Plain-English note included in `detailNote` when weekday/weekend skew affects a raw gap.
+    let confoundingNote: String?
 
-    public init(
+    init(
         experiment: PersonalExperiment,
         daysElapsed: Int,
         targetDays: Int,
@@ -423,18 +423,17 @@ public enum ExperimentEvaluator {
                       let nextNight = nightsByWakeDay[dayNum + 1],
                       let mins = nextNight.inBedMinutes,
                       TagComparison.nightMinutes.contains(mins) else { continue }
-                let tagWeekend = StepPaceComparison.isWeekend(dayISO)
                 let wakeWeekend = StepPaceComparison.isWeekend(nextNight.day)
                 let hasTag = log.tags(on: dayISO).contains(experiment.tag)
                 if hasTag {
-                    taggedInBed.append(Observation(value: Double(mins), tagDayIsWeekend: tagWeekend, wakeDayIsWeekend: wakeWeekend))
+                    taggedInBed.append(Observation(value: Double(mins), wakeDayIsWeekend: wakeWeekend))
                     if let rhr = nextNight.restingHR, rhr > 0 {
-                        taggedRHR.append(Observation(value: rhr, tagDayIsWeekend: tagWeekend, wakeDayIsWeekend: wakeWeekend))
+                        taggedRHR.append(Observation(value: rhr, wakeDayIsWeekend: wakeWeekend))
                     }
                 } else {
-                    otherInBed.append(Observation(value: Double(mins), tagDayIsWeekend: tagWeekend, wakeDayIsWeekend: wakeWeekend))
+                    otherInBed.append(Observation(value: Double(mins), wakeDayIsWeekend: wakeWeekend))
                     if let rhr = nextNight.restingHR, rhr > 0 {
-                        otherRHR.append(Observation(value: rhr, tagDayIsWeekend: tagWeekend, wakeDayIsWeekend: wakeWeekend))
+                        otherRHR.append(Observation(value: rhr, wakeDayIsWeekend: wakeWeekend))
                     }
                 }
             }
@@ -445,14 +444,6 @@ public enum ExperimentEvaluator {
         let inBedResult = inBedEval?.result
         let rhrResult = rhrEval?.result
         let confounded = (inBedResult?.dayTypeConfounded ?? false) || (rhrResult?.dayTypeConfounded ?? false)
-        let mostlyWeekends: Bool
-        if let bed = inBedEval, bed.result.dayTypeConfounded {
-            mostlyWeekends = bed.mostlyWeekends
-        } else if let hr = rhrEval, hr.result.dayTypeConfounded {
-            mostlyWeekends = hr.mostlyWeekends
-        } else {
-            mostlyWeekends = false
-        }
 
         let taggedCount = taggedInBed.count
         let otherCount = otherInBed.count
@@ -474,17 +465,16 @@ public enum ExperimentEvaluator {
 
         let confoundingNote: String? = confounded ? Self.confoundingMessage(
             tag: experiment.tag,
-            mostlyWeekends: mostlyWeekends,
-            inBed: inBedResult
+            inBedEval: inBedEval,
+            rhrEval: rhrEval
         ) : nil
 
         let (summaryLine, detailNote) = wording(
             tag: experiment.tag,
             taggedNights: taggedCount,
             otherNights: otherCount,
-            inBed: inBedResult,
-            restingHR: rhrResult,
-            mostlyWeekends: mostlyWeekends,
+            inBedEval: inBedEval,
+            rhrEval: rhrEval,
             confoundingNote: confoundingNote
         )
 
@@ -506,12 +496,11 @@ public enum ExperimentEvaluator {
         )
     }
 
-    /// Minimum weekday/weekend share gap between tagged and untagged nights before checking for confounding.
+    /// Minimum weekday/weekend wake-day share gap between tagged and untagged nights before checking for confounding.
     static let dayTypeSkewThreshold = 0.25
 
     private struct Observation {
         let value: Double
-        let tagDayIsWeekend: Bool
         let wakeDayIsWeekend: Bool
     }
 
@@ -519,12 +508,12 @@ public enum ExperimentEvaluator {
         let confounded: Bool
         let matchedDifference: Int?
         let mostlyWeekends: Bool
-        let skew: Double
+        let dominantIsMajority: Bool
     }
 
     private struct StratifiedEvaluation {
         let result: ExperimentMetricResult
-        let mostlyWeekends: Bool
+        let check: StratifiedCheck
     }
 
     private static func compareStratified(
@@ -534,28 +523,15 @@ public enum ExperimentEvaluator {
     ) -> StratifiedEvaluation? {
         guard let raw = compare(measure, tagged: tagged.map(\.value), other: other.map(\.value)) else { return nil }
         let floor = measure == .inBed ? TagComparison.inBedFloor : TagComparison.restingHRFloor
-        let wakeCheck = checkDayType(
-            tagged: tagged, other: other, isWeekend: \.wakeDayIsWeekend,
-            rawDiff: raw.difference, floor: floor, limit: raw.limit,
+        let wakeCheck = checkWakeDayType(
+            tagged: tagged,
+            other: other,
+            rawDiff: raw.difference,
+            floor: floor,
             rawNotable: raw.direction == .higher || raw.direction == .lower
         )
-        let tagCheck = checkDayType(
-            tagged: tagged, other: other, isWeekend: \.tagDayIsWeekend,
-            rawDiff: raw.difference, floor: floor, limit: raw.limit,
-            rawNotable: raw.direction == .higher || raw.direction == .lower
-        )
-        let chosen: StratifiedCheck
-        if wakeCheck.confounded && tagCheck.confounded {
-            chosen = wakeCheck.skew >= tagCheck.skew ? wakeCheck : tagCheck
-        } else if wakeCheck.confounded {
-            chosen = wakeCheck
-        } else if tagCheck.confounded {
-            chosen = tagCheck
-        } else {
-            chosen = wakeCheck
-        }
 
-        let finalDirection: TagComparison.Direction = chosen.confounded ? .notClear : raw.direction
+        let finalDirection: TagComparison.Direction = wakeCheck.confounded ? .notClear : raw.direction
         let adjusted = ExperimentMetricResult(
             measure: raw.measure,
             taggedMean: raw.taggedMean,
@@ -565,32 +541,32 @@ public enum ExperimentEvaluator {
             otherNights: raw.otherNights,
             limit: raw.limit,
             direction: finalDirection,
-            matchedDifference: chosen.matchedDifference,
-            dayTypeConfounded: chosen.confounded
+            matchedDifference: wakeCheck.matchedDifference,
+            dayTypeConfounded: wakeCheck.confounded
         )
-        return StratifiedEvaluation(result: adjusted, mostlyWeekends: chosen.mostlyWeekends)
+        return StratifiedEvaluation(result: adjusted, check: wakeCheck)
     }
 
-    private static func checkDayType(
+    private static func checkWakeDayType(
         tagged: [Observation],
         other: [Observation],
-        isWeekend: (Observation) -> Bool,
         rawDiff: Int,
         floor: Int,
-        limit: Int,
         rawNotable: Bool
     ) -> StratifiedCheck {
-        let taggedWE = tagged.filter(isWeekend).map(\.value)
-        let taggedWD = tagged.filter { !isWeekend($0) }.map(\.value)
-        let otherWE = other.filter(isWeekend).map(\.value)
-        let otherWD = other.filter { !isWeekend($0) }.map(\.value)
+        let taggedWE = tagged.filter(\.wakeDayIsWeekend).map(\.value)
+        let taggedWD = tagged.filter { !$0.wakeDayIsWeekend }.map(\.value)
+        let otherWE = other.filter(\.wakeDayIsWeekend).map(\.value)
+        let otherWD = other.filter { !$0.wakeDayIsWeekend }.map(\.value)
 
         let pTagged = Double(taggedWE.count) / Double(tagged.count)
         let pOther = Double(otherWE.count) / Double(other.count)
         let skew = abs(pTagged - pOther)
         let mostlyWeekends = pTagged > pOther
+        let dominantShare = mostlyWeekends ? pTagged : (1.0 - pTagged)
+        let dominantIsMajority = dominantShare > 0.5
 
-        // Cochran-Mantel-Haenszel inverse-variance weighting across weekday and weekend strata.
+        // Cochran-Mantel-Haenszel inverse-variance weighting across weekday and weekend wake-day strata.
         var weightedSum = 0.0
         var totalWeight = 0.0
         for (t, o) in [(taggedWD, otherWD), (taggedWE, otherWE)] where !t.isEmpty && !o.isEmpty {
@@ -603,35 +579,93 @@ public enum ExperimentEvaluator {
             : nil
 
         guard rawNotable, skew >= dayTypeSkewThreshold else {
-            return StratifiedCheck(confounded: false, matchedDifference: matchedDiff,
-                                   mostlyWeekends: mostlyWeekends, skew: skew)
+            return StratifiedCheck(
+                confounded: false,
+                matchedDifference: matchedDiff,
+                mostlyWeekends: mostlyWeekends,
+                dominantIsMajority: dominantIsMajority
+            )
         }
 
         let confounded: Bool
         if let m = matchedDiff {
+            var ssWithin = 0.0
+            var dfWithin = 0
+            for stratum in [otherWD, otherWE] where stratum.count >= 2 {
+                let mu = WeekReview.mean(stratum)
+                ssWithin += stratum.reduce(0.0) { $0 + ($1 - mu) * ($1 - mu) }
+                dfWithin += stratum.count - 1
+            }
+            let sWithin = dfWithin > 0 ? (ssWithin / Double(dfWithin)).squareRoot() : 0.0
+            let matchedNoise = noiseFactor * sWithin / totalWeight.squareRoot()
+            let matchedLimit = max(floor, WeekReview.wholeNumber(matchedNoise.rounded(.up)))
+
             let flipped = (m > 0 && rawDiff < 0) || (m < 0 && rawDiff > 0)
             let vanished = abs(m) < floor
-            let shrankIntoNoise = abs(m) * 2 < abs(rawDiff) && abs(m) < limit
-            confounded = flipped || vanished || shrankIntoNoise
+            let withinMatchedNoise = abs(m) < matchedLimit
+            confounded = flipped || vanished || withinMatchedNoise
         } else {
-            // No weekday/weekend overlap at all while groups sit on opposite sides of the week.
-            confounded = skew >= 0.50
+            // Disjoint weekday/weekend groups: zero within-stratum pairs exist to separate habit from day of week.
+            confounded = true
         }
-        return StratifiedCheck(confounded: confounded, matchedDifference: matchedDiff,
-                               mostlyWeekends: mostlyWeekends, skew: skew)
+        return StratifiedCheck(
+            confounded: confounded,
+            matchedDifference: matchedDiff,
+            mostlyWeekends: mostlyWeekends,
+            dominantIsMajority: dominantIsMajority
+        )
+    }
+
+    private static func skewLeadSentence(tag: TagKind, check: StratifiedCheck) -> String {
+        let dominant = check.mostlyWeekends ? "weekends" : "weekdays"
+        if check.dominantIsMajority {
+            return "Most \(tag.label.lowercased()) days fell on \(dominant)."
+        }
+        return "\(tag.label) fell more often on \(dominant) than your other days."
+    }
+
+    private static func skewClause(check: StratifiedCheck) -> String {
+        let dominant = check.mostlyWeekends ? "weekends" : "weekdays"
+        if check.dominantIsMajority {
+            return "mostly on \(dominant)"
+        }
+        return "more often on \(dominant) than your other days"
     }
 
     private static func confoundingMessage(
         tag: TagKind,
-        mostlyWeekends: Bool,
-        inBed: ExperimentMetricResult?
-    ) -> String {
-        let dominant = mostlyWeekends ? "weekends" : "weekdays"
-        let needed = mostlyWeekends ? "weekday" : "weekend"
-        if let bed = inBed, bed.dayTypeConfounded, let matched = bed.matchedDifference, abs(matched) >= TagComparison.inBedFloor {
-            return "Most \(tag.label.lowercased()) days fell on \(dominant). Comparing similar days shows a smaller difference; log more \(needed) days to be sure."
+        inBedEval: StratifiedEvaluation?,
+        rhrEval: StratifiedEvaluation?
+    ) -> String? {
+        if let bedEval = inBedEval, bedEval.result.dayTypeConfounded {
+            let needed = bedEval.check.mostlyWeekends ? "weekday" : "weekend"
+            guard let matched = bedEval.result.matchedDifference else {
+                return "Your \(tag.label.lowercased()) days and other logged days fell on different parts of the week, "
+                    + "so there are too few similar days to compare yet. Log some \(needed) days with \(tag.label.lowercased()) to compare like with like."
+            }
+            let lead = skewLeadSentence(tag: tag, check: bedEval.check)
+            let sameSign = (matched > 0 && bedEval.result.difference > 0) || (matched < 0 && bedEval.result.difference < 0)
+            if sameSign && abs(matched) >= TagComparison.inBedFloor {
+                return "\(lead) Comparing similar days shows a smaller difference; log more \(needed) days to be sure."
+            }
+            return "\(lead) Comparing similar days shows little difference; log more \(needed) days to be sure."
         }
-        return "Most \(tag.label.lowercased()) days fell on \(dominant). Comparing similar days shows little difference; log more \(needed) days to be sure."
+
+        if let hrEval = rhrEval, hrEval.result.dayTypeConfounded {
+            let needed = hrEval.check.mostlyWeekends ? "weekday" : "weekend"
+            guard let matched = hrEval.result.matchedDifference else {
+                return "For resting heart rate, your \(tag.label.lowercased()) days and other logged days fell on different parts of the week, "
+                    + "so there are too few similar days to compare yet."
+            }
+            let lead = skewLeadSentence(tag: tag, check: hrEval.check)
+            let sameSign = (matched > 0 && hrEval.result.difference > 0) || (matched < 0 && hrEval.result.difference < 0)
+            if sameSign && abs(matched) >= TagComparison.restingHRFloor {
+                return "\(lead) Comparing similar days shows a smaller difference in resting heart rate; log more \(needed) days to be sure."
+            }
+            return "\(lead) Comparing similar days shows little difference in resting heart rate; log more \(needed) days to be sure."
+        }
+
+        return nil
     }
 
     static func compare(_ measure: TagComparison.Measure, tagged: [Double], other: [Double]) -> ExperimentMetricResult? {
@@ -662,12 +696,11 @@ public enum ExperimentEvaluator {
         tag: TagKind,
         taggedNights: Int,
         otherNights: Int,
-        inBed: ExperimentMetricResult?,
-        restingHR: ExperimentMetricResult?,
-        mostlyWeekends: Bool = false,
+        inBedEval: StratifiedEvaluation?,
+        rhrEval: StratifiedEvaluation?,
         confoundingNote: String? = nil
     ) -> (summary: String, detail: String) {
-        guard let bed = inBed else {
+        guard let bedEval = inBedEval else {
             let needTagged = max(0, minNightsPerGroup - taggedNights)
             let needOther = max(0, minNightsPerGroup - otherNights)
             let summary = "Needs at least \(minNightsPerGroup) nights with \(tag.label) and \(minNightsPerGroup) without to compare."
@@ -682,6 +715,7 @@ public enum ExperimentEvaluator {
             return (summary, detail)
         }
 
+        let bed = bedEval.result
         let total = bed.taggedNights + bed.otherNights
         let taggedStr = Wording.duration(minutes: bed.taggedMean) ?? "\(bed.taggedMean)\(Wording.unitGap)m"
         let otherStr = Wording.duration(minutes: bed.otherMean) ?? "\(bed.otherMean)\(Wording.unitGap)m"
@@ -691,8 +725,8 @@ public enum ExperimentEvaluator {
         let bedSentence: String
         if bed.dayTypeConfounded {
             let side = bed.difference >= 0 ? "longer" : "shorter"
-            let dominant = mostlyWeekends ? "weekends" : "weekdays"
-            bedSentence = "Over \(total) nights, time in bed averaged \(diffStr) \(side) after \(tag.label) (\(taggedStr) vs \(otherStr)), mostly on \(dominant)."
+            let clause = skewClause(check: bedEval.check)
+            bedSentence = "Over \(total) nights, time in bed averaged \(diffStr) \(side) after \(tag.label) (\(taggedStr) vs \(otherStr)), \(clause)."
         } else {
             switch bed.direction {
             case .aboutTheSame:
@@ -711,10 +745,14 @@ public enum ExperimentEvaluator {
         if let confoundingNote {
             details.append(confoundingNote)
         }
-        if let hr = restingHR {
+        if let hr = rhrEval?.result {
             if hr.dayTypeConfounded {
                 let side = hr.difference >= 0 ? "higher" : "lower"
-                details.append("Resting heart rate was \(abs(hr.difference)) bpm \(side) (\(hr.taggedMean) vs \(hr.otherMean) bpm), mostly explained by day of week.")
+                if hr.matchedDifference == nil {
+                    details.append("Resting heart rate was \(abs(hr.difference)) bpm \(side) (\(hr.taggedMean) vs \(hr.otherMean) bpm), with no overlapping days of the week to compare yet.")
+                } else {
+                    details.append("Resting heart rate was \(abs(hr.difference)) bpm \(side) (\(hr.taggedMean) vs \(hr.otherMean) bpm), mostly explained by day of week.")
+                }
             } else {
                 switch hr.direction {
                 case .aboutTheSame:

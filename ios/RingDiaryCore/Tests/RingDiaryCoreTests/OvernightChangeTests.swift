@@ -61,21 +61,6 @@ final class OvernightChangeTests: XCTestCase {
         XCTAssertEqual(OvernightChange.list(["HRV"]), "HRV")
     }
 
-    func testWeekInRangeReconcilesSingleNightSpike() {
-        let line = OvernightChange.sentence(
-            day: day,
-            asleepMinutes: 420,
-            nights: nights,
-            restingHR: R(value: 59, usual: 53...57),
-            hrv: R(value: 45, usual: 41...50),
-            temperature: none,
-            weekInRange: true
-        )
-        XCTAssertEqual(line, "You slept about as long as your usual. "
-                             + "Your resting heart rate was above your usual range. "
-                             + "Your 7-night average stays in range.")
-    }
-
     func testEverythingInTheMiddle() {
         let s = OvernightChange.sentence(day: day, asleepMinutes: 425, nights: nights,
                                          restingHR: R(value: 55, usual: 53...57), hrv: R(value: 45.5, usual: 41...50),
@@ -137,15 +122,13 @@ final class OvernightChangeTests: XCTestCase {
                            R(value: 56.9, usual: 53...57), R(value: 60, usual: 53...57), none]
         for a in places { for b in places { for c in places {
             for asleep in [300, 420, 520] {
-                for weekInRange in [nil, false, true] as [Bool?] {
-                    guard let s = OvernightChange.sentence(day: day, asleepMinutes: asleep, nights: nights, restingHR: a, hrv: b,
-                                                           temperature: c, weekInRange: weekInRange) else { continue }
-                    let lower = s.lowercased()
-                    for banned in ["normal", "diagnos", "treat", "healthy", "sick", "ill", "fever", "risk", "—"] {
-                        XCTAssertFalse(lower.contains(banned), s)
-                    }
-                    XCTAssertTrue(s.hasSuffix("."), s)
+                guard let s = OvernightChange.sentence(day: day, asleepMinutes: asleep, nights: nights, restingHR: a, hrv: b,
+                                                       temperature: c) else { continue }
+                let lower = s.lowercased()
+                for banned in ["normal", "diagnos", "treat", "healthy", "sick", "ill", "fever", "risk", "—"] {
+                    XCTAssertFalse(lower.contains(banned), s)
                 }
+                XCTAssertTrue(s.hasSuffix("."), s)
             }
         } } }
     }

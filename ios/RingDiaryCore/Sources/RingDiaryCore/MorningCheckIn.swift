@@ -169,15 +169,15 @@ public enum MorningCheckInFile {
 
 public struct CheckInAgreement: Equatable, Sendable {
     public static let minPairedDays = 14
-    /// Minimum margin (in matched mornings) above shuffled-order expectation before calling agreement above chance.
-    public static let minChanceLift = 1.5
+    /// Minimum margin (in matched mornings) from random-order expectation before calling agreement above or below chance.
+    static let minChanceLift = 1.5
 
     public let matchedDays: Int
     public let totalPairedDays: Int
-    /// Exact expected matches if the same feelings were randomly shuffled across the same Readiness scores.
-    public let expectedByChance: Double
-    /// True only when both feelings and scores span more than one band and observed matches beat shuffled order.
-    public let beatsChance: Bool
+    /// Exact expected matches if the same feelings were paired at random across the same Readiness scores.
+    let expectedByChance: Double
+    /// True only when both feelings and scores span more than one band and observed matches beat chance by `minChanceLift`.
+    let beatsChance: Bool
     public let summaryLine: String
 
     public static func evaluate(log: MorningCheckInLog, readinessByDay: [String: Int]) -> CheckInAgreement? {
@@ -202,15 +202,17 @@ public struct CheckInAgreement: Equatable, Sendable {
         ) / Double(total)
         let feelingVariety = feelingBands.filter { $0 > 0 }.count >= 2
         let scoreVariety = scoreBands.filter { $0 > 0 }.count >= 2
-        let beats = feelingVariety && scoreVariety && (Double(matched) - expected >= minChanceLift)
-        let chanceRounded = Int(expected.rounded())
+        let delta = Double(matched) - expected
+        let beats = feelingVariety && scoreVariety && (delta >= minChanceLift)
         let summary: String
-        if beats {
-            summary = "Your Readiness lined up with how you felt on \(matched) of \(total) mornings (shuffled days: about \(chanceRounded))."
-        } else if !feelingVariety || !scoreVariety {
+        if !feelingVariety || !scoreVariety {
             summary = "Readiness lined up on \(matched) of \(total) mornings, though your scores or check-ins stayed in one band so far."
+        } else if beats {
+            summary = "Readiness lined up with how you felt on \(matched) of \(total) mornings."
+        } else if delta <= -minChanceLift {
+            summary = "Readiness lined up on \(matched) of \(total) mornings, fewer than chance alone: how you felt often went the other way from the score."
         } else {
-            summary = "Readiness lined up on \(matched) of \(total) mornings, close to shuffled days (about \(chanceRounded))."
+            summary = "Readiness lined up on \(matched) of \(total) mornings. This could be chance: your good and low mornings scored about the same."
         }
         return CheckInAgreement(
             matchedDays: matched,

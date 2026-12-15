@@ -55,11 +55,10 @@ public enum OvernightChange {
     ///     days before `day` count, by date and before missing ones are dropped (as `UsualComparison`), so
     ///     a gap never pulls in an older night.
     public static func sentence(day: String, asleepMinutes: Int?, nights: [Night], restingHR: Reading,
-                                hrv: Reading, temperature: Reading, weekInRange: Bool? = nil) -> String? {
+                                hrv: Reading, temperature: Reading) -> String? {
         var parts: [String] = []
         if let line = sleepLine(day: day, asleepMinutes: asleepMinutes, nights: nights) { parts.append(line) }
-        if let line = readingLine(restingHR: restingHR, hrv: hrv, temperature: temperature,
-                                  weekInRange: weekInRange) { parts.append(line) }
+        if let line = readingLine(restingHR: restingHR, hrv: hrv, temperature: temperature) { parts.append(line) }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
@@ -90,10 +89,7 @@ public enum OvernightChange {
     /// skin temperature, in that order; those above and those below are both named). When HRV moves in
     /// the same numeric direction as resting heart rate or skin temperature (opposite physiological
     /// directions), HRV gets its own sentence so opposite signals are never merged into one clause.
-    /// When `weekInRange` is true and a reading is outside last night's usual range, appends a concise
-    /// note that the 7-night average stays in range.
-    static func readingLine(restingHR: Reading, hrv: Reading, temperature: Reading,
-                            weekInRange: Bool? = nil) -> String? {
+    static func readingLine(restingHR: Reading, hrv: Reading, temperature: Reading) -> String? {
         let thermalHR: [(name: String, place: Reading.Place?)] = [
             ("resting heart rate", restingHR.place), ("skin temperature", temperature.place),
         ]
@@ -110,19 +106,18 @@ public enum OvernightChange {
         let anyOutside = !strainAbove.isEmpty || !strainBelow.isEmpty || hrvOutside
 
         if anyOutside {
-            let line: String
             if !hrvOutside {
-                line = directionClause(above: strainAbove, below: strainBelow)
+                return directionClause(above: strainAbove, below: strainBelow)
             } else if strainAbove.isEmpty && strainBelow.isEmpty {
-                line = hrvPlace == .above
+                return hrvPlace == .above
                     ? "Your HRV was above your usual range."
                     : "Your HRV was below your usual range."
             } else if hrvPlace == .below && !strainAbove.isEmpty && strainBelow.isEmpty {
                 // Classic strain pattern: HR/temp above and HRV below.
-                line = directionClause(above: strainAbove, below: ["HRV"])
+                return directionClause(above: strainAbove, below: ["HRV"])
             } else if hrvPlace == .above && !strainBelow.isEmpty && strainAbove.isEmpty {
                 // Classic recovery pattern: HRV above and HR/temp below.
-                line = directionClause(above: ["HRV"], below: strainBelow)
+                return directionClause(above: ["HRV"], below: strainBelow)
             } else {
                 // HRV shares a numeric direction (above or below) with HR or skin temperature:
                 // keep them in separate sentences so opposite physiological signals are not conflated.
@@ -130,12 +125,8 @@ public enum OvernightChange {
                 let second = hrvPlace == .above
                     ? "Your HRV was also above its usual range."
                     : "Your HRV was also below its usual range."
-                line = "\(first) \(second)"
+                return "\(first) \(second)"
             }
-            if weekInRange == true {
-                return "\(line) Your 7-night average stays in range."
-            }
-            return line
         }
 
         if let side = known.first(where: { $0.name != "skin temperature" && ($0.place == .lowSide || $0.place == .highSide) }) {

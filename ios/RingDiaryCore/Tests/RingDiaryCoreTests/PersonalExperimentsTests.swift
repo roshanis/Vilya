@@ -4,7 +4,7 @@ import XCTest
 
 final class PersonalExperimentsTests: XCTestCase {
     private func makeDay(_ offset: Int) -> String {
-        // 2026-10-01 is day 0
+        // 2026-10-01 is Thursday (IsoDay.weekday == 3: Mon=0...Sun=6)
         let base = IsoDay.days("2026-10-01")!
         return IsoDay.iso(base + offset)!
     }
@@ -162,7 +162,7 @@ final class PersonalExperimentsTests: XCTestCase {
     }
 
     func testWeekendSkewSimpsonsParadoxIsFlaggedAndNeverCalledClear() {
-        // Reproduces a 28-day weekend confounding scenario:
+        // Reproduces a 28-day weekend confounding scenario with overlap:
         // Within weekdays: 7h 00m (420 min) with or without morning walk (0 difference).
         // Within weekends: 8h 20m (500 min) with or without morning walk (0 difference).
         // Walks are clustered on weekends (7 of 8 weekend nights + 3 of 20 weekday nights = 10 tagged, 18 other),
@@ -207,7 +207,8 @@ final class PersonalExperimentsTests: XCTestCase {
         XCTAssertEqual(outcome.inBed?.matchedDifference, 0)
         XCTAssertEqual(outcome.inBed?.direction, .notClear)
         XCTAssertTrue(outcome.summaryLine.contains("mostly on weekends"), outcome.summaryLine)
-        XCTAssertTrue(outcome.detailNote.contains("Comparing similar days"), outcome.detailNote)
+        XCTAssertTrue(outcome.detailNote.contains("Most morning walk days fell on weekends."), outcome.detailNote)
+        XCTAssertTrue(outcome.detailNote.contains("Comparing similar days shows little difference"), outcome.detailNote)
         XCTAssertFalse(outcome.summaryLine.contains("\u{2014}"))
         XCTAssertFalse(outcome.detailNote.contains("\u{2014}"))
     }
@@ -251,5 +252,227 @@ final class PersonalExperimentsTests: XCTestCase {
         XCTAssertEqual(outcome.confidence, .clear)
         XCTAssertEqual(outcome.inBed?.direction, .higher)
         XCTAssertEqual(outcome.inBed?.matchedDifference, 45)
+    }
+
+    func testWakeDayStratificationPreservesMorningWalkPlus30mCounterexample() {
+        // Antigravity #1 counterexample: 28-day morningWalk experiment with a genuine +30m effect.
+        // Case A: Walks tagged on 3 Saturdays, 4 Sundays, and 3 Wednesdays (70% weekend tag-days,
+        // but wake days are 3 Sun, 4 Mon, 3 Thu -> 30% weekend wake-days vs 27.8% in other nights).
+        // Old tagDayIsWeekend check falsely saw a negative tag-weekend difference and marked it confounded.
+        let start = makeDay(0)
+        let exp = PersonalExperiment(tag: .morningWalk, startDay: start, targetDays: 28)
+
+        var tagDays: [String: [String]] = [:]
+        var tagNights: [TagComparison.Night] = []
+        var satTags = 0, sunTags = 0, wedTags = 0
+        for i in 0..<28 {
+            let day = makeDay(i)
+            let wakeDay = makeDay(i + 1)
+            let tagWD = IsoDay.weekday(day)! // Mon=0 ... Fri=4, Sat=5, Sun=6
+            let hasWalk: Bool
+            if tagWD == 5 && satTags < 3 {
+                hasWalk = true; satTags += 1
+            } else if tagWD == 6 && sunTags < 4 {
+                hasWalk = true; sunTags += 1
+            } else if tagWD == 2 && wedTags < 3 {
+                hasWalk = true; wedTags += 1
+            } else {
+                hasWalk = false
+            }
+            tagDays[day] = hasWalk ? [TagKind.morningWalk.rawValue] : [DayTagLog.nothing]
+            let wakeIsWeekend = StepPaceComparison.isWeekend(wakeDay)
+            let base = wakeIsWeekend ? 500 : 420
+            tagNights.append(TagComparison.Night(day: wakeDay, inBedMinutes: base + (hasWalk ? 30 : 0), restingHR: 56))
+        }
+
+        let tagOutcome = ExperimentEvaluator.evaluate(
+            exp,
+            log: DayTagLog(days: tagDays),
+            nights: tagNights,
+            today: makeDay(28),
+            lastNightIn: true
+        )
+        XCTAssertEqual(tagOutcome.taggedNights, 10)
+        XCTAssertEqual(tagOutcome.otherNights, 18)
+        XCTAssertFalse(tagOutcome.dayTypeConfounded)
+        XCTAssertEqual(tagOutcome.confidence, .clear)
+        XCTAssertEqual(tagOutcome.inBed?.direction, .higher)
+        XCTAssertEqual(tagOutcome.inBed?.matchedDifference, 30)
+
+        // Case B: Wake days themselves are 3 Saturdays, 4 Sundays, and 3 Wednesdays (70% weekend wake-days)
+        // with the same genuine +30m effect on every walk night (even against a +120m weekend sleep-in).
+        var wakeDaysMap: [String: [String]] = [:]
+        var wakeNights: [TagComparison.Night] = []
+        var satWake = 0, sunWake = 0, wedWake = 0
+        for i in 0..<28 {
+            let day = makeDay(i)
+            let wakeDay = makeDay(i + 1)
+            let wakeWD = IsoDay.weekday(wakeDay)!
+            let hasWalk: Bool
+            if wakeWD == 5 && satWake < 3 {
+                hasWalk = true; satWake += 1
+            } else if wakeWD == 6 && sunWake < 4 {
+                hasWalk = true; sunWake += 1
+            } else if wakeWD == 2 && wedWake < 3 {
+                hasWalk = true; wedWake += 1
+            } else {
+                hasWalk = false
+            }
+            wakeDaysMap[day] = hasWalk ? [TagKind.morningWalk.rawValue] : [DayTagLog.nothing]
+            let wakeIsWeekend = StepPaceComparison.isWeekend(wakeDay)
+            let base = wakeIsWeekend ? 540 : 420
+            wakeNights.append(TagComparison.Night(day: wakeDay, inBedMinutes: base + (hasWalk ? 30 : 0), restingHR: 56))
+        }
+
+        let wakeOutcome = ExperimentEvaluator.evaluate(
+            exp,
+            log: DayTagLog(days: wakeDaysMap),
+            nights: wakeNights,
+            today: makeDay(28),
+            lastNightIn: true
+        )
+        XCTAssertEqual(wakeOutcome.taggedNights, 10)
+        XCTAssertEqual(wakeOutcome.otherNights, 18)
+        XCTAssertFalse(wakeOutcome.dayTypeConfounded)
+        XCTAssertEqual(wakeOutcome.confidence, .clear)
+        XCTAssertEqual(wakeOutcome.inBed?.direction, .higher)
+        XCTAssertEqual(wakeOutcome.inBed?.matchedDifference, 30)
+    }
+
+    func testDisjointWeekdayWeekendGroupsSayTooFewSimilarDaysAndNeverAttributeToDayOfWeek() {
+        // Codex #2: All 8 weekend wake nights have alcohol (500m, RHR 60) and all 20 weekday wake nights
+        // do not (420m, RHR 56) -> zero within-stratum overlap (matchedDifference == nil).
+        let start = makeDay(0)
+        let exp = PersonalExperiment(tag: .alcohol, startDay: start, targetDays: 28)
+
+        var days: [String: [String]] = [:]
+        var nights: [TagComparison.Night] = []
+        for i in 0..<28 {
+            let day = makeDay(i)
+            let wakeDay = makeDay(i + 1)
+            let isWeekend = StepPaceComparison.isWeekend(wakeDay)
+            days[day] = isWeekend ? [TagKind.alcohol.rawValue] : [DayTagLog.nothing]
+            nights.append(TagComparison.Night(
+                day: wakeDay,
+                inBedMinutes: isWeekend ? 500 : 420,
+                restingHR: isWeekend ? 60 : 56
+            ))
+        }
+
+        let outcome = ExperimentEvaluator.evaluate(
+            exp,
+            log: DayTagLog(days: days),
+            nights: nights,
+            today: makeDay(28),
+            lastNightIn: true
+        )
+        XCTAssertEqual(outcome.taggedNights, 8)
+        XCTAssertEqual(outcome.otherNights, 20)
+        XCTAssertTrue(outcome.dayTypeConfounded)
+        XCTAssertEqual(outcome.confidence, .moderate)
+        XCTAssertNil(outcome.inBed?.matchedDifference)
+        XCTAssertNil(outcome.restingHR?.matchedDifference)
+        XCTAssertTrue(outcome.detailNote.contains("different parts of the week"), outcome.detailNote)
+        XCTAssertTrue(outcome.detailNote.contains("too few similar days to compare yet"), outcome.detailNote)
+        XCTAssertFalse(outcome.detailNote.lowercased().contains("comparing similar days shows"), outcome.detailNote)
+        XCTAssertFalse(outcome.detailNote.lowercased().contains("mostly explained by day of week"), outcome.detailNote)
+        XCTAssertFalse(outcome.summaryLine.contains("\u{2014}"))
+        XCTAssertFalse(outcome.detailNote.contains("\u{2014}"))
+    }
+
+    func testMinorityWeekendSkewNeverClaimsMostlyOnWeekends() {
+        // pTagged = 4/10 = 0.40 <= 0.5 (only 4 weekend wake nights out of 10 tagged nights),
+        // while all 14 logged untagged nights are weekdays (pOther = 0.0, skew = 0.40 >= 0.25;
+        // the remaining 4 weekend days were left unlogged).
+        let start = makeDay(0)
+        let exp = PersonalExperiment(tag: .morningWalk, startDay: start, targetDays: 28)
+
+        var days: [String: [String]] = [:]
+        var nights: [TagComparison.Night] = []
+        var weekendTagged = 0
+        var weekdayTagged = 0
+        for i in 0..<28 {
+            let day = makeDay(i)
+            let wakeDay = makeDay(i + 1)
+            let isWeekend = StepPaceComparison.isWeekend(wakeDay)
+            if isWeekend {
+                if weekendTagged < 4 {
+                    weekendTagged += 1
+                    days[day] = [TagKind.morningWalk.rawValue]
+                }
+                // remaining 4 weekend days left unlogged so pOther == 0
+            } else {
+                if weekdayTagged < 6 {
+                    weekdayTagged += 1
+                    days[day] = [TagKind.morningWalk.rawValue]
+                } else {
+                    days[day] = [DayTagLog.nothing]
+                }
+            }
+            nights.append(TagComparison.Night(day: wakeDay, inBedMinutes: isWeekend ? 520 : 420, restingHR: 56))
+        }
+
+        let outcome = ExperimentEvaluator.evaluate(
+            exp,
+            log: DayTagLog(days: days),
+            nights: nights,
+            today: makeDay(28),
+            lastNightIn: true
+        )
+        XCTAssertEqual(outcome.taggedNights, 10)
+        XCTAssertEqual(outcome.otherNights, 14)
+        XCTAssertTrue(outcome.dayTypeConfounded)
+        XCTAssertEqual(outcome.inBed?.matchedDifference, 0)
+        XCTAssertTrue(outcome.summaryLine.contains("more often on weekends than your other days"), outcome.summaryLine)
+        XCTAssertFalse(outcome.summaryLine.lowercased().contains("mostly on weekends"), outcome.summaryLine)
+        XCTAssertTrue(outcome.detailNote.contains("Morning walk fell more often on weekends than your other days."), outcome.detailNote)
+        XCTAssertFalse(outcome.detailNote.contains("Most "), outcome.detailNote)
+    }
+
+    func testRestingHROnlyConfoundingScopesNoteToRestingHRWithoutContradictingInBed() {
+        // Time in bed has a genuine +45m effect on both weekdays and weekends (unconfounded),
+        // while resting heart rate differs only by weekday (58 bpm) vs weekend (54 bpm) with 0 matched effect.
+        let start = makeDay(0)
+        let exp = PersonalExperiment(tag: .morningWalk, startDay: start, targetDays: 28)
+
+        var days: [String: [String]] = [:]
+        var nights: [TagComparison.Night] = []
+        var weekendWalks = 0
+        var weekdayWalks = 0
+        for i in 0..<28 {
+            let day = makeDay(i)
+            let wakeDay = makeDay(i + 1)
+            let isWeekend = StepPaceComparison.isWeekend(wakeDay)
+            let hasWalk: Bool
+            if isWeekend {
+                hasWalk = weekendWalks < 7
+                if hasWalk { weekendWalks += 1 }
+            } else {
+                hasWalk = weekdayWalks < 3
+                if hasWalk { weekdayWalks += 1 }
+            }
+            days[day] = hasWalk ? [TagKind.morningWalk.rawValue] : [DayTagLog.nothing]
+            let baseSleep = isWeekend ? 500 : 420
+            let rhr: Double = isWeekend ? 54 : 58
+            nights.append(TagComparison.Night(day: wakeDay, inBedMinutes: baseSleep + (hasWalk ? 45 : 0), restingHR: rhr))
+        }
+
+        let outcome = ExperimentEvaluator.evaluate(
+            exp,
+            log: DayTagLog(days: days),
+            nights: nights,
+            today: makeDay(28),
+            lastNightIn: true
+        )
+        XCTAssertEqual(outcome.inBed?.dayTypeConfounded, false)
+        XCTAssertEqual(outcome.inBed?.direction, .higher)
+        XCTAssertEqual(outcome.restingHR?.dayTypeConfounded, true)
+        XCTAssertEqual(outcome.restingHR?.matchedDifference, 0)
+        XCTAssertTrue(outcome.dayTypeConfounded)
+        XCTAssertEqual(outcome.confidence, .moderate)
+        XCTAssertTrue(outcome.summaryLine.contains("more time in bed"), outcome.summaryLine)
+        XCTAssertTrue(outcome.detailNote.contains("Comparing similar days shows little difference in resting heart rate"), outcome.detailNote)
+        XCTAssertFalse(outcome.summaryLine.contains("\u{2014}"))
+        XCTAssertFalse(outcome.detailNote.contains("\u{2014}"))
     }
 }

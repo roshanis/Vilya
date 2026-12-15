@@ -39,8 +39,9 @@ final class MorningCheckInTests: XCTestCase {
         XCTAssertEqual(agreement.totalPairedDays, 14)
         XCTAssertTrue(agreement.beatsChance)
         XCTAssertLessThan(agreement.expectedByChance, 10.0)
-        XCTAssertTrue(agreement.summaryLine.hasPrefix("Your Readiness lined up with how you felt on 12 of 14 mornings"), agreement.summaryLine)
+        XCTAssertEqual(agreement.summaryLine, "Readiness lined up with how you felt on 12 of 14 mornings.")
         XCTAssertFalse(agreement.summaryLine.lowercased().contains("accura"))
+        XCTAssertFalse(agreement.summaryLine.lowercased().contains("shuffled"))
         XCTAssertFalse(agreement.summaryLine.contains("\u{2014}"))
 
         // Under 14 paired days returns nil
@@ -72,7 +73,7 @@ final class MorningCheckInTests: XCTestCase {
         XCTAssertFalse(MorningFeeling.low.aligns(with: 76))
     }
 
-    func testConstantOkayTappingDoesNotBeatShuffledChance() throws {
+    func testConstantOkayTappingDoesNotBeatChance() throws {
         var log = MorningCheckInLog()
         var scores: [String: Int] = [:]
         for d in 1...14 {
@@ -85,13 +86,14 @@ final class MorningCheckInTests: XCTestCase {
         XCTAssertEqual(agreement.expectedByChance, 10.0, accuracy: 0.001)
         XCTAssertFalse(agreement.beatsChance)
         XCTAssertTrue(agreement.summaryLine.contains("one band"), agreement.summaryLine)
+        XCTAssertFalse(agreement.summaryLine.lowercased().contains("shuffled"))
         XCTAssertFalse(agreement.summaryLine.contains("\u{2014}"))
     }
 
-    func testUncorrelatedAnswersDoNotBeatShuffledChance() throws {
+    func testUncorrelatedAnswersAroundChanceSayCouldBeChance() throws {
         var log = MorningCheckInLog()
         var scores: [String: Int] = [:]
-        // 7 Fair scores + 7 Good scores; alternating Okay/Good so matches equal exact chance (7 of 14).
+        // 7 Fair scores + 7 Good scores; alternating Okay/Good so matches stay near chance (6 vs 7.0 expected).
         for d in 1...14 {
             let iso = String(format: "2026-11-%02d", d)
             log.select(d % 2 == 0 ? .okay : .good, on: iso)
@@ -101,7 +103,38 @@ final class MorningCheckInTests: XCTestCase {
         XCTAssertEqual(agreement.matchedDays, 6)
         XCTAssertEqual(agreement.expectedByChance, 7.0, accuracy: 0.001)
         XCTAssertFalse(agreement.beatsChance)
-        XCTAssertTrue(agreement.summaryLine.contains("close to shuffled days"), agreement.summaryLine)
+        XCTAssertTrue(agreement.summaryLine.contains("This could be chance"), agreement.summaryLine)
+        XCTAssertFalse(agreement.summaryLine.lowercased().contains("shuffled"), agreement.summaryLine)
+        XCTAssertFalse(agreement.summaryLine.contains("\u{2014}"), agreement.summaryLine)
+    }
+
+    func testReversedCheckInsAreBelowChanceAndNeverCalledCloseOrSame() throws {
+        // Codex reversed case: 7 Low ("Poor") mornings paired with Readiness 90,
+        // and 7 Great mornings paired with Readiness 45 -> 0 of 14 matched (expected 7.0).
+        var log = MorningCheckInLog()
+        var scores: [String: Int] = [:]
+        for d in 1...14 {
+            let iso = String(format: "2026-11-%02d", d)
+            if d <= 7 {
+                log.select(.low, on: iso)
+                scores[iso] = 90
+            } else {
+                log.select(.great, on: iso)
+                scores[iso] = 45
+            }
+        }
+        let agreement = try XCTUnwrap(CheckInAgreement.evaluate(log: log, readinessByDay: scores))
+        XCTAssertEqual(agreement.matchedDays, 0)
+        XCTAssertEqual(agreement.totalPairedDays, 14)
+        XCTAssertEqual(agreement.expectedByChance, 7.0, accuracy: 0.001)
+        XCTAssertFalse(agreement.beatsChance)
+        XCTAssertTrue(agreement.summaryLine.contains("0 of 14 mornings"), agreement.summaryLine)
+        XCTAssertTrue(agreement.summaryLine.contains("fewer than chance alone"), agreement.summaryLine)
+        XCTAssertTrue(agreement.summaryLine.contains("went the other way"), agreement.summaryLine)
+        XCTAssertFalse(agreement.summaryLine.lowercased().contains("about the same"), agreement.summaryLine)
+        XCTAssertFalse(agreement.summaryLine.lowercased().contains("close"), agreement.summaryLine)
+        XCTAssertFalse(agreement.summaryLine.lowercased().contains("shuffled"), agreement.summaryLine)
+        XCTAssertFalse(agreement.summaryLine.contains("\u{2014}"), agreement.summaryLine)
     }
 
     func testPoorIsTheLowestFace() {

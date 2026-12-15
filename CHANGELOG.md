@@ -6,7 +6,9 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Changed
 
-- Honest personal intelligence guards (`PersonalExperiments.swift`, `MorningCheckIn.swift`, `OvernightChange.swift`): Morning check-in now uses the same `< 70`, `70 to 84`, and `85+` bands as Readiness and compares matches against chance; Personal experiments check for weekday/weekend skew before calling a difference clear; Overnight change keeps opposite body signals in separate sentences. No score formulas, ring commands, or Promises changed.
+- Morning check-in now uses the same `<70`, `70 to 84`, and `85+` bands as Readiness (so a 70 to 84 morning no longer counts as matching both Okay and Good) and checks the 14-morning match count against chance in plain wellness words: distinguishing clear alignment, overlap that could be chance, mornings where how you felt often went the other way from the score, and check-ins or scores that stayed in one band (`MorningCheckIn.swift`, `docs/SCORES.md`).
+- Personal experiments on Trends now check for weekday/weekend wake-day skew before calling a difference a "Clear sample": separating non-overlapping parts of the week ("too few similar days to compare yet") from overlapping days where the difference shrinks on similar days, avoiding "Most" when half or fewer of tagged nights fell on that part of the week, and naming resting heart rate explicitly when only resting heart rate is affected (`PersonalExperiments.swift`, `docs/SCORES.md`).
+- Today's overnight change sentence now keeps HRV in its own sentence when it moves outside its usual range in the same numeric direction as resting heart rate or skin temperature, so opposite body signals are not combined into one clause (`OvernightChange.swift`). No score formulas, ring commands, or Promises changed.
 
 ## 0.3.0 - 2026-12-15
 
