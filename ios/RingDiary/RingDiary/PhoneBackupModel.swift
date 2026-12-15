@@ -45,7 +45,7 @@ final class PhoneBackupModel: ObservableObject {
         if ProcessInfo.processInfo.environment["RING_DIARY_DEMO_FILE"] != nil {
             isDemo = true
             state = PhoneBackupState()
-            folderName = "Roshi Ring Backups"
+            folderName = "Raavu Backups"
             lastBackupAt = Calendar.current.date(bySettingHour: 7, minute: 45, second: 0, of: Date())
             return
         }
@@ -54,7 +54,7 @@ final class PhoneBackupModel: ObservableObject {
         lastBackupAt = state.lastBackupAt
         // Once per launch, before any backup or Mac import can start: copies of the ring data left in the
         // app's temporary folder by one that was stopped midway.
-        TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)
+        TempCopiesOnDisk.removeAtLaunch()
     }
 
     var hasFolder: Bool { folderName != nil }
@@ -69,7 +69,7 @@ final class PhoneBackupModel: ObservableObject {
 
     private var written: [WrittenCopy] {
         state.written.map {
-            WrittenCopy(folder: $0.folder, day: $0.day, bytes: $0.bytes, contentSHA256: $0.contentSHA256)
+            WrittenCopy(folder: $0.folder, day: $0.day, bytes: $0.bytes, contentSHA256: $0.contentSHA256, fileSHA256: $0.fileSHA256)
         }
     }
 
@@ -266,7 +266,7 @@ final class PhoneBackupModel: ObservableObject {
             switch saved.result {
             case .success(let s):
                 let entry = PhoneBackupState.Copy(folder: s.written.folder, day: s.written.day,
-                                                  bytes: s.written.bytes, contentSHA256: s.written.contentSHA256)
+                                                  bytes: s.written.bytes, contentSHA256: s.written.contentSHA256, fileSHA256: s.written.fileSHA256)
                 keep(state.recordingSuccess(at: Date(), day: s.written.day, copy: entry))
                 isSaving = false
             case .failure(let p):

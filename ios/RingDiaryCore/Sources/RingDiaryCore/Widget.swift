@@ -30,6 +30,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Yesterday's and today's rows by the phone's clock at writing, oldest first, or, when no read
     /// worked, those of `previous` (`make`). A day without a row is left out.
     public var days: [Day]
+    /// True while Privacy mode is on in the app (promise P2): then `days` is empty, so the entry holds no
+    /// score at all, and the widget draws its placeholder. Nil (left out of the file) otherwise, so an entry
+    /// written before this field existed reads the same.
+    public var readingsHidden: Bool?
 
     public struct Day: Codable, Equatable, Sendable {
         /// The ring's wall-clock day, "2026-11-19".
@@ -68,12 +72,13 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         case lastFullSync = "last_full_sync"
         case appExpires = "app_expires"
         case nightEnd = "night_end"
+        case readingsHidden = "readings_hidden"
     }
 
     /// Every date is cut to whole seconds, as the file holds them, so a snapshot compares equal to the
     /// same snapshot read back from the file.
     init(writtenAt: Date, ringChosen: Bool, wakeMinute: Int, lastSync: Date?, lastFullSync: Date?,
-         appExpires: Date?, nightEnd: Date?, days: [Day]) {
+         appExpires: Date?, nightEnd: Date?, days: [Day], readingsHidden: Bool? = nil) {
         self.schema = WidgetSnapshot.supportedSchema
         self.kind = WidgetSnapshot.kindName
         self.writtenAt = WidgetDays.wholeSeconds(writtenAt)
@@ -84,6 +89,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.appExpires = appExpires.map(WidgetDays.wholeSeconds)
         self.nightEnd = nightEnd.map(WidgetDays.wholeSeconds)
         self.days = days
+        self.readingsHidden = readingsHidden == true ? true : nil
     }
 
     /// Today's and yesterday's rows of the phone's summary, and the sync facts. `read` is false when no
@@ -92,10 +98,16 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// `previous`, `days` is empty. With `read` true and no summary, `days` is empty: the phone has
     /// nothing. `calibrationNights` is `todayReadinessNights` clamped to 0...3, on today's row only and
     /// only while it calibrates. "Today" and "yesterday" are the days of `now` in `calendar`.
+    /// With `readingsHidden` (Privacy mode on, promise P2) `days` is empty and the entry says so.
     public static func make(summary: TodaySummary?, todayReadinessNights: Int?, nightEnd: Date?, read: Bool,
                             ringChosen: Bool, wakeMinute: Int, lastSync: Date?, lastFullSync: Date?,
                             appExpires: Date?, previous: WidgetSnapshot?,
-                            now: Date, calendar: Calendar) -> WidgetSnapshot {
+                            now: Date, calendar: Calendar, readingsHidden: Bool = false) -> WidgetSnapshot {
+        if readingsHidden {
+            return WidgetSnapshot(writtenAt: now, ringChosen: ringChosen, wakeMinute: wakeMinute, lastSync: lastSync,
+                                  lastFullSync: lastFullSync, appExpires: appExpires, nightEnd: nil, days: [],
+                                  readingsHidden: true)
+        }
         let today = WidgetDays.day(of: now, calendar: calendar)
         let yesterday = WidgetDays.dayBefore(today)
         let days: [Day]
@@ -363,7 +375,7 @@ public enum WidgetDisplay {
 public enum WidgetWording {
     public static let galleryName = "Readiness and Sleep"
     public static let galleryDescription = "Today's Readiness and Sleep from your ring."
-    public static let appName = "Roshi Ring"
+    public static let appName = "Raavu"
     public static let readinessName = "Readiness"
     public static let sleepName = "Sleep"
     /// A missing score, as the app's score ring draws it: an en dash.
@@ -431,7 +443,7 @@ public enum WidgetWording {
     public static func lines(_ state: WidgetState, locale: Locale) -> [String] {
         switch state {
         case .openApp:
-            return ["Open Roshi Ring to show your scores here"]
+            return ["Open Raavu to show your scores here"]
         case .noRing:
             return ["Scores appear here once this phone syncs your ring"]
         case .scores:
@@ -442,7 +454,7 @@ public enum WidgetWording {
             return ["Last night isn't in yet", "Tap to load it"]
         case .stale(let day):
             return ["Not synced since " + DashboardWording.longDay(day, locale: locale),
-                    "Open Roshi Ring with your ring nearby"]
+                    "Open Raavu with your ring nearby"]
         }
     }
 
@@ -458,7 +470,7 @@ public enum WidgetWording {
         }
     }
 
-    /// The VoiceOver text for the whole widget, one sentence per part: "Roshi Ring.", then for scores the
+    /// The VoiceOver text for the whole widget, one sentence per part: "Raavu.", then for scores the
     /// header, Readiness, Sleep and the footer line it would show with no expiry, passing over the
     /// calibration line; for any other state its lines; then the expiry line, if any.
     public static func spoken(_ state: WidgetState, _ expiry: WidgetExpiry?,
@@ -505,7 +517,10 @@ public enum WidgetShare {
     /// How long the widget waits before reading again when the keychain refuses its read because the phone
     /// has not been unlocked since it restarted: 15 minutes.
     public static let lockedRetry: TimeInterval = 15 * 60
-    public static let urlScheme = "roshiring"
+    public static let urlScheme = "raavu"
+    /// The scheme the widget used before the app was called Raavu. A widget already on the Home Screen keeps
+    /// its old link until WidgetKit reloads it, so a tap on it still opens the requested day.
+    public static let legacyURLSchemes: Set<String> = ["roshiring"]
     static let todayHost = "today"
     static let dayItem = "day"
 
@@ -526,7 +541,7 @@ public enum WidgetShare {
         }
     }
 
-    /// "roshiring://today", or "roshiring://today?day=2026-11-18" for a day the tile shows. A `day` that
+    /// "raavu://today", or "raavu://today?day=2026-11-18" for a day the tile shows. A `day` that
     /// is not a "yyyy-MM-dd" date is left out.
     public static func openURL(day: String?) -> URL {
         var parts = URLComponents()
@@ -536,10 +551,11 @@ public enum WidgetShare {
         return parts.url ?? URL(string: urlScheme + "://" + todayHost)!
     }
 
-    /// Whether `url` is a widget link to Today: the scheme and host of `openURL`, with no path.
+    /// Whether `url` is a widget link to Today: the scheme of `openURL` (or a legacy one) and its host, with no path.
     public static func opensToday(_ url: URL) -> Bool {
-        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        return parts.scheme?.lowercased() == urlScheme && parts.host == todayHost
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = parts.scheme?.lowercased() else { return false }
+        return (scheme == urlScheme || legacyURLSchemes.contains(scheme)) && parts.host == todayHost
             && (parts.path.isEmpty || parts.path == "/")
     }
 

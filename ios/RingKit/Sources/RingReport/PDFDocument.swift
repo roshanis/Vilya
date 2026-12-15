@@ -200,7 +200,7 @@ public enum PDFDocument {
             object(Array("<< /Type /Font /Subtype /Type1 /BaseFont /\(font.baseFont) /Encoding /WinAnsiEncoding >>".utf8))
         }
         object(Array("<< /Title (".utf8) + PDFText.escaped(PDFText.winAnsi(title))
-               + Array(") /Producer (Roshi Ring) /Creator (Roshi Ring) >>".utf8))
+               + Array(") /Producer (Raavu) /Creator (Raavu) >>".utf8))
         for (i, page) in pages.enumerated() {
             let content = firstPage + 2 * i + 1
             object(Array(("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 \(PDFPage.n(page.width)) \(PDFPage.n(page.height))] "

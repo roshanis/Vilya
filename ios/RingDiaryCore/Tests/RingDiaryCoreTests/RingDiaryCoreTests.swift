@@ -22,6 +22,20 @@ private func at(_ text: String, _ tz: TimeZone = chicago) -> Date {
 }
 
 final class TodaySummaryTests: XCTestCase {
+    func test_S1_rejectsOutOfRangeScoresEvenOnAnOlderDay() throws {
+        var summary = try TodaySummary.decode(fixture())
+        for key in [\TodaySummary.Day.sleep, \.readiness, \.activity] {
+            for value in [-1, 101, Int.max] {
+                summary.days[0][keyPath: key] = value
+                XCTAssertThrowsError(try TodaySummary.decode(JSONEncoder().encode(summary)))
+            }
+            for value in [0, 100, nil] as [Int?] {
+                summary.days[0][keyPath: key] = value
+                XCTAssertEqual(try TodaySummary.decode(JSONEncoder().encode(summary)), summary)
+            }
+        }
+    }
+
     func testDecodesWhatTheMacWrites() throws {
         let s = try TodaySummary.decode(fixture())
         XCTAssertEqual(s.schema, 1)

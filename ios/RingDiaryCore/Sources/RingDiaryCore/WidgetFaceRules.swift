@@ -11,6 +11,10 @@ public struct WidgetMoment: Equatable, Sendable {
     public let state: WidgetState
     public let expiry: WidgetExpiry?
 
+    /// Whether the widget draws its placeholder (empty tracks, no numbers) for `snapshot`: while Privacy mode
+    /// is on in the app (promise P2).
+    public static func placeholder(for snapshot: WidgetSnapshot?) -> Bool { snapshot?.readingsHidden == true }
+
     public init(date: Date, state: WidgetState, expiry: WidgetExpiry?) {
         self.date = date
         self.state = state
@@ -286,4 +290,47 @@ public enum WidgetSamples {
         let page = Page(size: size, index: number - 1)
         return pages(size).contains(page) ? page : nil
     }
+}
+
+/// How the app stores a new widget entry (`WidgetPublisher`), with the keychain calls passed in so the rule
+/// can be tested without a keychain.
+public enum WidgetWrite {
+    public enum Outcome: Equatable, Sendable {
+        /// Nothing changed, so nothing was written.
+        case unchanged
+        /// The new entry is stored.
+        case written
+        /// The write failed and the old entry stays (it holds nothing Privacy mode hides).
+        case keptOld
+        /// Privacy mode (P2): the hidden entry could not be written, so the old entry, which may hold scores,
+        /// was removed instead. With no entry the widget shows no numbers and asks to open the app.
+        case removed
+        /// The hidden entry could not be written and the old one could not be removed either.
+        case failed
+    }
+
+    public static func publish(_ snapshot: WidgetSnapshot, previous: WidgetSnapshot?,
+                               write: (Data) -> Bool, remove: () -> Bool) -> Outcome {
+        guard snapshot.differs(from: previous) else { return .unchanged }
+        if let data = try? snapshot.encoded(), write(data) { return .written }
+        guard snapshot.readingsHidden == true else { return .keptOld }
+        return remove() ? .removed : .failed
+    }
+
+    /// Whether the app should try the write again the next time it comes to the front: a hidden entry that
+    /// is not confirmed in place.
+    public static func retryOnForeground(_ outcome: Outcome) -> Bool {
+        outcome == .removed || outcome == .failed
+    }
+
+    /// Whether the Ring tab warns, under the Privacy mode switch, that the widget may still show the old scores:
+    /// only when the hidden entry could neither be written nor the old one removed. A later publish clears it
+    /// once the hidden entry is confirmed (`unchanged` against a hidden entry, `written`) or the old one is
+    /// gone (`removed`). The app's own covers stay on whatever this says.
+    public static func widgetMayShowOldScores(_ outcome: Outcome) -> Bool { outcome == .failed }
+
+    /// The warning's words (no number in them).
+    public static let oldScoresWarning =
+        "The widget could not be updated, so it may still show your earlier scores. "
+        + "The app will try again when you next open it. You can also remove the widget from the Home Screen."
 }

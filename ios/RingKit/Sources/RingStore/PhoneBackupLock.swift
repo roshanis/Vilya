@@ -148,7 +148,9 @@ extension BackupLock {
     /// is for the caller to remove; only the locked one is ever put into the backups folder.
     public static func lockCopy(_ copy: PhoneBackupCopy, key: Data, sealer: BackupSealer) throws -> PhoneBackupCopy {
         let plain = try Data(contentsOf: URL(fileURLWithPath: copy.path))
-        guard Int64(plain.count) == copy.bytes else { throw BackupLockError.damaged }
+        guard Int64(plain.count) == copy.bytes, RingSHA256.hex(plain) == copy.sha256 else {
+            throw BackupLockError.damaged
+        }
         let locked = try lock(plain, key: key, sealer: sealer)
         let path = copy.path + ".locked"
         guard FileManager.default.createFile(atPath: path, contents: locked) else { throw BackupLockError.damaged }

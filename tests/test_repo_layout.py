@@ -32,7 +32,7 @@ def test_no_program_is_loose_at_the_top_level():
 def test_python_is_in_mac_and_shell_is_in_scripts():
     assert sorted(p.suffix for p in MAC.iterdir() if p.is_file() and p.suffix in (".sh", ".c")) == []
     assert sorted(p.name for p in SCRIPTS.iterdir() if p.suffix == ".py") == []
-    for name in ("ring_sync.py", "ring_guard.py", "store.py", "scores.py", "vilya.py", "note_prompt.txt"):
+    for name in ("ring_sync.py", "ring_guard.py", "store.py", "scores.py", "raavu.py", "note_prompt.txt"):
         assert (MAC / name).is_file(), name
     for name in ("ring_sync.sh", "backup_db.sh", "autosync_uninstall.sh"):
         assert (SCRIPTS / name).is_file(), name
@@ -58,17 +58,17 @@ def test_every_path_in_codeowners_exists():
 def test_data_stays_in_the_project_folder():
     """The programs moved one level down; ring.db, the logs and the settings files did not."""
     code = ("import json, sys; sys.path.insert(0, sys.argv[1]); "
-            "import ring_guard, store, ring_pin, note_ai, settings, vilya;"
+            "import ring_guard, store, ring_pin, note_ai, settings, raavu;"
             "print(json.dumps({'tx': str(ring_guard.LOG), 'battery': str(store.LOG_BATTERY_FILE), "
             "'pin': str(ring_pin.PIN_FILE), 'prompt': str(note_ai.PROMPT_FILE), "
-            "'settings': str(settings.SETTINGS_FILE), 'vilya': str(vilya.HERE)}))")
+            "'settings': str(settings.SETTINGS_FILE), 'raavu': str(raavu.HERE)}))")
     done = subprocess.run([sys.executable, "-c", code, str(MAC)], capture_output=True, text=True, cwd="/",
                           timeout=120)
     assert done.returncode == 0, done.stderr
     got = json.loads(done.stdout)
     assert got == {"tx": str(ROOT / "logs" / "ring-tx.log"), "battery": str(ROOT / "archive" / "battery-history.json"),
                    "pin": str(ROOT / "ring-pin.local.json"), "prompt": str(MAC / "note_prompt.txt"),
-                   "settings": str(ROOT / "settings.local.json"), "vilya": str(ROOT)}
+                   "settings": str(ROOT / "settings.local.json"), "raavu": str(ROOT)}
 
 
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="the scripts are zsh")
@@ -95,9 +95,9 @@ def test_each_script_works_from_the_project_folder(name, tmp_path):
 
 
 def test_the_launcher_starts_the_program_in_mac():
-    text = (ROOT / "vilya").read_text(encoding="utf-8")
-    assert '"$HERE/reference/vilya.py"' in text
-    done = subprocess.run([sys.executable, str(MAC / "vilya.py"), "--help"], capture_output=True, text=True,
+    text = (ROOT / "raavu").read_text(encoding="utf-8")
+    assert '"$HERE/reference/raavu.py"' in text
+    done = subprocess.run([sys.executable, str(MAC / "raavu.py"), "--help"], capture_output=True, text=True,
                           cwd="/", timeout=60)
     assert done.returncode == 0 and "sync" in done.stdout and "backup" in done.stdout
 

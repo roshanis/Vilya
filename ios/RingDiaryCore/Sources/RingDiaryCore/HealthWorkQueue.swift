@@ -1,6 +1,6 @@
 import Foundation
 
-/// Which Apple Health work may start, one at a time: an export run, or "Remove what Roshi Ring sent to
+/// Which Apple Health work may start, one at a time: an export run, or "Remove what Raavu sent to
 /// Health". The app keeps one of these on the main thread and asks it before it starts anything, so a run
 /// and a removal never overlap, and no second run starts while one is in progress.
 ///

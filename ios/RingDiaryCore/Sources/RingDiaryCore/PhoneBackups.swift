@@ -16,12 +16,15 @@ public struct PhoneBackupState: Codable, Equatable, Sendable {
         public var day: String
         public var bytes: Int64
         public var contentSHA256: String?
+        /// Digest of the actual file, including any encryption. Absent on older records.
+        public var fileSHA256: String?
 
-        public init(folder: String, day: String, bytes: Int64, contentSHA256: String? = nil) {
+        public init(folder: String, day: String, bytes: Int64, contentSHA256: String? = nil, fileSHA256: String? = nil) {
             self.folder = folder
             self.day = day
             self.bytes = bytes
             self.contentSHA256 = contentSHA256
+            self.fileSHA256 = fileSHA256
         }
     }
 
@@ -180,7 +183,7 @@ public enum PhoneBackupWording {
 
     public static let chooseFolder = "Choose a folder for backups"
     public static let footerOff =
-        "Roshi Ring can keep a copy of this phone's ring history in a folder you choose. Make a new folder in iCloud Drive for it, so the copies are safe if this phone is lost. Each copy is locked first, so only your Apple devices can open it. Nothing is copied until you choose a folder."
+        "Raavu can keep a copy of this phone's ring history in a folder you choose. Make a new folder in iCloud Drive for it, so the copies are safe if this phone is lost. Each copy is locked first, so only your Apple devices can open it. Nothing is copied until you choose a folder."
 
     // MARK: the alert before the folder picker
 
@@ -196,7 +199,7 @@ public enum PhoneBackupWording {
 
     /// The alert's message, with the size of the phone's database now.
     public static func alertMessage(databaseBytes: Int64) -> String {
-        "Roshi Ring will save a copy of this phone's ring history in the folder you choose: once when you choose it, and again each time you tap Back up now. Each copy is about \(megabytes(databaseBytes)) MB. Each copy is locked on this phone before it is saved, with a key kept in your iCloud Keychain, which Apple can't read. A new iPhone signed in to the same Apple account can open the copies. If iCloud Keychain is off, the key stays on this phone only, and the copies can't be opened without it. In iCloud Drive, iCloud uploads the copies to your Apple account, and may use mobile data for it. Make a new folder that only you use: anyone you share the folder with can see the copies."
+        "Raavu will save a copy of this phone's ring history in the folder you choose: once when you choose it, and again each time you tap Back up now. Each copy is about \(megabytes(databaseBytes)) MB. Each copy is locked on this phone before it is saved, with a key kept in your iCloud Keychain, which Apple can't read. A new iPhone signed in to the same Apple account can open the copies. If iCloud Keychain is off, the key stays on this phone only, and the copies can't be opened without it. In iCloud Drive, iCloud uploads the copies to your Apple account, and may use mobile data for it. Make a new folder that only you use: anyone you share the folder with can see the copies."
     }
 
     // MARK: on
@@ -213,7 +216,7 @@ public enum PhoneBackupWording {
     public static let stopConfirm = "Stop backups"
     public static let stopCancel = "Cancel"
     public static let footerOn =
-        "Roshi Ring saves a copy of this phone's ring history in this folder each time you tap Back up now, one file per day. Another backup on the same day takes the place of that day's copy, and only if this phone made it. Roshi Ring never deletes anything in this folder. The copies are locked: only Roshi Ring, with the key in your iCloud Keychain, can open them."
+        "Raavu saves a copy of this phone's ring history in this folder each time you tap Back up now, one file per day. Another backup on the same day takes the place of that day's copy, and only if this phone made it. Raavu never deletes anything in this folder. The copies are locked: only Raavu, with the key in your iCloud Keychain, can open them."
 
     /// "Not yet"; "Today 07:45"; "Yesterday 07:45"; otherwise "17 Nov 07:45" (the day in the order of
     /// `locale`, always a 24-hour time). Days are those of `calendar`.
@@ -273,17 +276,17 @@ public enum PhoneBackupWording {
     public static func problem(_ problem: Problem) -> String {
         switch problem {
         case .noAccess:
-            return "Roshi Ring can't reach your backups folder. Tap Choose another folder and pick it again."
+            return "Raavu can't reach your backups folder. Tap Choose another folder and pick it again."
         case .noAccessPicked:
-            return "Roshi Ring can't reach that folder. Choose the folder again, or make a new one."
+            return "Raavu can't reach that folder. Choose the folder again, or make a new one."
         case .notSaved:
             return "The last backup couldn't be saved. Check that iCloud Drive is on and has space, then tap Back up now again."
         case .notReadable:
-            return "Roshi Ring couldn't read this folder yet. It may still be downloading from iCloud. Try again in a minute, with the phone online."
+            return "Raavu couldn't read this folder yet. It may still be downloading from iCloud. Try again in a minute, with the phone online."
         case .macFolder:
             return "This is your Mac's backups folder. Make a new folder for this phone's backups and choose that one."
         case .otherOwnerFirst:
-            return "This folder already holds Roshi Ring backups from another phone or an earlier install, so this phone doesn't save its copies there. Make a new folder for this phone's backups and choose that one."
+            return "This folder already holds Raavu backups from another phone or an earlier install, so this phone doesn't save its copies there. Make a new folder for this phone's backups and choose that one."
         case .otherOwnerLater:
             return "Another phone or a new install is now saving backups in this folder, so this phone stopped. Choose another folder for this phone."
         case .todayTaken:
@@ -293,7 +296,7 @@ public enum PhoneBackupWording {
         case .noData:
             return "There's nothing to back up yet. Back up now works after this phone's first ring sync."
         case .noKey:
-            return "Roshi Ring couldn't read the key that locks your backups, so nothing was saved. Unlock this iPhone and tap Back up now again."
+            return "Raavu couldn't read the key that locks your backups, so nothing was saved. Unlock this iPhone and tap Back up now again."
         }
     }
 
