@@ -1,0 +1,119 @@
+#!/bin/bash
+# Build Roshi Ring for TestFlight on a Mac, and upload it only when asked.
+#
+#     tools/testflight_upload.sh            # checks and builds; uploads nothing
+#     tools/testflight_upload.sh --upload   # the same, then sends the build to App Store Connect
+#
+# Uploading is the owner's call: run --upload only on the owner's own go-ahead.
+#
+# What it does:
+#   1. Checks ios/RingDiary/Config/Local.xcconfig (git-ignored) has a team and a bundle id. The team id
+#      is never printed. TestFlight needs the paid team and the bundle id the phones already use.
+#   2. Fetches origin/main and stops unless HEAD is exactly origin/main, so only merged code ships.
+#   3. Copies HEAD with `git archive` into a new folder under /tmp (uncommitted changes never ship),
+#      with Local.xcconfig beside it.
+#   4. Archives the Release build. The build number is the UTC time (YYYYMMDDHHMM): it only goes up,
+#      which App Store Connect needs. The version is MARKETING_VERSION in the project (one value).
+#   5. Exports the archive for App Store Connect. With --upload the export sends it there; without,
+#      it leaves the .ipa in the folder and nothing leaves the Mac.
+# It never installs on a phone, never deletes anything outside its own new folder, and never commits.
+set -euo pipefail
+
+UPLOAD=no
+case "${1:-}" in
+  "") ;;
+  --upload) UPLOAD=yes ;;
+  *) echo "Unknown option: $1. Use no option (build only) or --upload." >&2; exit 2 ;;
+esac
+
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+LOCAL="$ROOT/ios/RingDiary/Config/Local.xcconfig"
+
+if [ ! -f "$LOCAL" ]; then
+  echo "No ios/RingDiary/Config/Local.xcconfig. Make it first (docs/IPHONE.md, Building and installing)." >&2
+  exit 1
+fi
+# The last plain line of each wins, as in an xcconfig file.
+TEAM="$(sed -n 's/^DEVELOPMENT_TEAM *= *\([A-Z0-9]*\) *$/\1/p' "$LOCAL" | tail -1)"
+BUNDLE="$(sed -n 's/^RING_BUNDLE_ID *= *\([^ ]*\) *$/\1/p' "$LOCAL" | tail -1)"
+if ! [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
+  echo "Local.xcconfig has no DEVELOPMENT_TEAM of 10 letters and digits. Nothing was built." >&2
+  exit 1
+fi
+if [ -z "$BUNDLE" ] || [[ "$BUNDLE" == *CHANGE-ME* ]]; then
+  echo "Local.xcconfig has no RING_BUNDLE_ID. Nothing was built." >&2
+  exit 1
+fi
+
+if ! command -v xcodebuild >/dev/null 2>&1; then
+  echo "xcodebuild is missing: this runs on a Mac with Xcode. Nothing was built." >&2
+  exit 1
+fi
+
+git fetch --quiet origin main
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+  echo "HEAD is not origin/main. Check out main and pull first; only merged code goes to TestFlight." >&2
+  exit 1
+fi
+SHA="$(git rev-parse --short HEAD)"
+
+BUILD="$(date -u +%Y%m%d%H%M)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/roshi-testflight-$BUILD.XXXXXX")"
+git archive HEAD | tar -x -C "$WORK"
+cp "$LOCAL" "$WORK/ios/RingDiary/Config/Local.xcconfig"
+
+VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION = \(.*\);$/\1/p' \
+  "$WORK/ios/RingDiary/RingDiary.xcodeproj/project.pbxproj" | sort -u)"
+if [ "$(printf '%s\n' "$VERSION" | wc -l | tr -d ' ')" != "1" ]; then
+  echo "The project has more than one MARKETING_VERSION. Nothing was built." >&2
+  exit 1
+fi
+
+echo "Building Roshi Ring $VERSION ($BUILD) from main $SHA, bundle id $BUNDLE, in $WORK"
+cd "$WORK/ios/RingDiary"
+# No extra compilation conditions: a TestFlight build never carries a test flag.
+xcodebuild archive -project RingDiary.xcodeproj -scheme RingDiary -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath "$WORK/RoshiRing.xcarchive" \
+  -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" > "$WORK/archive.log" 2>&1 || {
+  tail -30 "$WORK/archive.log" | sed "s/$TEAM/X/g" >&2
+  echo "The archive failed. Full log: $WORK/archive.log" >&2
+  exit 1
+}
+
+if [ "$UPLOAD" = yes ]; then DESTINATION=upload; else DESTINATION=export; fi
+cat > "$WORK/ExportOptions.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>destination</key>
+	<string>$DESTINATION</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>teamID</key>
+	<string>$TEAM</string>
+	<key>uploadSymbols</key>
+	<true/>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+</dict>
+</plist>
+EOF
+
+xcodebuild -exportArchive -archivePath "$WORK/RoshiRing.xcarchive" \
+  -exportOptionsPlist "$WORK/ExportOptions.plist" -exportPath "$WORK/export" \
+  -allowProvisioningUpdates > "$WORK/export.log" 2>&1 || {
+  tail -30 "$WORK/export.log" | sed "s/$TEAM/X/g" >&2
+  echo "The export failed. Full log: $WORK/export.log" >&2
+  exit 1
+}
+
+if [ "$UPLOAD" = yes ]; then
+  echo "UPLOADED: Roshi Ring $VERSION ($BUILD), main $SHA. Apple processes it in 5 to 30 minutes."
+else
+  echo "BUILT, NOT UPLOADED: Roshi Ring $VERSION ($BUILD), main $SHA, in $WORK/export."
+  echo "Run again with --upload to send a build to TestFlight."
+fi

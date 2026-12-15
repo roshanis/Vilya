@@ -114,6 +114,19 @@ Never choose a team or type a bundle id in Xcode's Signing & Capabilities tab: X
 
 A free Apple ID's install stops opening 7 days after it was made; the app shows the day and time. Installing again from the Mac with the same bundle id and team keeps the app's data. **Never delete the app**: deleting it deletes its data. A later step makes the Mac do this by itself. Install from the main branch only; the widget is installed only once it is approved.
 
+## TestFlight
+
+With the paid Apple Developer membership, builds go to TestFlight instead of being installed from the Mac every 7 days. The App Store Connect app uses the bundle id the phones already had, so a TestFlight build updates the installed app in place and keeps its data and its locked backups (the backup key belongs to the team and bundle id, which stay the same).
+
+On the Mac, from an up-to-date `main` with `Local.xcconfig` set to the paid team:
+
+    tools/testflight_upload.sh            # checks and builds only; nothing is uploaded
+    tools/testflight_upload.sh --upload   # builds and sends the build to App Store Connect
+
+Only the owner decides when a build is uploaded. The script stops unless the checkout is exactly `origin/main`, builds from a clean `git archive` copy under `/tmp` in the Release configuration with no test flags, numbers the build with the UTC time (`YYYYMMDDHHMM`, so it only goes up) and never prints the team id. The version testers see is `MARKETING_VERSION` in the project (0.3.0 now; raise it once per release, together with the release heading in `CHANGELOG.md`). The app declares `ITSAppUsesNonExemptEncryption = NO` (it uses only the encryption built into iOS: HTTPS and CryptoKit for locked backups), so App Store Connect does not ask the export-compliance question for each build.
+
+After an upload, Apple processes the build for 5 to 30 minutes. Internal testers get it straight away; the first build of each new version for an external group goes through a short beta review. A TestFlight build stops working after 90 days, so upload a newer one before then.
+
 ## Rules for later steps
 
 - The Bluetooth sync engine and the ring settings code are written from `docs/PROTOCOL.md` and `docs/PARSER-INTERFACE.md` only, never translated from `reference/read_connected.py` or `reference/ring_sync.py` (see `docs/PROVENANCE.md`).
