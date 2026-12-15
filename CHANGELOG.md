@@ -11,6 +11,7 @@ The fourth tagged release (the owner chose 0.4.0 over a 0.3.1). App version 0.4.
 ### Changed
 
 - App version 0.4.0 (`MARKETING_VERSION` in all four build configurations), with this heading and the README's current release line.
+- `docs/IPHONE.md` "TestFlight": before an upload, Codex and Antigravity both check the exact commit to be built; after it, the build number and commit are checked in App Store Connect before the upload is called done.
 
 ## 0.3.0 - 2026-12-15
 
