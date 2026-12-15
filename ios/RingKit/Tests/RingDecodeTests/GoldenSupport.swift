@@ -118,7 +118,7 @@ enum Golden {
     static func json(_ rows: [TimedValue]) -> JSONValue { .array(rows.map { .array([dt($0.time), int($0.value)]) }) }
 
     static func json(_ rows: [StepsSlot]) -> JSONValue {
-        .array(rows.map { .array([dt($0.start), int($0.steps), int($0.calories), int($0.distanceMeters)]) })
+        .array(rows.map { .array([dt($0.start), int($0.steps), $0.calories.map(int) ?? .null, int($0.distanceMeters)]) })
     }
 
     static func json(_ rows: [TemperatureReading]) -> JSONValue {

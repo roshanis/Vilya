@@ -67,7 +67,7 @@ def test_steps_no_scale():
 def test_steps_skip_nonbcd_and_slot96():
     out = P.parse_steps([pkt(0x43, 0x25, 0x1A, 0x19, 0, 0, 3), steps_pkt(25, 6, 19, 96, 1, 3, 1, 1, 1),
                          steps_pkt(25, 6, 19, 2, 2, 3, 1, 2, 3), pkt(0x15, 0x25, 0x06, 0x19, 3)])
-    assert out == [(datetime(2025, 6, 19, 0, 30), 2, 1, 3)]
+    assert out == [(datetime(2025, 6, 19, 0, 30), 2, None, 3)]  # no header: calories unknown
 
 
 def test_steps_no_data():
