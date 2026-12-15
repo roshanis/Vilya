@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "mac"))
+sys.path.insert(0, str(ROOT / "reference"))
 import ring_guard  # noqa: E402
 
 OUT = ROOT / "ios" / "RingKit" / "Tests" / "RingGuardTests" / "Golden" / "guard-python.json"

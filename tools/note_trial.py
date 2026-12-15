@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "mac"))
+sys.path.insert(0, str(REPO / "reference"))
 
 import note_ai  # noqa: E402
 import note_facts  # noqa: E402

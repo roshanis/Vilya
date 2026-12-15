@@ -1,7 +1,7 @@
 """Synthetic ring data for screenshots, demos and tests. Nothing here comes
 from a real ring or person.
 
-    .venv/bin/python mac/demo_data.py              # -> demo.db
+    .venv/bin/python reference/demo_data.py              # -> demo.db
     (used by the golden-file makers in tools/)
 """
 import argparse
