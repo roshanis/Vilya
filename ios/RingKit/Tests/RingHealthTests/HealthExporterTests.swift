@@ -114,12 +114,41 @@ final class HealthExporterTests: XCTestCase {
             XCTFail("An ordinary delete needs the Sleep switch")
         } catch is ForegroundOnlyWriter.KindDisabled {}
         XCTAssertEqual(destination.calls.count, before)
+        do {
+            try await gated.forRemoval.save(destination.samples)
+            XCTFail("Remove cannot send samples")
+        } catch is ForegroundOnlyWriter.NotInForeground {}
+        XCTAssertEqual(destination.calls.count, before)
         let removal = await HealthExporter.removeAll(ledger: ledger, writer: gated.forRemoval, window: E.window)
         XCTAssertFalse(removal.failed)
         XCTAssertEqual(removal.removed, 11)
         XCTAssertTrue(destination.stored.isEmpty)
         XCTAssertTrue(try ledger.isEmpty())
         XCTAssertEqual(gated.status(.sleep), .refused)
+    }
+
+    func test_P1_stepsOffAfterMarkingLeavesOnlyTheStartedGroupPending() async throws {
+        _ = await run(E.rows(steps: [], nights: [E.d19: E.night19]))
+        let destination = try XCTUnwrap(writer)
+        let switches = FakeHealthWriter()
+        let before = destination.calls.count
+        let gated = ForegroundOnlyWriter(base: destination, mayCall: { true }, mayWrite: {
+            // Eligibility was checked while planning. Revoke Steps while awaiting the first save.
+            switches.revoke(.steps)
+            return true
+        }, isKindEnabled: { switches.status($0) == .allowed })
+        let report = await HealthExporter.run(rows: E.base, ledger: ledger, writer: gated, highWater: high,
+                                              map: E.map, zone: E.zone, now: E.now)
+        XCTAssertFalse(report.failed)
+        XCTAssertEqual(Array(destination.calls.dropFirst(before)), [.save(ids: sleepIDs("2026-11-18", 4))])
+        XCTAssertEqual(try marked(), E.steps.prefix(2).map { HealthIDs.steps(slot: $0.ts) }.sorted())
+        XCTAssertFalse(destination.samples.contains { $0.kind == .steps })
+
+        let retry = await run(now: E.now + 60)
+        XCTAssertFalse(retry.failed)
+        XCTAssertEqual(try marked(), [])
+        XCTAssertEqual(E.content(destination.samples), E.content(E.wanted(E.base).samples))
+        XCTAssertEqual(E.content(try ledgerRows()), E.content(destination.samples))
     }
 
     func test_P1_switchChangesWhileWaitingForTheForegroundCheck() async throws {

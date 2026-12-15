@@ -204,7 +204,7 @@ The [repository privacy checks](docs/PRIVACY.md#repository-checks) flag unreview
 Your ring data stays in the iPhone app (and on your Mac, if you use the spare Mac sync). There is no account and no server. A report for your doctor leaves the phone only when you share it yourself, and Apple Intelligence morning-note wording runs on-device with nothing leaving the phone. Two explicit exceptions, both off until you turn them on:
 
 1. **Locked phone backups (opt-in):** Only if you choose a backups folder in the iPhone app, it writes encrypted copies sealed with a key in your iCloud Keychain. The phone verifies the saved bytes before replacing a backup or skipping a duplicate.
-2. **Apple Health (opt-in):** Choose Sleep, Steps or both in the Ring tab. Turning either off stops new transfers of that kind, even during an export. A request already sent to Health can finish.
+2. **Apple Health (opt-in):** Choose Sleep, Steps or both in the Ring tab. Turning either off stops new transfers of that kind, even during an export. A request already sent to Health can finish. Remove can delete earlier entries while sending is off.
 
 The spare Mac sync sends nothing anywhere: its backups stay in `backups/daily` (but iCloud Desktop & Documents sync uploads `ring.db` if the project folder lives in those folders).
 
