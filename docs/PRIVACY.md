@@ -86,6 +86,16 @@ The phone always writes the morning note on Today from fixed rules. If you turn 
 
 The ring has no pairing security. While it is not connected to your Mac or phone, anyone within Bluetooth range with suitable software can connect to it and read the history it stores (about 7 days). This is a property of the ring, with any app, and this project cannot change it.
 
+## Repository checks
+
+Use synthetic examples only. The tracked-file scan reports the path and the type of match without
+printing the matched text. It checks UTF-8 text for known patterns. It cannot tell whether a set
+of plausible numbers was made up. Review the source of every fixture.
+
+The two current PNGs are pinned by path and SHA-256 in `tests/test_repo_privacy.py`.
+New or changed binary files fail the check. Review the visible content and metadata for personal
+information, remove unnecessary metadata, and record the new digest alongside the asset if needed.
+
 ## Before you share files or open an issue
 
 - Never attach `ring.db`, anything from `backups/` or an old `exports/` folder, the phone's backups (`ring-phone-<date>.db`, `ring-phone-<date>.db.gz` and any `.ring-phone-<date>*.tmp`), `dashboard.html`, `.ring_id`, `ring-pin.local.json`, or screenshots of the Health app.
