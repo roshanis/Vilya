@@ -108,6 +108,17 @@ The iPhone app shows these under "Last night" (`ios/RingKit/Sources/RingScores/S
   - It uses the wake-up time setting, not when you will actually wake. Like every time in the app it is clock time: on the night the clocks go forward an hour, the night it leaves is an hour shorter, in the ring's record and in Sleep debt too (an hour longer when they go back).
   - It is arithmetic on two numbers the app already has, not advice.
 
+## Four moments on Today
+
+Today's page puts first what fits the time of day (`TodayMoment` in RingDiaryCore). It changes only the order and which card starts open; no score, sync or stored reading changes, and a past day keeps one fixed order.
+
+- **Bedtime** for the moments is the Ring tab's wake-up time minus the sleep need from Sleep debt above (8 h until the need is known), the same count as "Tonight's bedtime", rounded down to 5 minutes. It is never before 18:00 (wake-up times are 05:00 to 10:00 and the need 7 to 9 h).
+- **Night**: from bedtime to the wake-up time. A dim amber page with no scores and no charts: the wake-up time and how long until it, the ring's battery ("58%, enough until morning" when the battery card's estimate lasts to the wake-up time), and "Show today's numbers", which opens the page in the evening's order until the next day.
+- **Morning**: from the wake-up time to 11:00. The scores, the check-in, the reminders, the early-warning card, then Last night, opened.
+- **Day**: from 11:00 to 18:00. "Steps so far" with the step pace against the same hours of the 14 days before (weekdays with weekdays where there are 3, see "Weekdays vs weekends, data coverage and step pace"), then the morning's scores as one line that opens on a tap, then Through the day and Steps and movement.
+- **Evening**: from 18:00 to bedtime, past midnight when bedtime is later. "Your day" (steps, hours with movement, Activity), "Lights out by" (shown only when the Last night card shows "Tonight's bedtime"), Daily tags opened, the ring's battery for tonight, then the morning's scores as one line.
+- Every card of the fixed order is in every moment's order, once (`PromiseDisplayTests.test_V5_noMomentOfTheDayRemovesACard`). With the check-in covering the numbers ("Check in before the score") the page keeps the fixed order. Ring tab > Display > "Same order all day" turns the moments off.
+
 ## Weekly summary
 
 These rules give a weekly summary of the last full week against the 4 weeks before (`ios/RingDiaryCore/Sources/RingDiaryCore/WeekReview.swift`). It is not part of any score, it changes no score, and the Mac's dashboard does not show it. The iPhone app shows it as the "Last week" card at the top of Trends.

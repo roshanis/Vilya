@@ -63,7 +63,8 @@ final class SummaryModel: ObservableObject {
     /// to that card ("activity" and "day" on yesterday, a whole day); "activity-today" scrolls to today's
     /// Activity card at 10:15 ("As of 07:42", the hours since then shaded as not synced yet); "trends", "trends-day", "trends-recovery", "trends-week" and "trends-week-more" open the Trends tab ("trends-week" with "More about last week" open, "trends-week-more" also scrolled to it), "battery", "settings", "ring-mac", "ring-backups" and "doctor-report" the Ring tab
     /// ("battery-nights" scrolls it to the battery history and its Nights list);
-    /// "mac" shows the Mac's summary; "card-readiness" and "card-hrv" open that explainer card over the
+    /// "mac" shows the Mac's summary; "moment-morning", "moment-day", "moment-evening" and "moment-night" show
+    /// today's page at 08:15, 14:10, 20:30 and 23:40 in the order of that moment of the day (TodayMoment); "card-readiness" and "card-hrv" open that explainer card over the
     /// top of Today (sample mode only).
     private(set) var demoScreen: String?
 
@@ -82,8 +83,15 @@ final class SummaryModel: ObservableObject {
             // The status bar in the screenshots says 08:15 (tools/ios_screenshots.sh): the app's own
             // "now" says the same. Today's Activity card is shot at 10:15 (the status bar too), so the
             // hours since the sample sync at 07:42 are wide enough to see shaded as not synced yet.
-            let hour = demoScreen == "activity-today" ? 10 : 8
-            DashboardDates.fixedNow = Calendar.current.date(bySettingHour: hour, minute: 15, second: 0, of: Date())
+            // The four moments (TodayMoment) are shot at 08:15, 14:10, 20:30 and 23:40, as in the mock.
+            let (hour, minute): (Int, Int) = switch demoScreen {
+            case "activity-today": (10, 15)
+            case "moment-day": (14, 10)
+            case "moment-evening": (20, 30)
+            case "moment-night": (23, 40)
+            default: (8, 15)
+            }
+            DashboardDates.fixedNow = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date())
             return
         }
 #endif

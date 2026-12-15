@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Added
+
+- **Four moments on Today.** What comes first on today's page now follows the time of day. Morning (wake-up time to 11:00): Readiness, the check-in and Last night, opened. Day (11:00 to 18:00): "Steps so far" against your own usual pace for that hour, then the morning's scores as one line ("This morning: Readiness 84 · Sleep 91") that opens on a tap, then Through the day. Evening (18:00 to bedtime): "Your day" (steps, hours with movement, Activity), "Lights out by 23:00" (the Last night card's bedtime line), Daily tags and the ring's battery for tonight. Night (bedtime to wake-up): a dim amber page with no scores and no charts, the wake-up time and the ring's battery, and "Show today's numbers". Bedtime is the wake-up time minus your sleep need (8 h until it is known). Every card stays on the page in every moment, only further down; past days keep the one fixed order. Ring tab > Display > "Same order all day" turns it off. Display only: no score, sync or stored reading changes. Rules: `TodayMoment` in RingDiaryCore and docs/SCORES.md "Four moments on Today"; tests `TodayMomentTests`, `PromiseDisplayTests.test_V5_noMomentOfTheDayRemovesACard`, `tests/test_four_moments.py`. Screenshots: `15-moment-*` in `tools/ios_screenshots.sh` (`MOMENTS=1` takes only those).
+
 ## 0.4.0 - 2026-12-15
 
 The fourth tagged release (the owner chose 0.4.0 over a 0.3.1). App version 0.4.0 (`MARKETING_VERSION`).

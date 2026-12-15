@@ -926,17 +926,7 @@ struct LastNightCard: View {
     /// note, the Sleep card (a short night, low REM or a late or irregular bedtime) or a Sleep debt of 2 hours
     /// or more says early nights help, only a time earlier than last night's bedtime (docs/SCORES.md "Sleep
     /// debt and regularity").
-    private var tonightBedtime: TonightBedtime.Line? {
-        guard let b = page.balance else { return nil }
-        let advice: TonightBedtime.Advice
-        switch page.bedtimeHint {
-        case .none: advice = .none
-        case .earlier: advice = .earlier
-        case .usualTime: advice = .usualTime
-        }
-        return TonightBedtime.line(wakeMinute: wakeMinute, needMinutes: b.needMinutes, debtMinutes: b.debtMinutes,
-                                   bodySignals: page.bodySignals, advice: advice, lastBedISO: page.night?.startISO)
-    }
+    private var tonightBedtime: TonightBedtime.Line? { page.tonightBedtime(wakeMinute: wakeMinute) }
 
     /// "Tonight's bedtime" with its time on the right and the line that says how it is counted.
     private func bedtimeModule(_ line: TonightBedtime.Line) -> some View {

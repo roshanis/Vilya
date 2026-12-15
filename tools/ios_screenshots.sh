@@ -5,6 +5,8 @@
 # With NIGHT_ENDS set (for example NIGHT_ENDS="06:10 06:30 06:50 07:10") it takes only the Last night
 # screen, in the light look, once per time: night-end-0610.png and so on, each from its own sample files
 # whose night ends at that time (tools/make_screenshot_data.py --night-end). No other shot is taken.
+# With MOMENTS set (MOMENTS=1) it takes only Today at the four moments of the day (TodayMoment), dark
+# and light: 15-moment-morning-dark.png and so on. The full run takes them too.
 set -euo pipefail
 OUT="${1:-screenshots}"
 mkdir -p "$OUT"
@@ -105,6 +107,23 @@ if [ -n "${DOCTOR_REPORT:-}" ]; then
   exit 0
 fi
 
+if [ -n "${MOMENTS:-}" ]; then
+  # Today at the four moments of the day (TodayMoment), in both appearances: MOMENTS=1 tools/ios_screenshots.sh
+  PY="${PYTHON:-$(command -v python || command -v python3)}"
+  DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents"
+  mkdir -p "$DATA"
+  "$PY" tools/make_screenshot_data.py --day "$(date +%F)" --out "$DATA/sample-today.json" --db "$DATA/sample-ring.db"
+  for look in dark light; do
+    xcrun simctl ui "$UDID" appearance "$look"
+    for pair in morning=8:15 day=14:10 evening=20:30 night=23:40; do
+      xcrun simctl status_bar "$UDID" override --time "${pair#*=}"
+      DEMO="$DATA/sample-today.json" DEMO_DB="$DATA/sample-ring.db" shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
+    done
+  done
+  finish
+  exit 0
+fi
+
 if [ -n "${NIGHT_ENDS:-}" ]; then
   # The night charts' time axis at several wake-up times: the Last night screen only, light look.
   PY="${PYTHON:-$(command -v python || command -v python3)}"
@@ -160,6 +179,12 @@ for look in light dark; do
   shot "10-today-bottom-$look" end
   shot "11-folded-cards-$look" folded        # under the scores, every card folded to one line (FoldCard)
   shot "11b-checkin-first-$look" checkin-first   # "Check in before the score": numbers covered until an answer or Skip
+  # Today at the four moments of the day (TodayMoment): what comes first follows the clock.
+  for pair in morning=8:15 day=14:10 evening=20:30 night=23:40; do
+    xcrun simctl status_bar "$UDID" override --time "${pair#*=}"
+    shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
+  done
+  xcrun simctl status_bar "$UDID" override --time "8:15"
   # Trends tab
   shot "08-trends-$look" trends             # the Last week card (closed) and the top of the 7-day scores
   shot "08a-trends-week-$look" trends-week  # the Last week card with "More about last week" open

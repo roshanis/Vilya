@@ -356,6 +356,23 @@ struct BatteryPage: Sendable, Equatable {
     }
 }
 
+extension DayPage {
+    /// The Ring tab's wake-up time minus the sleep need Sleep debt uses (`TonightBedtime.line`), for the Last
+    /// night card and the evening's "Lights out by" card. Nil without Sleep debt's nights, and nil for a
+    /// `wakeMinute` of nil (any page but today's).
+    func tonightBedtime(wakeMinute: Int?) -> TonightBedtime.Line? {
+        guard let b = balance else { return nil }
+        let advice: TonightBedtime.Advice
+        switch bedtimeHint {
+        case .none: advice = .none
+        case .earlier: advice = .earlier
+        case .usualTime: advice = .usualTime
+        }
+        return TonightBedtime.line(wakeMinute: wakeMinute, needMinutes: b.needMinutes, debtMinutes: b.debtMinutes,
+                                   bodySignals: bodySignals, advice: advice, lastBedISO: night?.startISO)
+    }
+}
+
 /// The day list, the trends and the battery: what does not depend on the chosen day.
 struct DashboardIndex: Sendable, Equatable {
     /// The phone's "today", as the wall clock says it.
