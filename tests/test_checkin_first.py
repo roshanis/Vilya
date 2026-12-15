@@ -32,8 +32,9 @@ def test_the_check_in_comes_first_and_everything_else_is_covered_not_removed():
     # One card while waiting, one when not: never both, never neither.
     assert CARDS.count("MorningCheckInCard(") == 2 and "if isToday, !waiting {" in CARDS
     tail = CARDS[CARDS.index('.id("tags")'):]
-    # Privacy mode stays honoured inside the group, with the check-in on or off.
-    for line in [".redacted(reason: (privacyMode || waiting) ? .placeholder : [])", ".allowsHitTesting(!waiting)",
+    # The check-in wait blurs the group; Privacy mode replaces the whole day (`.privacyCover`, P2) around it.
+    assert "dayCards(page, today: index.today, proxy: proxy)\n                    .privacyCover(privacyMode)" in TODAY
+    for line in [".redacted(reason: waiting ? .placeholder : [])", ".allowsHitTesting(!waiting)",
                  ".accessibilityHidden(waiting)"]:
         assert line in tail, line
     # Every card of the page is still built inside the covered group.
@@ -63,8 +64,8 @@ def test_the_phone_summary_shown_before_the_dashboard_waits_too_and_honours_priv
     cards = fallback.index("summaryCards(s, proxy: proxy)")
     assert fallback.index("if waiting {") < card < cards
     after = fallback[cards:]
-    for line in [".redacted(reason: (privacyMode || waiting) ? .placeholder : [])", ".allowsHitTesting(!waiting)",
-                 ".accessibilityHidden(waiting)"]:
+    for line in [".redacted(reason: waiting ? .placeholder : [])", ".privacyCover(privacyMode)",
+                 ".allowsHitTesting(!waiting)", ".accessibilityHidden(waiting)"]:
         assert line in after, line
     assert "onSkip: { checkInSkippedDay = day }" in fallback
     # The Mac's summary is another path and is left as it was.

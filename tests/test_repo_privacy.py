@@ -3,6 +3,7 @@
 Scans every file git tracks for things that must never be published (see CONTRIBUTING.md,
 "Never commit these"). Patterns are general on purpose: no real value is written here.
 """
+import hashlib
 import re
 import shutil
 import subprocess
@@ -45,11 +46,34 @@ def tracked_files():
     return [name for name in out.stdout.decode("utf-8").split("\0") if name]
 
 
-def text_of(name):
-    data = (REPO / name).read_bytes()
-    if b"\0" in data[:8192]:
-        return None   # binary
-    return data.decode("utf-8", errors="replace")
+# Only the two existing image assets may bypass the text scan. Review the pixels and
+# metadata before updating a digest. A path or extension alone cannot identify the file.
+BINARY_ASSETS = {
+    "docs/img/dashboard-demo.png": "462981a313362c4788103b7410cf92b2f73bc76a0c9ed58d082185e271669720",
+    "ios/RingDiary/RingDiary/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png":
+        "11082421d22031bb3f2169fa86b2d8f55e6b946aa4ed7078f4f20f25652be707",
+}
+
+
+def scan_input(name, data):
+    if name in BINARY_ASSETS:
+        if hashlib.sha256(data).hexdigest() == BINARY_ASSETS[name]:
+            return None
+        raise ValueError("changed image requires privacy review")
+    if b"\0" in data:
+        raise ValueError("unreviewed binary file")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("unreviewed non-UTF-8 file") from None
+
+
+def test_P3_only_exact_image_assets_can_bypass_the_text_scan():
+    assert scan_input("synthetic.txt", b"hello") == "hello"
+    for name, data in [("another.png", b"\x89PNG\0"), ("body.txt", b"a" * 9000 + b"\0"),
+                       ("body.txt", b"\xff"), ("docs/img/dashboard-demo.png", b"changed")]:
+        with pytest.raises(ValueError):
+            scan_input(name, data)
 
 
 def test_no_private_files_are_tracked():
@@ -63,7 +87,11 @@ def test_no_private_details_in_tracked_text():
         path = REPO / name
         if not path.is_file():
             continue
-        text = text_of(name)
+        try:
+            text = scan_input(name, path.read_bytes())
+        except ValueError as error:
+            problems.append(f"{name}: {error}")
+            continue
         if text is None:
             continue
         for what, pattern in [("home-folder path", HOME_PATH), ("device address", MAC), ("ring name", RING_NAME),
@@ -71,10 +99,10 @@ def test_no_private_details_in_tracked_text():
             found = next((m for m in pattern.finditer(text)
                           if not (pattern is MAC and MAC_OK.match(m.group(0)))), None)
             if found:
-                problems.append(f"{name}: {what}: {found.group(0)[:40]}")
+                problems.append(f"{name}: {what}")
         for found in EMAIL.finditer(text):
             if not EMAIL_OK.search(found.group(0)):
-                problems.append(f"{name}: email address: {found.group(0)}")
+                problems.append(f"{name}: email address")
         if not name.startswith("tests/") and TEAM_SETTING.search(text):
             problems.append(f"{name}: an Apple team id in a build setting")
     assert problems == []

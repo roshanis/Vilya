@@ -18,7 +18,7 @@
 // - The only write call takes a `GuardedWrite`, which only `PacketGuard.prepare` makes.
 // - No pairing or bonding is asked for: no connect options at all. A link iOS has already paired is
 //   used as it is.
-// - Signal strength is read only by `readSignal`, for Ring nearby; Roshi Ring sends no command for it.
+// - Signal strength is read only by `readSignal`, for Ring nearby; Raavu sends no command for it.
 //   Ring nearby connects only through the link iOS holds (`connectHeldOnly`): it never scans and never
 //   connects by identifier.
 // - Apple's header (iOS SDK 27.2, CBPeripheral.h) says only that `readRSSI` "While connected, retrieves
@@ -465,7 +465,7 @@ public final class CoreBluetoothLink: NSObject, RingSignalReading, @unchecked Se
     }
 
     /// One reading of the ring's signal strength on this app's own connection, in dBm (`RingSignalReading`,
-    /// for Ring nearby). The phone measures it; Roshi Ring sends no command to the ring for it, and nothing
+    /// for Ring nearby). The phone measures it; Raavu sends no command to the ring for it, and nothing
     /// goes through the guard. Nil when no answer came within `timeout` (the slot is emptied then, so a late
     /// answer is dropped) or the answer was an error. Throws `.notConnected` without a connection, and when
     /// the link drops during the read. One read at a time: the answer carries no tag, so it goes to

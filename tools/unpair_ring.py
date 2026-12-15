@@ -75,7 +75,7 @@ async def main(do_unpair: bool) -> None:
     await asyncio.sleep(10)
     still = agent.isPeerPaired_(ring) if agent.respondsToSelector_("isPeerPaired:") else "unknown"
     print(f"After unpair: paired={still}, HID entries={hid_entries()}")
-    print("If HID entries are still > 0, use the blueutil fallback; then run ./vilya sync to test a filtered sync.")
+    print("If HID entries are still > 0, use the blueutil fallback; then run ./raavu sync to test a filtered sync.")
 
 
 if __name__ == "__main__":

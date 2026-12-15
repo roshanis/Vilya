@@ -7,7 +7,7 @@ import UIKit
 /// asks iOS (`RingSyncModel.nearbyRange`), on appear and every 3 s while no session runs, the app is in front
 /// and it is not sample mode. Start looking runs one session through the model (`startNearby`): the phone
 /// reads the strength of the ring's signal on its own side, about once a second for up to 3 minutes, and the
-/// page shows Closer, Further or About the same with an arrow and a five-step bar. Roshi Ring sends no
+/// page shows Closer, Further or About the same with an arrow and a five-step bar. Raavu sends no
 /// command to the ring for it. The words come from RingDiaryCore's `NearbyWording`, the meter from the
 /// model's `NearbyMeter`. Leaving the page, or the app no longer being active, stops a session.
 struct RingNearbyPage: View {

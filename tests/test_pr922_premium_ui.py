@@ -32,22 +32,33 @@ def test_live_sync_stages_and_animations_are_wired():
 
 
 def test_today_trends_and_ring_polish_controls_are_wired():
-    all_app = "\n".join(p.read_text(encoding="utf-8") for p in sorted(APP.glob("*.swift")))
-    assert ".contextMenu" in all_app
-    assert "ScoreComparison.compute(" in all_app
+    dashboard_files = (
+        "DashboardCards.swift",
+        "LastNightCard.swift",
+        "VitalsCards.swift",
+        "ActivityAndDayCards.swift",
+        "DailyTagsCard.swift",
+        "TrendCards.swift",
+        "BatteryHistoryCard.swift",
+    )
+    cards = "\n".join((APP / name).read_text(encoding="utf-8") for name in dashboard_files)
+    assert ".contextMenu" in cards
+    assert "ScoreComparison.compute(" in cards
     # No hidden double-tap on the day title: it sits on the day menu and could keep it from opening.
-    assert ".onTapGesture(count: 2)" not in all_app
-    assert "Return to today" in all_app
-    assert "UnitFormatting.activityDetails(" in all_app
-    assert "undoLog" in all_app
-    assert 'Button("Undo")' in all_app
-    assert ".contentTransition(.numericText())" in all_app
+    assert ".onTapGesture(count: 2)" not in cards
+    assert "Return to today" in cards
+    assert "UnitFormatting.activityDetails(" in cards
+    assert "undoLog" in cards
+    assert 'Button("Undo")' in cards
+    assert ".contentTransition(.numericText())" in cards
 
-    assert "DisplayPreferences.privacyModeKey" in all_app
-    assert "DisplayPreferences.compactDashboardKey" in all_app
-    assert ".redacted(reason: privacyMode ? .placeholder : [])" in all_app
-    assert ".redacted(reason: .placeholder)" in all_app
-    assert "ring.syncStageLabel" in all_app
+    today_files = ("TodayView.swift", "TodayMacSummaryViews.swift", "TodaySubcards.swift")
+    today = "\n".join((APP / name).read_text(encoding="utf-8") for name in today_files)
+    assert "DisplayPreferences.privacyModeKey" in today
+    assert "DisplayPreferences.compactDashboardKey" in today
+    assert ".privacyCover(privacyMode)" in today
+    assert ".redacted(reason: .placeholder)" in today
+    assert "ring.syncStageLabel" in today
 
     trends = (APP / "TrendsScreen.swift").read_text(encoding="utf-8")
     assert "DisplayPreferences.privacyModeKey" in trends

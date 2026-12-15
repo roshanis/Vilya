@@ -117,13 +117,21 @@ struct RingScreen: View {
                         Toggle("Hide stress", isOn: $hideStress)
                         Toggle("Hide calorie estimates", isOn: $hideCalories)
                         Toggle("Privacy mode", isOn: $privacyMode)
+                            .onChange(of: privacyMode) { _, _ in ring.privacyModeChanged() }
+                        if privacyMode && ring.widgetMayShowOldScores {
+                            Label(WidgetWrite.oldScoresWarning, systemImage: "exclamationmark.triangle")
+                                .font(DashFont.body)
+                                .foregroundStyle(Status.fairInk)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Warning. " + WidgetWrite.oldScoresWarning)
+                        }
                     } header: {
                         Text("Display").foregroundStyle(Ink.secondary)
                     } footer: {
                         Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged. "
                              + "\(CheckInFirst.switchTitle): \(CheckInFirst.switchNote) "
                              + "\(AmbientLook.pickerTitle): \(AmbientLook.pickerNote) "
-                             + "Privacy mode: covers the scores and readings on Today and Trends until you turn it off here.")
+                             + "Privacy mode: hides the scores and readings on Today, Trends, the doctor report and the widget until you turn it off here.")
                             .foregroundStyle(Ink.secondary)
                     }
                     .listRowBackground(Surface.card)
@@ -136,7 +144,7 @@ struct RingScreen: View {
                                 Image(systemName: "clock").foregroundStyle(Ink.secondary)
                             }
                         }
-                        Text("Roshi Ring reads your ring over Bluetooth and works out your scores on this phone. The only thing it changes on the ring is its clock, once a day, after reading your data. It also shows the summary your Mac writes after each morning sync. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
+                        Text("Raavu reads your ring over Bluetooth and works out your scores on this phone. The only thing it changes on the ring is its clock, once a day, after reading your data. It also shows the summary your Mac writes after each morning sync. \(PhoneBackupWording.aboutInternet) \(HealthWording.aboutSentence)")
                         Text("Scores are simple documented estimates, not any ring maker's own. Sleep stages come from the ring.")
                         Text("Never delete this app: deleting it deletes what is inside. With a free Apple ID it stops opening after 7 days until your Mac installs it again, which keeps everything.")
                         Text(Wording.notMedical)

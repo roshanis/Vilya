@@ -1,6 +1,6 @@
 import Foundation
 
-/// Whether a night's sleep stages could be read (vilya #22). The ring's firmware can send stage codes this app
+/// Whether a night's sleep stages could be read (#22). The ring's firmware can send stage codes this app
 /// does not know yet; the decoder keeps them under their own name ("0x05") and the scores never count them as
 /// sleep or awake. This says which of four cases a night is in, from its per-stage minutes, so the Last night
 /// card can say so instead of showing an empty chart or a zero as if it were known.

@@ -57,6 +57,11 @@ final class DirectoryFolder: PhoneBackupFolderAccess {
             throw Refused()
         }
         try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: file(name))
+        if damageCopiedBytes {
+            var data = try Data(contentsOf: file(name))
+            data[data.count - 1] ^= 1
+            try data.write(to: file(name))
+        }
         changes.append("copy \(name)")
     }
 
@@ -74,6 +79,14 @@ final class DirectoryFolder: PhoneBackupFolderAccess {
         try FileManager.default.moveItem(at: file(from), to: file(name))
         try FileManager.default.removeItem(at: parked)
         changes.append("replace \(name) \(from)")
+    }
+
+    var damageCopiedBytes = false
+    var failReadBack = false
+
+    func digest(of name: String) throws -> String {
+        guard !failReadBack else { throw Refused() }
+        return try PhoneBackupSave.fileDigest(at: file(name))
     }
 
     func size(of name: String) throws -> Int64 {
@@ -138,7 +151,7 @@ final class PhoneBackupSaveTests: XCTestCase {
         let saved = try save().get()
         XCTAssertEqual(saved, PhoneBackupSaved(
             written: WrittenCopy(folder: "folder-new", day: "2026-11-19", bytes: snapshot.bytes,
-                                 contentSHA256: snapshot.contentSHA256),
+                                 contentSHA256: snapshot.contentSHA256, fileSHA256: snapshot.sha256),
             wroteMarker: true, replacedOwnCopy: false, skippedUnchanged: false))
         XCTAssertEqual(folder.changes, [
             "create .roshi-ring-backups.json.tmp",
@@ -205,7 +218,7 @@ final class PhoneBackupSaveTests: XCTestCase {
         folder.cutOffCopyAfter = nil
         let saved = try save().get()
         XCTAssertEqual(saved.written, WrittenCopy(folder: "folder-1", day: "2026-11-19", bytes: snapshot.bytes,
-                                                  contentSHA256: snapshot.contentSHA256))
+                                                  contentSHA256: snapshot.contentSHA256, fileSHA256: snapshot.sha256))
         XCTAssertEqual(folder.changes, ["copy .ring-phone-2026-11-19.db.gz.tmp (cut off)",
                                         "copy .ring-phone-2026-11-19.1.db.gz.tmp",
                                         "rename .ring-phone-2026-11-19.1.db.gz.tmp ring-phone-2026-11-19.db.gz"])
@@ -310,6 +323,59 @@ final class PhoneBackupSaveTests: XCTestCase {
             for (name, data) in before { XCTAssertEqual(try bytes(name), data, "\(name), cut at \(cut)") }
         }
     }
+
+    func test_D3_sameLengthDamageAndReadErrorsProtectTheLastGoodCopy() throws {
+        let first = try save().get()
+        let file = PhoneBackupName(day: today).fileName
+        let good = try bytes(file)
+        folder.damageCopiedBytes = true
+        XCTAssertEqual(save(written: [first.written], skipIfUnchanged: false), .failure(.notSaved))
+        folder.damageCopiedBytes = false
+        folder.failReadBack = true
+        XCTAssertEqual(save(written: [first.written]), .failure(.notSaved))
+        XCTAssertEqual(try bytes(file), good)
+        XCTAssertFalse(folder.changes.contains { $0.hasPrefix("replace ") })
+    }
+
+    func test_D3_damagedOrUnverifiedCopyCannotSuppressRepair() throws {
+        let first = try save().get()
+        let file = PhoneBackupName(day: today).fileName
+        let good = try bytes(file)
+        var damaged = good
+        damaged[0] ^= 1
+        try damaged.write(to: folderURL.appendingPathComponent(file))
+        let repaired = try save(written: [first.written]).get()
+        XCTAssertFalse(repaired.skippedUnchanged)
+        XCTAssertEqual(try bytes(file), good)
+        XCTAssertTrue(try save(written: [repaired.written]).get().skippedUnchanged)
+        var legacy = first.written
+        legacy.fileSHA256 = nil
+        XCTAssertFalse(try save(written: [legacy]).get().skippedUnchanged)
+    }
+
+    #if canImport(CryptoKit)
+    func test_D3_checkBeforeSealingAndCompareAgainstThePreviousCiphertext() throws {
+        let key = AESGCMBackupSealer.newKey()
+        let plain = try XCTUnwrap(snapshot)
+        let url = URL(fileURLWithPath: plain.path)
+        let original = try Data(contentsOf: url)
+        var damaged = original
+        damaged[0] ^= 1
+        try damaged.write(to: url)
+        XCTAssertThrowsError(try BackupLock.lockCopy(plain, key: key, sealer: AESGCMBackupSealer()))
+        try original.write(to: url)
+        snapshot = try BackupLock.lockCopy(plain, key: key, sealer: AESGCMBackupSealer())
+        let saved = try save().get()
+        try FileManager.default.removeItem(atPath: snapshot.path)
+        snapshot = try BackupLock.lockCopy(plain, key: key, sealer: AESGCMBackupSealer())
+        XCTAssertNotEqual(saved.written.fileSHA256, snapshot.sha256)
+        XCTAssertTrue(try save(written: [saved.written]).get().skippedUnchanged)
+        folder.damageCopiedBytes = true
+        XCTAssertEqual(save(written: [saved.written], skipIfUnchanged: false), .failure(.notSaved))
+        let locked = try bytes(PhoneBackupName(day: today).fileName)
+        XCTAssertEqual(try BackupLock.unlock(locked, key: key, sealer: AESGCMBackupSealer()), original)
+    }
+    #endif
 
     func testOwnCopyOfTodayIsReplaced() throws {
         try adoptAsMine()

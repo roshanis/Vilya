@@ -109,7 +109,7 @@ final class NearbyWordingTests: XCTestCase {
             ("entry", NearbyWording.entry, "Ring nearby"),
             ("title", NearbyWording.title, "Ring nearby"),
             ("about", NearbyWording.about,
-             "Walk around slowly with your phone. About once a second, Roshi Ring reads how strong your ring's Bluetooth signal is and gives a rough idea whether you are getting closer or further. Roshi Ring sends no command to the ring for this."),
+             "Walk around slowly with your phone. About once a second, Raavu reads how strong your ring's Bluetooth signal is and gives a rough idea whether you are getting closer or further. Raavu sends no command to the ring for this."),
             ("limits", NearbyWording.limits,
              "It works only while your ring is paired to this iPhone and within Bluetooth range. It shows no map and no distance, and it can't find a ring that is out of range, out of battery or connected to your Mac. Walls, your body and how you hold the phone change the signal, so give it a few seconds."),
             ("inRange", NearbyWording.inRange,
@@ -130,7 +130,7 @@ final class NearbyWordingTests: XCTestCase {
             ("timeUp", NearbyWording.timeUp,
              "Stopped after 3 minutes to save battery. Tap Look again to go on."),
             ("notReached", NearbyWording.notReached,
-             "Roshi Ring couldn't reach your ring. It may be out of range, out of battery or connected to your Mac. Try again from another room."),
+             "Raavu couldn't reach your ring. It may be out of range, out of battery or connected to your Mac. Try again from another room."),
             ("linkLost", NearbyWording.linkLost,
              "The connection to your ring dropped. It may now be out of range. Go back to where the signal was stronger and tap Look again."),
             ("unreadable", NearbyWording.unreadable,
@@ -144,7 +144,7 @@ final class NearbyWordingTests: XCTestCase {
         for (name, text, exact) in expected {
             XCTAssertEqual(text, exact, name)
         }
-        XCTAssertTrue(NearbyWording.about.hasSuffix(" Roshi Ring sends no command to the ring for this."))
+        XCTAssertTrue(NearbyWording.about.hasSuffix(" Raavu sends no command to the ring for this."))
         XCTAssertEqual(NearbyWording.dailyLimit,
                        "That's 10 looks today. To save your ring's battery, Ring nearby can look again tomorrow.")
         XCTAssertEqual(NearbyWording.signalBarValue(3), "Signal 3 of 5")

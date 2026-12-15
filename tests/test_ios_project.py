@@ -4,6 +4,7 @@ import os
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -63,6 +64,19 @@ def _configurations(text, target):
     return {re.search(r"\bname = (\w+);", configs[i]).group(1): configs[i] for i in ids}
 
 
+def test_default_iphone_icon_is_a_1024_square_rgb_png():
+    catalog = APP / "Assets.xcassets" / "AppIcon.appiconset"
+    images = json.loads((catalog / "Contents.json").read_text())["images"]
+    icon = next(item for item in images if item["platform"] == "ios"
+                and item["idiom"] == "universal" and not item.get("appearances"))
+    assert icon["size"] == "1024x1024"
+    with (catalog / icon["filename"]).open("rb") as png:
+        assert png.read(16) == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+        width, height, depth, color_type = struct.unpack(">IIBB", png.read(10))
+    assert (width, height) == (1024, 1024)
+    assert (depth, color_type) == (8, 2)  # 8-bit RGB without an alpha channel
+
+
 def test_project_file_holds_no_team_or_bundle_id():
     text = PBXPROJ.read_text()
     assert "DEVELOPMENT_TEAM" not in text, "choose the team in Local.xcconfig, not in Xcode's Signing tab"
@@ -108,7 +122,7 @@ def test_the_app_links_ringkit_and_ringsync_from_the_local_package():
 def test_info_plist_has_the_bluetooth_and_background_keys():
     info = plistlib.loads(INFO.read_bytes())
     assert info["NSBluetoothAlwaysUsageDescription"] == (
-        "Roshi Ring reads your ring's data over Bluetooth to work out your scores on this phone.")
+        "Raavu reads your ring's data over Bluetooth to work out your scores on this phone.")
     assert info["UIBackgroundModes"] == ["bluetooth-central", "fetch"]
     ids = info["BGTaskSchedulerPermittedIdentifiers"]
     assert ids == ["ringdiary.morning-sync"]
@@ -120,9 +134,9 @@ def test_info_plist_has_the_bluetooth_and_background_keys():
                          "BGTaskSchedulerPermittedIdentifiers", "UILaunchScreen",
                          "NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription"}
     # Both Health usage texts are set (HealthKit stops an app that asks without them), word for word.
-    assert info["NSHealthShareUsageDescription"] == "Roshi Ring doesn't read anything from Health."
+    assert info["NSHealthShareUsageDescription"] == "Raavu doesn't read anything from Health."
     assert info["NSHealthUpdateUsageDescription"] == (
-        "Roshi Ring writes your ring's sleep and steps to the Health app on this iPhone, "
+        "Raavu writes your ring's sleep and steps to the Health app on this iPhone, "
         "only after you turn this on in the Ring tab.")
 
 
@@ -236,7 +250,7 @@ def test_widget_target_is_an_embedded_app_extension():
                                                                 ("7A000000000000000000002A", "RingWidget")]
     # The versions match the app's, or Xcode warns that they differ.
     for config in [*_configurations(text, "RingDiary").values(), *_configurations(text, "RingWidget").values()]:
-        assert "CURRENT_PROJECT_VERSION = 1;" in config and "MARKETING_VERSION = 0.2.0;" in config
+        assert "CURRENT_PROJECT_VERSION = 1;" in config and "MARKETING_VERSION = 0.3.0;" in config
     for config in _configurations(text, "RingWidget").values():
         assert "APPLICATION_EXTENSION_API_ONLY = YES;" in config and "SKIP_INSTALL = YES;" in config
         assert 'INFOPLIST_FILE = "Config/RingWidget-Info.plist";' in config
@@ -417,11 +431,13 @@ def test_the_widget_reads_only_the_apps_entry_and_draws_the_rules():
     snapshot = _body(provider, "func getSnapshot(in context: Context")
     preview = snapshot[snapshot.index("if context.isPreview {"):snapshot.index("} else {")]
     assert "WidgetDisplay.previewMoment(now: now, calendar: .current)" in preview and "readSnapshot" not in preview
-    assert "completion(read.locked ? placeholder(in: context)" in snapshot
+    assert "completion(read.locked || WidgetMoment.placeholder(for: read.snapshot) ? placeholder(in: context)" in snapshot
     timeline = _body(provider, "func getTimeline(in context: Context")
-    locked = _body(timeline, "guard !read.locked else")
+    # Locked, or Privacy mode on in the app (P2): the placeholder; a new try in 15 minutes only when locked.
+    locked = _body(timeline, "guard !read.locked, !WidgetMoment.placeholder(for: read.snapshot) else")
     assert "completion(Timeline(entries: [placeholder(in: context)]," in locked
-    assert "policy: .after(now.addingTimeInterval(WidgetShare.lockedRetry))))" in locked and "return" in locked
+    assert "policy: read.locked ? .after(now.addingTimeInterval(WidgetShare.lockedRetry)) : .never))" in locked
+    assert "return" in locked
     assert "WidgetDisplay.moments(read.snapshot, now: now, calendar: .current)" in timeline
     assert "policy: .atEnd" in timeline
     root = _code(WIDGET_DIR / "WidgetRoot.swift")
@@ -475,8 +491,11 @@ def test_the_app_publishes_the_widget_after_each_read():
                  "func forgetRing()"):
         body = _body(model, head)
         assert [ln.strip() for ln in body.splitlines() if ln.strip()][-2] == "publishWidget()", head
-    # Only these four call it, and only it and the Simulator's debug file publish.
-    assert model.count("publishWidget()") == 5
+    # Only these four, the Privacy mode switch (P2) and its retry at the next foreground call it, and only it and
+    # the Simulator's debug file publish.
+    assert model.count("publishWidget()") == 7
+    assert "if WidgetPublisher.hiddenWritePending { publishWidget() }" in model
+    assert "func privacyModeChanged() { publishWidget() }" in model
     publisher = _code(APP / "WidgetPublisher.swift")
     # The entry is updated in place and added only when there is none; its protection (readable after the first
     # unlock, this phone only) is set once, in the add, never in a query or an update.
@@ -491,7 +510,9 @@ def test_the_app_publishes_the_widget_after_each_read():
     current = _body(publisher, "static func current() -> WidgetSnapshot?")
     assert "guard UserDefaults.standard.bool(forKey: WidgetShare.writtenKey)," in current
     publish = _body(publisher, "static func publish(_ snapshot: WidgetSnapshot)")
-    assert "snapshot.differs(from: current())" in publish and "store(data)" in publish
+    # The rule (only a changed entry is written; a refused Privacy mode write removes the old one) is
+    # WidgetWrite.publish in RingDiaryCore, tested there.
+    assert "WidgetWrite.publish(snapshot, previous: current(), write: { store($0) }" in publish
     assert (publish.index("UserDefaults.standard.set(true, forKey: WidgetShare.writtenKey)")
             < publish.index("WidgetCenter.shared.reloadTimelines(ofKind: WidgetShare.widgetKind)"))
     assert "@MainActor\nenum WidgetPublisher {" in publisher
@@ -633,15 +654,22 @@ def test_the_widget_shares_one_keychain_entry_and_names_no_group():
 
 
 def test_the_keychain_entry_is_written_by_the_app_only_and_never_deleted():
-    # Only the app writes the widget's entry, and only in WidgetPublisher; only WidgetKeychain reads it. Nothing
-    # deletes it, nothing puts it in iCloud Keychain, and no query carries its protection. The one other keychain
+    # Only the app writes the widget's entry, and only in WidgetPublisher; only WidgetKeychain reads it. Only one
+    # path deletes it: a Privacy mode entry the keychain refused (P2, WidgetWrite), so the old scores never stay.
+    # Nothing puts it in iCloud Keychain, and no query carries its protection. The one other keychain
     # user is BackupKeychain (#128): the backup keys, the only items marked for iCloud Keychain (Roshan's choice,
     # 2026-12-07), added and read there, never updated or deleted.
     swift = {p.relative_to(HERE / "ios" / "RingDiary").as_posix(): _code(p)
              for p in sorted((HERE / "ios" / "RingDiary").rglob("*.swift"))}
     assert "Shared/WidgetKeychain.swift" in swift and "RingDiary/WidgetPublisher.swift" in swift
     for name, code in swift.items():
-        assert "SecItemDelete" not in code, name
+        if name == "RingDiary/WidgetPublisher.swift":
+            assert code.count("SecItemDelete") == 1
+            remove = _body(code, "private static func removeEntry() -> Bool")
+            assert "SecItemDelete(WidgetKeychain.query as CFDictionary)" in remove
+            assert code.count("removeEntry()") == 2   # its definition and the one Privacy mode use
+        else:
+            assert "SecItemDelete" not in code, name
         assert ("kSecAttrSynchronizable" not in code) == (name != "RingDiary/BackupKeychain.swift"), name
         assert "forSecurityApplicationGroupIdentifier" not in code and "kSecAttrAccessGroup" not in code, name
     def holders(word):
@@ -683,7 +711,8 @@ def test_the_widget_reloads_once_after_a_launch():
     assert model.count("WidgetPublisher.reloadOnceAfterLaunch()") == 1
     active = _body(model, "func appBecameActive()")
     assert active.index("start()") < active.index("WidgetPublisher.reloadOnceAfterLaunch()") < active.index("Task {")
-    assert publisher.count("reloadTimelines(") == 2
+    # Plus once after a write, and once after a Privacy mode removal (P2).
+    assert publisher.count("reloadTimelines(") == 3
 
 
 def test_the_faces_hide_the_scores_when_ios_hides_the_widget():
@@ -1492,7 +1521,7 @@ def test_privacy_lists_every_backup_file():
 
 
 def test_the_report_page_shares_plain_data_without_the_name():
-    # roshi-ring #131: Share plain data writes DataExport's two files for the days shown, never with the typed name.
+    # Share plain data writes DataExport's two files for the days shown, never with the typed name.
     page = _code(APP / "DoctorReportPage.swift")
     make = _body(page, "func makeDataFiles()")
     assert "DoctorReportFiles.writeData(shown, into: dir)" in make and "name" not in make
@@ -1573,13 +1602,18 @@ def test_app_and_widget_each_have_a_privacy_manifest():
 
 def test_leftover_temporary_copies_are_removed_only_by_name():
     # The only removal is of names TempCopies.leftovers picks (a prefix and a whole random id), directly in the
-    # app's temporary folder: at launch (both kinds) and before a new copy of the same kind is made.
+    # app's temporary folder: at launch (every kind, and a restore's copies, D5) and before a new copy of the
+    # same kind is made. At launch the report's share folder goes too (each share removes only its own).
     code = _code(APP / "TempCopiesOnDisk.swift")
     assert code.count("removeItem(") == 1
     assert "TempCopies.leftovers(in: names, prefixes: prefixes)" in code
     assert "allPrefixes = [PhoneBackupFiles.snapshotFolderPrefix, MacBackupCopy.folderPrefix]" in code
+    assert "+ TempCopies.restorePrefixes" in code
+    assert "DoctorReportFiles.removeAll()" in _body(code, "static func removeAtLaunch()")
+    page = _code(APP / "DoctorReportPage.swift")
+    assert page.count("DoctorReportFiles.removeAll()") == 0
     model = _code(APP / "PhoneBackupModel.swift")
-    assert _body(model, "init()").count("TempCopiesOnDisk.removeLeftovers(prefixes: TempCopiesOnDisk.allPrefixes)") == 1
+    assert _body(model, "init()").count("TempCopiesOnDisk.removeAtLaunch()") == 1
     backup = _function(model, "backUpNow")
     assert (backup.index("removeLeftovers(prefixes: [PhoneBackupFiles.snapshotFolderPrefix])")
             < backup.index("store.writeBackup(day: day)"))
@@ -1622,11 +1656,13 @@ def test_the_cached_summary_moves_only_once_a_good_copy_is_in_the_file():
     summary = _code(APP / "SummaryModel.swift")
     move = _body(summary, "static func moveOut(of defaults: UserDefaults, key: String)")
     assert "CacheMove.decide(old: defaults.data(forKey: key), current: read(), isGood: isGood)" in move
-    assert "if let old = defaults.data(forKey: key), write(old) { defaults.removeObject(forKey: key) }" in move
+    # D4: the old copy goes only after the file was written and reads back good.
+    assert "if let old = defaults.data(forKey: key), write(old)," in move
+    assert "CacheMove.mayRemoveAfterWrite(readBack: read(), isGood: isGood)" in move
     # Until the move finishes the old copy is still shown.
     assert "else if let old = defaults.data(forKey: oldSummaryKey), let s = try? TodaySummary.decode(old)" in summary
 def test_last_night_says_when_its_stages_could_not_be_read():
-    # vilya #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
+    # #22: a night of only unknown stage codes shows SleepStagesState's line in place of the chart, a night
     # with some unknown minutes adds the line under the stage totals, and the chart draws only readable spans.
     all_app = "\n".join(_code(p) for p in sorted(APP.glob("*.swift")))
     cards = _body(all_app, "struct LastNightCard: View")
