@@ -8,7 +8,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mac"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "reference"))
 import scores  # noqa: E402
 
 MIDNIGHT = datetime(2026, 1, 1, 0, 0)

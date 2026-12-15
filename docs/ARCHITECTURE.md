@@ -49,11 +49,11 @@ The iPhone app is the product and works without a Mac. The Python side is kept a
 
 | Path | Role |
 |---|---|
-| `mac/read_connected.py`, `mac/ring_pin.py`, `mac/ring_guard.py`, `mac/ring_sync.py` | macOS BLE discovery, pinning, write guard, and sync loop |
-| `mac/parsers.py`, `mac/ingest.py`, `mac/store.py` | Packet decoders, raw-packet replay, and SQLite schema/queries |
-| `mac/scores.py`, `mac/body_drift.py`, `mac/battery_stats.py`, `mac/note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
-| `mac/build_dashboard.py` | The dashboard's numbers (`build_data`, `day_baseline`, `today_payload`), the reference for the phone's Today and Trends |
-| `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `mac/settings.py`, `mac/vilya.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./vilya` command |
+| `reference/read_connected.py`, `reference/ring_pin.py`, `reference/ring_guard.py`, `reference/ring_sync.py` | macOS BLE discovery, pinning, write guard, and sync loop |
+| `reference/parsers.py`, `reference/ingest.py`, `reference/store.py` | Packet decoders, raw-packet replay, and SQLite schema/queries |
+| `reference/scores.py`, `reference/body_drift.py`, `reference/battery_stats.py`, `reference/note_facts.py` | Sleep / Readiness / Activity scores, multi-night drift nudge, battery stats, plain note facts |
+| `reference/build_dashboard.py` | The dashboard's numbers (`build_data`, `day_baseline`, `today_payload`), the reference for the phone's Today and Trends |
+| `scripts/ring_sync.sh`, `scripts/backup_db.sh`, `reference/settings.py`, `reference/vilya.py` | The spare manual sync, its verified gzipped local backups, its logging settings and the `./vilya` command |
 | `ios/RingKit/` | Cross-platform Swift package (builds and tests on both Linux CI and macOS/iOS): `RingTime`, `RingProtocol`, `RingGuard`, `RingDecode`, `RingStore`, `RingIngest`, `RingScores`, `RingSync`, `RingHealth`, `RingReport` |
 | `ios/RingDiaryCore/` | Pure Swift core for the iPhone app: `today.json` decoding, wording rules, backup state, tags, weekly review, widget snapshot |
 | `ios/RingDiary/` | SwiftUI iPhone app (`RingDiary`) and home-screen widget extension (`RingWidget`) |

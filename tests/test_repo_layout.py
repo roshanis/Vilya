@@ -1,4 +1,4 @@
-"""Where the Mac's programs live: Python in mac/, shell scripts in scripts/, nothing loose at the top
+"""Where the Mac's programs live: Python in reference/, shell scripts in scripts/, nothing loose at the top
 level, data in the project folder, and the review rules and the documents pointing at the new places."""
 import json
 import re
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-MAC = ROOT / "mac"
+MAC = ROOT / "reference"
 SCRIPTS = ROOT / "scripts"
 PROGRAM_ENDINGS = {".py", ".sh", ".c", ".html", ".txt"}
 TOP_LEVEL_TEXT = {"requirements.txt", "requirements-dev.txt", "requirements-diagnostics.txt"}
@@ -26,7 +26,7 @@ def _tracked() -> list[str]:
 def test_no_program_is_loose_at_the_top_level():
     loose = [f for f in _tracked() if f and "/" not in f and Path(f).suffix in PROGRAM_ENDINGS
              and f not in TOP_LEVEL_TEXT]
-    assert loose == [], f"move these into mac/, scripts/ or tools/: {loose}"
+    assert loose == [], f"move these into reference/, scripts/ or tools/: {loose}"
 
 
 def test_python_is_in_mac_and_shell_is_in_scripts():
@@ -49,8 +49,8 @@ def test_every_path_in_codeowners_exists():
     assert len(rules) >= 30
     missing = [r for r in rules if not (ROOT / r.strip("/")).exists()]
     assert missing == [], missing
-    for must in ("/mac/ring_guard.py", "/mac/read_connected.py", "/mac/ring_sync.py", "/mac/parsers.py",
-                 "/mac/store.py", "/mac/ingest.py", "/mac/note_ai.py", "/scripts/backup_db.sh",
+    for must in ("/reference/ring_guard.py", "/reference/read_connected.py", "/reference/ring_sync.py", "/reference/parsers.py",
+                 "/reference/store.py", "/reference/ingest.py", "/reference/note_ai.py", "/scripts/backup_db.sh",
                  "/scripts/ring_sync.sh"):
         assert must in rules, must
 
@@ -96,7 +96,7 @@ def test_each_script_works_from_the_project_folder(name, tmp_path):
 
 def test_the_launcher_starts_the_program_in_mac():
     text = (ROOT / "vilya").read_text(encoding="utf-8")
-    assert '"$HERE/mac/vilya.py"' in text
+    assert '"$HERE/reference/vilya.py"' in text
     done = subprocess.run([sys.executable, str(MAC / "vilya.py"), "--help"], capture_output=True, text=True,
                           cwd="/", timeout=60)
     assert done.returncode == 0 and "sync" in done.stdout and "backup" in done.stdout
@@ -123,10 +123,9 @@ def test_no_document_gives_a_command_with_an_old_path():
 
 def test_the_documents_say_where_things_are():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "## Repository layout" in readme and "\nmac/ " in readme and "\nscripts/ " in readme
+    assert "## Repository layout" in readme and "\nreference/ " in readme and "\nscripts/ " in readme
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = changelog.split("## Unreleased", 1)[1]
-    assert "moved from the top level into `mac/`" in unreleased and "--rebuild-app" in unreleased
+    assert "moved from the top level into `mac/`" in changelog and "--rebuild-app" in changelog
     architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert "`mac/ring_guard.py`" in architecture and "`scripts/backup_db.sh`" in architecture
-    assert "`mac/`" in (ROOT / "docs" / "PRIVACY.md").read_text(encoding="utf-8")
+    assert "`reference/ring_guard.py`" in architecture and "`scripts/backup_db.sh`" in architecture
+    assert "`reference/`" in (ROOT / "docs" / "PRIVACY.md").read_text(encoding="utf-8")

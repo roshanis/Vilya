@@ -64,11 +64,11 @@ def test_architecture_lists_ringreport_and_all_golden_generators():
 def test_core_docs_drop_stale_claims():
     sec = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
     assert "optional morning note request" not in sec
-    assert "mac/ring_guard.py" in sec
+    assert "reference/ring_guard.py" in sec
 
     prov = (ROOT / "docs" / "PROVENANCE.md").read_text(encoding="utf-8")
     assert "also uses as a dependency for the" not in prov
-    assert "mac/ring_client.py" in prov
+    assert "reference/ring_client.py" in prov
 
     acc = (ROOT / "docs" / "ACCURACY.md").read_text(encoding="utf-8")
     assert "never sent to Claude" not in acc

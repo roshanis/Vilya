@@ -165,7 +165,7 @@ def _project(tmp_path, sync_exit=0):
     so a test can see that nothing goes there."""
     proj = tmp_path / "proj"
     (proj / "scripts").mkdir(parents=True)
-    (proj / "mac").mkdir()
+    (proj / "reference").mkdir()
     for name in ("backup_db.sh", "ring_sync.sh"):
         shutil.copy(HERE / "scripts" / name, proj / "scripts" / name)
     db = sqlite3.connect(proj / "ring.db")
@@ -211,7 +211,7 @@ def test_manual_sync_pulls_history_then_backs_up_and_nothing_else(tmp_path):
     proj, cloud, env = _project(tmp_path)
     r = _run(proj, env, "ring_sync.sh")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert (proj / "python-calls.txt").read_text().splitlines() == ["mac/ring_sync.py"]
+    assert (proj / "python-calls.txt").read_text().splitlines() == ["reference/ring_sync.py"]
     assert list((proj / "backups" / "daily").glob("ring-*.db.gz"))
     assert not (proj / "dashboard.html").exists() and not (proj / "today.json").exists()
     assert list(cloud.iterdir()) == []
