@@ -4,6 +4,11 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Added
+
+- iPhone app and RingKit: added the two-week **Sleep balance and body clock** engine and details sheet (`SleepDebtModel.swift`, `RingHistory.sleepDebtProfile(for:customNeedMinutes:)`, `SleepDebtWording.swift`, `SleepDebtDetailSheet.swift`) opened from the Last night card. Includes 14-night recency-weighted shortfall (`1.0x` last 7 nights, `0.5x` nights 8 to 14) with half-credit capped payback (never negative, missing nights skipped, strictly monotonic), a drift-resistant 12-week personal sleep need anchored to well-rested history (preventing short-stretch baseline erasure) with an optional manual target and weekend-rebound clue, past-week personal comparison, 90-day personal recovery profile (HRV/RHR shift, observed recovery nights, duration vs. timing driver), `L5`/`M10` actigraphy and overnight HR nadir circadian rhythm with Roenneberg social jetlag, unified tonight bedtime handoff from `LastNightCard`, an adaptation-blindness check pairing local Morning Check-ins with overnight shifts, and an optional Words-only toggle (both controls default to off/automatic, promise P4). Covered in Privacy mode (promise P2) and never alters Sleep, Readiness, or Activity scores or golden fixtures. Verified by `SleepDebtModelTests`, `SleepDebtHistoryTests`, `SleepDebtWordingTests`, and `tests/test_pr937_sleep_balance.py`.
+- Documentation: added [docs/SLEEP.md](docs/SLEEP.md) collecting every sleep calculation in Raavu in one reference (Sleep score v2 and personal circular timing, unreadable-stage rules, overnight HR nadir sentence, 7-night debt & regularity and Tonight's bedtime, two-week Sleep balance and body clock, other sleep summaries, and checks and invariants), linked from `README.md`, `docs/SCORES.md`, and `docs/IPHONE.md`.
+
 ## 0.3.0 - 2026-12-15
 
 The third tagged release, and the first sent to TestFlight from the script below. App version 0.3.0 (`MARKETING_VERSION`).

@@ -819,6 +819,18 @@ struct LastNightCard: View {
     /// The Ring tab's wake-up time on today's page, nil on any other day: "Tonight's bedtime" shows only
     /// with it.
     var wakeMinute: Int? = nil
+    /// True only on today's page (gates unified "Tonight's bedtime" inside the Sleep balance details sheet).
+    var isToday: Bool = false
+    /// Whether a Bluetooth ring sync is running (triggers pending sleep-need target retry on completion).
+    var isSyncing: Bool = false
+    /// Whether the Sleep balance sheet may read local morning check-ins (false in sample mode).
+    var readsCheckIns: Bool = false
+    /// Recomputes the two-week Sleep balance profile when the person changes their sleep need target.
+    var recomputeSleepDebt: ((Int?) async -> DashboardModel.SleepDebtUpdateResult)? = nil
+    @State private var showingSleepBalance = false
+    @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
+    @AppStorage(SleepDebtPreferences.wordsOnlyKey) private var sleepBalanceWordsOnly: Bool = false
+    @Environment(\.redactionReasons) private var redactionReasons
     @ScaledMetric(relativeTo: .body) var chartHeight: CGFloat = 160
     @ScaledMetric(relativeTo: .body) var hrHeight: CGFloat = 160
     /// The width of a night chart's clock label ("02:00"), grown with the text size as the label's
@@ -915,8 +927,17 @@ struct LastNightCard: View {
                            symbol: "moon.zzz")
             }
             if let balance = page.balance { sleepBalance(balance) }
+            if !privacyMode, !redactionReasons.contains(.placeholder), let profile = page.sleepDebt {
+                sleepBalanceDetailsRow(profile)
+            }
             if let bedtime = tonightBedtime { bedtimeModule(bedtime) }
             overnightHeartRate
+        }
+        .onChange(of: privacyMode) { _, hidden in
+            if hidden { showingSleepBalance = false }
+        }
+        .onChange(of: redactionReasons.contains(.placeholder)) { _, hidden in
+            if hidden { showingSleepBalance = false }
         }
     }
 
@@ -981,6 +1002,51 @@ struct LastNightCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sleep debt and regularity")
         .accessibilityValue(SleepBalanceWording.spoken(debt: b.debtMinutes, regularity: b.regularity, nights: b.nights))
+    }
+
+    /// Button opening the two-week Sleep balance and body-clock details sheet, showing a concise two-week
+    /// summary on the trailing side so any difference from the 7-night row is immediately transparent.
+    private func sleepBalanceDetailsRow(_ profile: SleepDebtProfile) -> some View {
+        let trailing = SleepDebtWording.trailingSummary(
+            totalMinutes: profile.totalDebtMinutes,
+            band: profile.band?.rawValue,
+            wordsOnly: sleepBalanceWordsOnly,
+            needShiftMinutes: profile.need.needShiftMinutes,
+            isManual: profile.need.source == .manualOverride
+        )
+        return Button {
+            showingSleepBalance = true
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Label(SleepDebtWording.buttonTitle, systemImage: "moon.stars")
+                    .font(DashFont.body.weight(.medium))
+                    .foregroundStyle(Ink.primary)
+                Spacer(minLength: Space.s)
+                if let trailing {
+                    Text(trailing)
+                        .font(DashFont.caption.monospacedDigit())
+                        .foregroundStyle(Ink.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Ink.secondary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $showingSleepBalance) {
+            SleepDebtDetailSheet(
+                profile: profile,
+                isToday: isToday,
+                isSyncing: isSyncing,
+                shortWindowNeedMinutes: page.balance?.needMinutes,
+                tonightBedtime: isToday ? tonightBedtime : nil,
+                readsCheckIns: readsCheckIns,
+                recompute: recomputeSleepDebt
+            )
+        }
     }
 
     /// "22:59 → 05:35 · 6 h 36 m in bed": the whole night, awake minutes included (the morning note's

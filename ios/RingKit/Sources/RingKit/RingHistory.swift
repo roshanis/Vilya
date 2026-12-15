@@ -291,6 +291,115 @@ public final class RingHistory {
         return balance
     }
 
+    /// Two-week sleep debt, personal sleep need, recovery patterns, circadian phase (L5/M10 + HR nadir),
+    /// and Wake Maintenance Zone sleep gate (`RingScores.SleepDebtModel`). Bulk-preloads up to 98 days
+    /// of sleep sessions and HR/HRV/steps in 3 SQL queries (no per-day queries).
+    public func sleepDebtProfile(for day: RingDay,
+                                 customNeedMinutes: Int? = nil) throws -> RingScores.SleepDebtProfile {
+        let lookback = SleepDebtModel.windowDays + SleepDebtModel.needLookbackDays + SleepDebtModel.recentDays
+        let startDay = day.adding(days: -lookback) ?? day
+        let sessions = try database.sleepSessions(from: startDay, to: day)
+        var nights: [RingDay: SleepRecord] = [:]
+        nights.reserveCapacity(sessions.count)
+        var earliest = (startDay.adding(days: -1) ?? startDay).midnight
+        for (d, s) in sessions {
+            let record = RingHistory.night(s)
+            nights[d] = record
+            if record.start < earliest { earliest = record.start }
+        }
+        let endExclusive = (day.adding(days: 1) ?? day).midnight
+        let raw = try database.series(kinds: ["hr", "hrv", "steps"], start: earliest, end: endExclusive)
+        let hrSeries = raw["hr"] ?? []
+        let hrvSeries = raw["hrv"] ?? []
+        let stepSeries = raw["steps"] ?? []
+
+        // Observed hourly step buckets for the last 14 days (for L5/M10 nonparametric actigraphy).
+        // Colmi 0x43 activity replies emit rows only for 15-minute slots with movement (docs/PROTOCOL.md §6.1),
+        // so hours where the ring was worn without movement (recorded by HR, HRV, or a usable sleep session)
+        // start at 0 steps, while off-wrist / unobserved hours stay nil (never zero-filled).
+        let circadianStart = day.adding(days: -(SleepDebtModel.windowDays - 1)) ?? startDay
+        var hourlyStepsByDay: [RingDay: [Int?]] = [:]
+        func markObservedHour(day d: RingDay, hour h: Int) {
+            guard d >= circadianStart, d <= day, (0..<24).contains(h) else { return }
+            var hours = hourlyStepsByDay[d] ?? [Int?](repeating: nil, count: 24)
+            if hours[h] == nil { hours[h] = 0 }
+            hourlyStepsByDay[d] = hours
+        }
+        for (_, record) in nights where record.lengthMinutes >= SleepDebtModel.shortestNight
+            && record.lengthMinutes <= SleepDebtModel.longestNight && record.start < record.end {
+            var cursor = record.start.adding(minutes: -record.start.minute) ?? record.start
+            while cursor < record.end {
+                markObservedHour(day: cursor.ringDay, hour: cursor.hour)
+                guard let next = cursor.adding(minutes: 60), next > cursor else { break }
+                cursor = next
+            }
+        }
+        for p in hrSeries where p.value.isFinite && p.value > 0 {
+            markObservedHour(day: p.ts.ringDay, hour: p.ts.hour)
+        }
+        for p in hrvSeries where p.value.isFinite && p.value > 0 {
+            markObservedHour(day: p.ts.ringDay, hour: p.ts.hour)
+        }
+        for p in stepSeries {
+            let d = p.ts.ringDay
+            let h = p.ts.hour
+            guard d >= circadianStart, d <= day, (0..<24).contains(h), p.value.isFinite, p.value >= 0 else { continue }
+            var hours = hourlyStepsByDay[d] ?? [Int?](repeating: nil, count: 24)
+            hours[h] = (hours[h] ?? 0) + Int(p.value.rounded())
+            hourlyStepsByDay[d] = hours
+        }
+
+        // Binary-search slice helper over sorted SeriesPoint arrays.
+        func slice(_ list: [SeriesPoint], from lo: WallMinute, to hi: WallMinute) -> ArraySlice<SeriesPoint> {
+            guard !list.isEmpty, lo < hi else { return [] }
+            var a = 0, b = list.count
+            while a < b {
+                let m = (a + b) / 2
+                if list[m].ts < lo { a = m + 1 } else { b = m }
+            }
+            var c = a, d = list.count
+            while c < d {
+                let m = (c + d) / 2
+                if list[m].ts < hi { c = m + 1 } else { d = m }
+            }
+            return list[a..<c]
+        }
+
+        return SleepDebtModel.compute(day: day, customNeedMinutes: customNeedMinutes) { d in
+            let night = nights[d]
+            let isUsableNight = night.map {
+                $0.lengthMinutes >= SleepDebtModel.shortestNight && $0.lengthMinutes <= SleepDebtModel.longestNight
+            } ?? false
+            let winStart = night?.start ?? d.midnight
+            let winEnd = night?.end ?? (d.midnight.adding(minutes: 7 * 60) ?? d.midnight)
+
+            let hrSlice = slice(hrSeries, from: winStart, to: winEnd)
+            let restingHR = DayMetrics.robustRestingHR(hrSlice.map(\.value))
+            // HR nadir minute: first time inside a usable sleep record (3h...16h) with >= 4 valid
+            // overnight HR samples reaching the lowest valid HR (30...180 bpm).
+            let validNadirHR = hrSlice.filter { $0.value.isFinite && $0.value >= 30 && $0.value <= 180 }
+            let nadirMinute: Int?
+            if isUsableNight, validNadirHR.count >= 4,
+               let lowest = validNadirHR.min(by: { $0.value < $1.value }) {
+                nadirMinute = lowest.ts.minuteOfDay
+            } else {
+                nadirMinute = nil
+            }
+
+            let hrvSlice = slice(hrvSeries, from: winStart, to: winEnd)
+            let validHRV = hrvSlice.map(\.value).filter { $0.isFinite && $0 > 0 }
+            let hrvNight: Double? = validHRV.isEmpty ? nil : validHRV.reduce(0, +) / Double(validHRV.count)
+
+            return SleepDebtDayInput(
+                sleep: night,
+                restingHR: restingHR,
+                hrvNight: hrvNight,
+                hrNadirMinute: nadirMinute,
+                hourlySteps: hourlyStepsByDay[d]
+            )
+        }
+    }
+
     /// `build_dashboard._intraday`: the day's series from 18:00 the evening before to midnight after,
     /// its steps per clock hour and its calories.
     public func intraday(for day: RingDay) throws -> DayIntraday {
