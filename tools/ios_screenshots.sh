@@ -59,11 +59,17 @@ codesign --force --sign - "$APP"
 
 xcrun simctl boot "$UDID" || true
 xcrun simctl bootstatus "$UDID" -b
-# simctl refuses some short times ("3:00" fails with "Invalid, non-ISO date/time string"), so the
-# moment shots pass a full ISO time for today in this Mac's time zone.
-bar_time() {
-  local h="${1%%:*}" m="${1#*:}"
-  printf '%sT%02d:%s:00%s' "$(date +%F)" "$((10#$h))" "$m" "$(date +%z | sed 's/\(..\)$/:\1/')"
+# Sets the status-bar clock for a moment shot. simctl refused "3:00" in one run and a full ISO time with
+# an offset in the next ("Invalid, non-ISO date/time string"), so try several spellings, say which one
+# worked, and carry on without a clock rather than lose the rest of the pictures.
+bar_clock() {
+  local h="${1%%:*}" m="${1#*:}" day
+  day="$(date +%F)"
+  for t in "$1" "$(printf '%02d:%s' "$((10#$h))" "$m")" "$(printf '%sT%02d:%s:00Z' "$day" "$((10#$h))" "$m")" \
+           "$(printf '%sT%02d:%s:00.000Z' "$day" "$((10#$h))" "$m")"; do
+    if xcrun simctl status_bar "$UDID" override --time "$t" 2>/dev/null; then echo "status bar clock: $t"; return 0; fi
+  done
+  echo "warning: simctl took no spelling of $1 for the status bar clock" >&2
 }
 # 08:15: the app's sample mode pretends it is 08:15 too (DashboardDates.fixedNow), so the "now" line and
 # "In progress" agree with the clock in the status bar.
@@ -122,7 +128,7 @@ if [ -n "${MOMENTS:-}" ]; then
   for look in dark light; do
     xcrun simctl ui "$UDID" appearance "$look"
     for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
-      xcrun simctl status_bar "$UDID" override --time "$(bar_time "${pair#*=}")"
+      bar_clock "${pair#*=}"
       DEMO="$DATA/sample-today.json" DEMO_DB="$DATA/sample-ring.db" shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
     done
   done
@@ -187,7 +193,7 @@ for look in light dark; do
   shot "11b-checkin-first-$look" checkin-first   # "Check in before the score": numbers covered until an answer or Skip
   # Today at the four moments of the day (TodayMoment): what comes first follows the clock.
   for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
-    xcrun simctl status_bar "$UDID" override --time "$(bar_time "${pair#*=}")"
+    bar_clock "${pair#*=}"
     shot "15-moment-${pair%%=*}-$look" "moment-${pair%%=*}"
   done
   xcrun simctl status_bar "$UDID" override --time "8:15"
