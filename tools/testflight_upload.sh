@@ -13,13 +13,18 @@
 #   3. Copies HEAD with `git archive` into a new folder under /tmp (uncommitted changes never ship),
 #      with Local.xcconfig beside it.
 #   4. Archives the Release build. The build number is the UTC time (YYYYMMDDHHMM): it only goes up,
-#      which App Store Connect needs. The version is MARKETING_VERSION in the project (one value).
+#      which App Store Connect needs. Two runs in the same minute get the same number and App Store
+#      Connect refuses the second upload, so wait a minute before a retry. The version is MARKETING_VERSION in the project (one value).
 #   5. Exports the archive for App Store Connect. With --upload the export sends it there; without,
 #      it leaves the .ipa in the folder and nothing leaves the Mac.
 # It never installs on a phone, never deletes anything outside its own new folder, and never commits.
 set -euo pipefail
 
 UPLOAD=no
+if (( $# > 1 )); then
+  echo "Too many options ($*). Use no option (build only) or --upload alone. Nothing was built." >&2
+  exit 2
+fi
 case "${1:-}" in
   "") ;;
   --upload) UPLOAD=yes ;;

@@ -89,6 +89,13 @@ def test_unknown_option_stops_before_anything():
     assert out.returncode == 2 and "Unknown option" in out.stderr
 
 
+def test_extra_options_stop_before_anything(repo):
+    _local(repo[0])
+    out = _run(repo, "--upload", "--upload")
+    assert out.returncode == 2 and "Too many options" in out.stderr
+    assert _calls(repo) == []
+
+
 def test_no_local_config_builds_nothing(repo):
     out = _run(repo)
     assert out.returncode == 1 and "Local.xcconfig" in out.stderr
