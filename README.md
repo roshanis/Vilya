@@ -47,7 +47,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Name the virtual environment `.venv` as above (the spare Mac sync calls `.venv/bin/python` directly). The Swift side runs with `swift test --package-path ios/RingKit` and `swift test --package-path ios/RingDiaryCore`.
+Name the virtual environment `.venv` as above (the spare Mac sync calls `.venv/bin/python` directly). The Swift side runs with `swift test --package-path ios/RingKit` and `swift test --package-path ios/RingDiaryCore`. The 3-year performance test always checks sizes and query plans; its time limits apply only with `VILYA_PERF_STRICT=1 swift test --package-path ios/RingKit`.
 
 ---
 
