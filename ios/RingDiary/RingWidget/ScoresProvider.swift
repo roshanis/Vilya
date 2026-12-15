@@ -37,7 +37,7 @@ struct ScoresProvider: TimelineProvider {
             completion(ScoresEntry(WidgetDisplay.previewMoment(now: now, calendar: .current)))
         } else {
             let read = Self.readSnapshot()
-            completion(read.locked ? placeholder(in: context)
+            completion(read.locked || WidgetMoment.placeholder(for: read.snapshot) ? placeholder(in: context)
                        : ScoresEntry(WidgetDisplay.moment(read.snapshot, at: now, calendar: .current)))
         }
     }
@@ -49,9 +49,10 @@ struct ScoresProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<ScoresEntry>) -> Void) {
         let now = Date()
         let read = Self.readSnapshot()
-        guard !read.locked else {
+        // Privacy mode in the app: the placeholder, until the app writes the entry again (P2).
+        guard !read.locked, !WidgetMoment.placeholder(for: read.snapshot) else {
             completion(Timeline(entries: [placeholder(in: context)],
-                                policy: .after(now.addingTimeInterval(WidgetShare.lockedRetry))))
+                                policy: read.locked ? .after(now.addingTimeInterval(WidgetShare.lockedRetry)) : .never))
             return
         }
         let moments = WidgetDisplay.moments(read.snapshot, now: now, calendar: .current)

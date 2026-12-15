@@ -1,4 +1,4 @@
-# Roshi Ring iPhone app: design spec
+# Raavu iPhone app: design spec
 
 Status: ready to build, on branch `app-dashboard` at `acb1457`. It is one spec for one engineering pass.
 Scope: the iPhone app in `ios/RingDiary/RingDiary/`, small wording changes in `ios/RingDiaryCore`, and matching
@@ -452,8 +452,8 @@ The widget (`ios/RingDiary/Shared/WidgetFaces.swift`, `WidgetFace`), in two size
   they set no colour of their own. **Round:** Readiness as the system's capacity gauge (`Gauge`, `.accessoryCircularCapacity`,
   whose track and arc the system tells apart in that mode) with the number inside (`DashFont.rowNumber`), and "Yesterday" or
   "Example" under it (`caption2`) when the score is not today's; a state without scores shows its symbol on
-  `AccessoryWidgetBackground`. **Rectangular:** a header (`headline`: "Today", "Yesterday", "Example", or "Roshi Ring" over a
-  state's short sentence; "Needs your Mac" in place of "Today" or "Roshi Ring" once the app stops opening within a day), then
+  `AccessoryWidgetBackground`. **Rectangular:** a header (`headline`: "Today", "Yesterday", "Example", or "Raavu" over a
+  state's short sentence; "Needs your Mac" in place of "Today" or "Raavu" once the app stops opening within a day), then
   "Readiness 86" and "Sleep 90" (`body`), or the sentence on up to two lines. **One line:** "Readiness 86 · Sleep 90",
   "Yesterday: Readiness 81", a state's short line, or "Needs your Mac"; at most 25 characters, so a number is never cut off, and
   no font or colour of its own. Each has the one tap target, and is one VoiceOver element (`WidgetAccessory.spoken`). The
@@ -474,7 +474,7 @@ The widget (`ios/RingDiary/Shared/WidgetFaces.swift`, `WidgetFace`), in two size
   ("Readiness 86", "Sleep 90"); the medium face drops the band words first, then shrinks its rings to 60pt, and at the
   Accessibility sizes, where even those columns are wider than the widget, shows the same two rows.
 - **Tinted and clear Home Screens:** the arcs carry `.widgetAccentable()` and the track is white at 25%; the numbers stay primary.
-- **VoiceOver:** one element, `WidgetWording.spoken` ("Roshi Ring. Today. Readiness 86, good, calibrating: a rough estimate. Sleep 90,
+- **VoiceOver:** one element, `WidgetWording.spoken` ("Raavu. Today. Readiness 86, good, calibrating: a rough estimate. Sleep 90,
   good. Synced 07:42.").
 - The tokens the widget uses live in `ios/RingDiary/Shared/Palette.swift`, compiled into both the app and the widget.
 
@@ -657,7 +657,7 @@ PointMarks on every day go; only the ringed endpoint stays. The scrub crosshair 
   - The **brand mark**: three concentric trimmed arcs (Readiness, Sleep, Activity mark colours, 96pt outer, 8pt strokes, 5pt gaps (diameters 96, 70, 44, so the inner arc reads as a ring), trims 0.9 /
     0.75 / 0.6, round caps). It animates once on appear and is static with Reduce Motion. Reuse `ScoreRing`'s drawing. Use the same mark at 16pt
     anywhere `circle.circle` stood for the app.
-  - "Roshi Ring" in `.largeTitle.bold()`, and the existing one-line description in `DashFont.body`/`Ink.secondary`.
+  - "Raavu" in `.largeTitle.bold()`, and the existing one-line description in `DashFont.body`/`Ink.secondary`.
   - The steps as a numbered list of `Label`s (`icloud`, `folder`, `checkmark.circle`), with the same words as today, split per step.
 - The button is pinned to the bottom with `.safeAreaInset(edge: .bottom)`: `.borderedProminent`, `.controlSize(.large)`, full width, in the
   monochrome tint. Under it is the read-only line, with a leading `lock` symbol, in `footnote`/`Ink.secondary`.
@@ -809,7 +809,7 @@ The owner asked for dark green in place of black. In dark mode these surfaces ar
   too: they are 7.42:1 on the card. `Ink.primary` and `Ink.secondary` are also drawn on `Surface.track` (the calibrating
   pill, an explainer's "Yours" box, the setup step numbers). In dark mode the track is lighter than the card, and they
   are 5.2:1 or more on it. In light mode both are 4.5:1 or more on the track (`Ink.secondary` light was darkened
-  from `#6B6D72` to `#67696E` for this, roshi-ring #118).
+  from `#6B6D72` to `#67696E` for this).
 - This sets rule 2 (section 0, "Everything else is greyscale") aside for surfaces. In dark mode the page, the cards, the
   hairlines (card edges, gridlines, dividers) and the empty tracks are dark green, and the prominent button is green in
   both modes while it is enabled (section 7), no longer one of the "black buttons" of section 1. Marks and text keep

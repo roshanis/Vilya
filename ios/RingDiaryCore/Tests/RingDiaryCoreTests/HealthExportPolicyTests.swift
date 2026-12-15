@@ -60,7 +60,7 @@ final class HealthExportPolicyTests: XCTestCase {
     }
 
     func testAnOpenAfterAFailedRunTriesAgain() {
-        // The failure line says it tries again the next time Roshi Ring is opened, so a failed run does
+        // The failure line says it tries again the next time Raavu is opened, so a failed run does
         // not hold opening back, even 10 s later, or when its start is after now.
         XCTAssertTrue(may(.appActive, lastRunAt: now, lastRunFailed: true))
         XCTAssertTrue(may(.appActive, lastRunAt: now.addingTimeInterval(-10), lastRunFailed: true))

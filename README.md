@@ -1,11 +1,13 @@
 <div align="center">
 
-# Vilya
+<img src="ios/RingDiary/RingDiary/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="96" height="96" alt="A gold ring frames the sunrise between two green hills">
+
+# Raavu
 
 **Local-first iPhone app for smart rings, with a Python reference toolkit.**
 No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stored before decoding in SQLite.
 
-[![Tests](https://github.com/roshanis/Vilya/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/Vilya/actions/workflows/ci.yml)
+[![Tests](https://github.com/roshanis/raavu/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/raavu/actions/workflows/ci.yml)
 ![iOS · Swift 6](https://img.shields.io/badge/iOS-Swift%206%20%2F%20SwiftUI-0A84FF?logo=swift&logoColor=white)
 ![macOS · Python 3.11–3.12](https://img.shields.io/badge/macOS-Python%203.11--3.12-3776AB?logo=python&logoColor=white)
 ![Storage · SQLite](https://img.shields.io/badge/storage-SQLite%20(local--first)-003B57?logo=sqlite&logoColor=white)
@@ -17,18 +19,22 @@ No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stor
 
 ---
 
-## Guiding principle
+## Guiding principles
 
-**Vilya compares each person with their own history.** That applies to resting heart rate, HRV, skin temperature, and sleep patterns. A number is read against your own usual, never against an average of other people.
+> **Protect human autonomy and psychological well-being. Raavu must never exploit anxiety, create dependency, encourage compulsive checking or manipulate users into spending more time in the app.**
+
+**AI is optional.** Apple Intelligence wording for the morning note is off by default. The [on-device AI principles](docs/ARCHITECTURE.md#on-device-ai-principles) keep scoring independent of AI and let you open Today without waiting for a model.
+
+**Raavu compares each person with their own history.** That applies to resting heart rate, HRV, skin temperature, and sleep patterns. A number is read against your own usual, never against an average of other people.
 
 | Signal | How it compares today ([docs/SCORES.md](docs/SCORES.md)) |
 |---|---|
-| **Resting heart rate & HRV** | Your last 7 nights against your own usual range built from the 28 nights before them (using median-of-lowest-3 overnight HR to ignore loose-fit dropouts). |
+| **Resting heart rate & HRV** | While learning, HRV uses the percentage change from your own 14-day average. Once ready, both signals use your last 7 nights against your own usual range built from the 28 nights before them (using median-of-lowest-3 overnight HR to ignore loose-fit dropouts). |
 | **Skin temperature** | Last night against your own 14-day average, using your own 28-night variability (between 0.15 °C and 0.50 °C, excluding outlier nights) once 14 nights exist. |
-| **Sleep patterns** | Sleep timing in the Sleep score compares against your own 28-night circular midpoint once 14 steady nights exist. Sleep need, sleep debt, regularity, weekly summary, daily tags, personal experiments, and early-warning body drift all compare your nights against your other nights. |
+| **Sleep patterns** | Sleep efficiency uses the whole time in bed. The Sleep card flags unreadable stages and distinguishes them from time awake. Sleep timing in the Sleep score compares against your own 28-night circular midpoint once 14 steady nights exist. Sleep need, sleep debt, regularity, weekly summary, daily tags, personal experiments, and early-warning body drift all compare your nights against your other nights. |
 | **Still migrating** | The Sleep score still uses fixed targets for duration (7 to 9 hours asleep) and stage shares (deep and REM), and Activity uses 10,000 steps; moving them to your own history is on the roadmap. |
 
-*Naming note:* **Vilya** is this repository; **Roshi Ring** is the app and companion name (the Xcode project folders still say `RingDiary`).
+*Naming note:* **Raavu** is the app's name. The Xcode project folders still say `RingDiary`, and a few names stored on phones (the backup key, the backups folder marker, Apple Health sync ids) keep the old spelling so existing data still opens.
 
 ---
 
@@ -39,34 +45,36 @@ The checks need no ring and no Bluetooth: they run made-up data through the Pyth
 Requires `git` and Python 3.11 or 3.12 (macOS Xcode Command Line Tools provide `git`; install Python via `brew install python@3.12` or python.org).
 
 ```sh
-git clone https://github.com/roshanis/Vilya.git
-cd Vilya
+git clone https://github.com/roshanis/raavu.git
+cd raavu
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Name the virtual environment `.venv` as above (the spare Mac sync calls `.venv/bin/python` directly). The Swift side runs with `swift test --package-path ios/RingKit` and `swift test --package-path ios/RingDiaryCore`.
+Name the virtual environment `.venv` as above (the spare Mac sync calls `.venv/bin/python` directly). The Swift side runs with `swift test --package-path ios/RingKit` and `swift test --package-path ios/RingDiaryCore`. The 3-year performance test always checks sizes and query plans; its time limits apply only with `RAAVU_PERF_STRICT=1 swift test --package-path ios/RingKit`.
 
 ---
 
 ## The iPhone app is the product
 
-The iPhone app does everything on its own: sync, scores, backups, the report for your doctor. The Python in `reference/` is kept as the **reference copy**: on every pull request the same made-up data runs through the Python and the phone's Swift, and both must give the same answers. A **manual Mac sync** (`./vilya pin`, `./vilya sync`) stays as a frozen spare that can read the ring's last week if the phone app ever cannot. It keeps its backups on the Mac only. No new Mac-only features are being added; the automatic morning sync, the iCloud Drive copy of Mac backups, the `dashboard.html` page, the Mac morning note, the Mac setup check, CSV export and the phone-backup importer were removed (`AGENTS.md` has the list). Building the iPhone app still needs Xcode on a Mac.
+The iPhone app does everything on its own: sync, scores, backups, the report for your doctor. The Python in `reference/` is kept as the **reference copy**: on every pull request the same made-up data runs through the Python and the phone's Swift, and both must give the same answers. A **manual Mac sync** (`./raavu pin`, `./raavu sync`) stays as a frozen spare that can read the ring's last week if the phone app ever cannot. It keeps its backups on the Mac only. No new Mac-only features are being added; the automatic morning sync, the iCloud Drive copy of Mac backups, the `dashboard.html` page, the Mac morning note, the Mac setup check, CSV export and the phone-backup importer were removed (`AGENTS.md` has the list). Building the iPhone app still needs Xcode on a Mac.
 
 ## What's included
 
 The iPhone app is the product. The Python reference copy shares its SQLite schema, and cross-language golden tests check identical sentences and matching scores between Python and Swift (within a small floating-point tolerance for log-scale HRV). All readings are consumer-ring estimates for general wellness; see [docs/ACCURACY.md](docs/ACCURACY.md).
 
-| Area | iPhone app (`ios/RingDiary`) | Python reference copy and spare Mac sync (`reference/`, `./vilya`) |
+| Area | iPhone app (`ios/RingDiary`) | Python reference copy and spare Mac sync (`reference/`, `./raavu`) |
 |---|---|---|
-| **Bluetooth sync** | Direct CoreBluetooth via `RingKit` with live sync stages, pinned ring verification, configurable HR interval (`5/10/15/30 min`) and sensor toggles | CoreBluetooth sync via `reference/ring_client.py` with pinned ring (`ring-pin.local.json`), history pulled before clock sync; run by hand (`./vilya sync`) |
+| **Bluetooth sync** | Direct CoreBluetooth via `RingKit` with live sync stages, pinned ring verification, configurable HR interval (`5/10/15/30 min`) and sensor toggles | CoreBluetooth sync via `reference/ring_client.py` with pinned ring (`ring-pin.local.json`), history pulled before clock sync; run by hand (`./raavu sync`) |
 | **Write safety** | `RingGuard` allow-lists every outgoing GATT packet and blocks destructive opcodes (`0x08` power-off, `0xFF` reset, settings delete) | `reference/ring_guard.py` enforces the same allow-list and logs every TX packet to `logs/ring-tx.log` |
 | **Raw-first storage** | Every raw BLE reply saved in SQLite before decoding; `RingHistory.reparse()` rebuilds decoded rows offline | `raw_packets` stored first; `reference/ring_sync.py --reparse` replays history offline without Bluetooth |
 | **Scores & insights** | Today (Readiness as one large number with "Compared with you: 5 above your usual", from your own last 28 days; Sleep and Activity in a row below it; "Why this score?" shows Readiness as points per part; the cards below fold to one line until tapped; an optional "Check in before the score" asks how you feel first and covers the numbers until you answer or skip; a Plain or Ambient look, Ambient adding a faint tint and horizon that follow where Readiness stands next to your usual), Trends (7d / 30d), Interactive Daily Timeline, Score Revision History, Weekly Review, Daily Tags (with undo), Personal Experiments, Morning Check-in, Data Coverage Calendar, Weekend Sleep & Step Pace comparisons, Early-Warning Drift (with an optional notice, off by default, no numbers on the lock screen), optional on-device Apple Intelligence morning note (iOS 26+, off by default, nothing leaves the phone) | The same scores, baselines, insights, drift nudge and morning-note wording in Python (`scores.py`, `build_dashboard.build_data`, `note_facts.py`), checked against the Swift; `tools/replay_scores.py` multi-year simulator |
-| **Display & privacy** | Home Screen & Lock Screen widgets (`RingWidget`, reading a summary shared through Keychain), Privacy Mode redaction (a switch under Ring tab > Display, no button on Today or Trends), App Store privacy manifests (no tracking, no collected data), size-capped file reads, Metric/Imperial units, Compact dashboard, Hide stress/calories, long-press score comparisons | None (no Mac screens) |
+| **Display & privacy** | Home Screen & Lock Screen widgets (`RingWidget`, reading a summary shared through Keychain), Privacy Mode (a switch under Ring tab > Display, no button on Today or Trends; the readings and the widget's scores are hidden, not just blurred), App Store privacy manifests (no tracking, no collected data), size-capped file reads, Metric/Imperial units, Compact dashboard, Hide stress/calories, long-press score comparisons | None (no Mac screens) |
 | **Backups & export** | Locked phone backups sealed with an AES-256-GCM key in iCloud Keychain, in-app restore screen, Mac backup import, report for your doctor (30, 60, or 90 days as PDF and FHIR R4, made on the phone and shared only via the share sheet), plain daily data as JSON and CSV for a spreadsheet or AI tool you choose (no name or device details), per-kind Apple Health export (Sleep / Steps) | Compacted (`VACUUM INTO`) & verified `.db.gz` backups in `backups/daily` on the Mac only (skips unchanged days) |
+
+The optional early-warning notice checks the local date and waking hours again before submission. A failed attempt can retry as the same run reaches 14 nights.
 
 ---
 
@@ -90,7 +98,7 @@ Both the Swift packages (`ios/RingKit`, `ios/RingDiaryCore`) and the Python modu
 ## Repository layout
 
 ```text
-vilya                 Spare Mac sync command (pin, sync, backup, settings, probe)
+raavu                 Spare Mac sync command (pin, sync, backup, settings, probe)
 ios/                  Native iPhone app (RingDiary), Swift package (RingKit), core models (RingDiaryCore), and widget (RingWidget)
 reference/            Python reference copy (decoders, SQLite store, scores, note wording) and the spare Mac sync
 scripts/              Spare Mac sync scripts (ring_sync.sh, backup_db.sh) and autosync_uninstall.sh for old installs
@@ -102,22 +110,22 @@ docs/                 Architecture, protocol, scoring, iPhone, privacy, and accu
 ## Use it with your ring
 
 - **On iPhone:** Build and install `ios/RingDiary` with Xcode using a free or paid Apple ID; see [docs/IPHONE.md](docs/IPHONE.md) for the step-by-step guide (no Mac sync required).
-- **Spare Mac sync (frozen):** Run `./vilya` to see its commands (`pin`, `sync`, `backup`, `settings`, `probe`). Use it only if the phone app cannot sync: the ring keeps about 7 days.
+- **Spare Mac sync (frozen):** Run `./raavu` to see its commands (`pin`, `sync`, `backup`, `settings`, `probe`). Use it only if the phone app cannot sync: the ring keeps about 7 days.
 
 <details>
 <summary><strong>Spare Mac sync, step by step</strong></summary>
 
 1. **Install.** Clone the repo and create `.venv` as in [Quick start](#quick-start-no-ring-required), then `pip install -r requirements.txt`. The scripts use zsh and the `sqlite3` tool, which come with every Mac. A script started with `sh` or `bash` restarts itself with zsh, and when `.venv` or `sqlite3` is missing it says what to run instead of stopping with a shell error.
 2. **Free the ring.** The ring talks to one device at a time. Close the phone app, or turn off Bluetooth on the phone.
-3. **Pin your ring once, by hand.** With the ring next to the Mac and not connected to a phone, run `./vilya pin` and enter the last 4 characters of the ring's advertised name. From then on the sync and the hand-run tools in `tools/` (`probe.py`, `diag.py`, `unpair_ring.py`) connect only to that ring; without a pin they connect to none. `probe.py --name` / `--address` and `diag.py <name>` choose another ring for one run only.
-4. **Sync from Terminal.app.** Wear the ring near the Mac and run `./vilya sync`. Allow Bluetooth when macOS prompts, then re-run if needed. A sync:
+3. **Pin your ring once, by hand.** With the ring next to the Mac and not connected to a phone, run `./raavu pin` and enter the last 4 characters of the ring's advertised name. From then on the sync and the hand-run tools in `tools/` (`probe.py`, `diag.py`, `unpair_ring.py`) connect only to that ring; without a pin they connect to none. `probe.py --name` / `--address` and `diag.py <name>` choose another ring for one run only.
+4. **Sync from Terminal.app.** Wear the ring near the Mac and run `./raavu sync`. Allow Bluetooth when macOS prompts, then re-run if needed. A sync:
    - finds the pinned ring (advertising, or an existing macOS link);
-   - reads battery and checks logging settings against the Mac's settings (`./vilya settings`, see **Mac settings** below; by default heart rate every 30 min, SpO2, stress, HRV and temperature on), backing up previous settings to `settings-backup-<date>-<time>.json` before writing changes;
+   - reads battery and checks logging settings against the Mac's settings (`./raavu settings`, see **Mac settings** below; by default heart rate every 30 min, SpO2, stress, HRV and temperature on), backing up previous settings to `settings-backup-<date>-<time>.json` before writing changes;
    - pulls up to 7 days of history (steps, HR, HRV, stress, SpO2, sleep, temperature) and stores raw replies first in `ring.db`;
    - sets the ring's clock to local wall time *after* pulling history (so stepping the clock backward after travel never discards unsynced activity), and says when the clock goes back;
-   - writes a verified `.db.gz` backup into `backups/daily` on this Mac. Nothing is copied anywhere else. If the backup cannot be saved, the sync says so and ends with an error. `./vilya backup` makes the same backup on its own; it refuses to run without a `ring.db` that holds readings, so it never replaces a good copy.
+   - writes a verified `.db.gz` backup into `backups/daily` on this Mac. Nothing is copied anywhere else. If the backup cannot be saved, the sync says so and ends with an error. `./raavu backup` makes the same backup on its own; it refuses to run without a `ring.db` that holds readings, so it never replaces a good copy.
 
-   To restore previous ring settings: `.venv/bin/python reference/read_connected.py --restore settings-backup-<date>-<time>.json` (change the Mac's settings with `./vilya settings` as well if you want them kept on future syncs).
+   To restore previous ring settings: `.venv/bin/python reference/read_connected.py --restore settings-backup-<date>-<time>.json` (change the Mac's settings with `./raavu settings` as well if you want them kept on future syncs).
 5. **Removing an old morning sync.** A Mac that installed the automatic morning sync before it was removed can take it off with `./scripts/autosync_uninstall.sh` (the launchd jobs and `RingSync.app`; data stays).
 
 </details>
@@ -129,7 +137,7 @@ docs/                 Architecture, protocol, scoring, iPhone, privacy, and accu
 |---|---|
 | SQLite database | `ring.db` |
 | Backups (never pruned) | `backups/daily/ring-<date>.db.gz` (decompress with `gunzip -k`) |
-| The Mac's settings (`./vilya settings`) | `settings.local.json` |
+| The Mac's settings (`./raavu settings`) | `settings.local.json` |
 | The time zone the ring's clock was last set in | `.ring-clock.local.json` |
 | Sync & TX guard logs | `logs/`, `sync-*.txt` |
 | Ring pin | `ring-pin.local.json` |
@@ -141,14 +149,14 @@ Files left by removed features (`dashboard.html`, `today.json`, `exports/`, `mor
 <details>
 <summary><strong>Mac settings</strong></summary>
 
-`./vilya settings` shows the Mac's settings and changes them, one at a time. They are kept in `settings.local.json` in the project folder; with no file, the defaults below are used.
+`./raavu settings` shows the Mac's settings and changes them, one at a time. They are kept in `settings.local.json` in the project folder; with no file, the defaults below are used.
 
 | Setting | Values | Default | What it does |
 |---|---|---|---|
 | `heart-rate` | `5`, `10`, ... `60` (minutes), `on`, `off` | on, every 30 minutes | How often the ring measures heart rate by itself |
 | `spo2`, `stress`, `hrv`, `temperature` | `on`, `off` | on | Whether the ring measures these by itself |
 
-For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./vilya settings reset` goes back to the defaults. A wrong value (say `heart-rate 7`) changes nothing and lists the values that work. The ring gets the logging settings at the next Mac sync. These are the Mac's settings only: the iPhone app has its own, on its Ring tab, and whichever syncs last sets the ring. If `settings.local.json` cannot be used (for example after a mistake while editing it by hand, or when it is a link to another file or other users of the Mac can change it), the sync says why, leaves the ring's settings as they are and still reads the history.
+For example `./raavu settings heart-rate 15` or `./raavu settings spo2 off`; `./raavu settings reset` goes back to the defaults. A wrong value (say `heart-rate 7`) changes nothing and lists the values that work. The ring gets the logging settings at the next Mac sync. These are the Mac's settings only: the iPhone app has its own, on its Ring tab, and whichever syncs last sets the ring. If `settings.local.json` cannot be used (for example after a mistake while editing it by hand, or when it is a link to another file or other users of the Mac can change it), the sync says why, leaves the ring's settings as they are and still reads the history.
 
 </details>
 
@@ -181,7 +189,7 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 | [docs/IPHONE.md](docs/IPHONE.md) | Building, installing, and using the native iPhone app and widget |
 | [docs/FAQ.md](docs/FAQ.md) | Common questions: 10-year storage growth, backups, raw packets, privacy, and supported rings |
 | [docs/SCORES.md](docs/SCORES.md) | Exact formulas for Sleep, Readiness, Activity, usual ranges, sleep debt, weekly review, daily tags, and check-ins |
-| [docs/PROMISES.md](docs/PROMISES.md) | The 42 rules Vilya must always keep (scores, early-warning nudge, ring safety, your data, privacy, display, wording), the tests that check them, and the promises broken today |
+| [docs/PROMISES.md](docs/PROMISES.md) | The 42 rules Raavu must always keep (scores, early-warning nudge, ring safety, your data, privacy, display, wording), the tests that check them, and the promises broken today |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Colmi R09 BLE GATT services, UART/V2 framing, and command bytes |
 | [docs/EXPORT.md](docs/EXPORT.md) | The plain daily data export (JSON and CSV, version 1): fields, units and limits |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Data locations, iCloud / HealthKit / morning-note disclosures, and what to strip before sharing |
@@ -197,16 +205,22 @@ For example `./vilya settings heart-rate 15` or `./vilya settings spo2 off`; `./
 
 ## Privacy
 
+The [repository privacy checks](docs/PRIVACY.md#repository-checks) flag unreviewed binary files and report text matches without echoing their contents.
+
 Your ring data stays in the iPhone app (and on your Mac, if you use the spare Mac sync). There is no account and no server. A report for your doctor leaves the phone only when you share it yourself, and Apple Intelligence morning-note wording runs on-device with nothing leaving the phone. Two explicit exceptions, both off until you turn them on:
 
-1. **Locked phone backups (opt-in):** Only if you choose a backups folder in the iPhone app, it writes encrypted copies sealed with a key in your iCloud Keychain.
-2. **Apple Health (opt-in):** Only if you switch on Sleep and/or Steps export in the Ring tab, those readings are written to Apple Health on your iPhone.
+1. **Locked phone backups (opt-in):** Only if you choose a backups folder in the iPhone app, it writes encrypted copies sealed with a key in your iCloud Keychain. The phone verifies the saved bytes before replacing a backup or skipping a duplicate.
+2. **Apple Health (opt-in):** Choose Sleep, Steps or both in the Ring tab. Turning either off stops new transfers of that kind, even during an export. A request already sent to Health can finish. Remove can delete earlier entries while sending is off.
 
 The spare Mac sync sends nothing anywhere: its backups stay in `backups/daily` (but iCloud Desktop & Documents sync uploads `ring.db` if the project folder lives in those folders).
 
 Note that stock Colmi ring firmware has no BLE pairing security, so anyone within Bluetooth range can read history stored on an unconnected ring. Full details in [docs/PRIVACY.md](docs/PRIVACY.md).
 
+The [device checklist](docs/PROMISES.md#device-checks) covers VoiceOver, grayscale, large text, privacy transitions and wording alongside the automated checks.
+
 ## Accuracy and limits
+
+An explicit zero-step reading counts in Activity history. A day without step readings stays blank. Readiness shows progress for the signal with the most usable nights.
 
 This is not a medical device; it is a personal wellness project. Sleep stages come from the ring's firmware and are not validated against polysomnography, and the ring's HRV and SpO2 values have not been checked against a clinical reference device. All scores are simple, documented estimates, not the algorithms of Oura or any other ring maker. See [docs/ACCURACY.md](docs/ACCURACY.md).
 
@@ -214,7 +228,7 @@ This is not a medical device; it is a personal wellness project. Sleep stages co
 
 ## Roadmap
 
-Current release: **0.2.0** (tag `v0.2.0`, 2026-12-14). What each release holds is in [CHANGELOG.md](CHANGELOG.md).
+Current release: **0.3.0** (tag `v0.3.0`, 2026-12-15). What each release holds is in [CHANGELOG.md](CHANGELOG.md). Friends and family test it through TestFlight; `tools/testflight_upload.sh` builds the TestFlight copy on a Mac and uploads it only with `--upload` ([docs/IPHONE.md](docs/IPHONE.md#testflight)).
 
 ### Shipped on `main`
 - Native iPhone app (`RingDiary` + `RingKit` + `RingWidget`) with direct CoreBluetooth sync, configurable sensor logging, Apple Health per-kind switches, daily tags, personal experiments, morning check-in, interactive daily timeline, score revision history, weekly review, early-warning drift, privacy mode, metric/imperial units, report for your doctor (PDF and FHIR R4), and optional on-device Apple Intelligence morning note.

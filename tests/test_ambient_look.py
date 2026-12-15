@@ -79,7 +79,7 @@ def _over(top, alpha, bottom):
     return "".join(f"{v:02X}" for v in mix)
 
 
-def test_grey_text_keeps_its_contrast_over_the_backdrop_in_both_modes():
+def test_V3_grey_text_keeps_its_contrast_over_the_backdrop_in_both_modes():
     # The strongest the backdrop can be anywhere: the gradient's top with one shape on it. No opacity is
     # written anywhere else in the file, and the shapes never sit on each other.
     top = float(re.search(r"static let gradientTop = ([\d.]+)", BACKDROP).group(1))
@@ -95,5 +95,7 @@ def test_grey_text_keeps_its_contrast_over_the_backdrop_in_both_modes():
     assert [t[0] for t in tints] == ["warm", "calm", "soft", "evening"]
     for name, light, dark in tints:
         for mode, tint in enumerate((light, dark)):
-            ratio = contrast(grey[mode], _over(tint, strongest, card[mode]))
-            assert ratio >= 4.5, (name, "dark" if mode else "light", round(ratio, 2))
+            for step in range(101):
+                alpha = strongest * step / 100
+                ratio = contrast(grey[mode], _over(tint, alpha, card[mode]))
+                assert ratio >= 4.5, (name, "dark" if mode else "light", step, round(ratio, 2))

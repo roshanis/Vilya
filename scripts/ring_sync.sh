@@ -3,7 +3,7 @@
 [ -n "$ZSH_VERSION" ] || { [ -x /bin/zsh ] && exec /bin/zsh "$0" "$@"; echo "This script needs zsh, which comes with macOS (/bin/zsh)." >&2; exit 1; }
 # The spare manual Mac sync (AGENTS.md): pull the ring's history into ring.db, then make a verified
 # local backup. Run from Terminal.app (needs Bluetooth permission).
-#   Run from the project folder: ./scripts/ring_sync.sh (or ./vilya sync)
+#   Run from the project folder: ./scripts/ring_sync.sh (or ./raavu sync)
 [[ "${0:A:h:t}" == "scripts" ]] && cd "${0:A:h:h}" || cd "${0:A:h}"
 umask 077
 if [[ ! -x .venv/bin/python ]]; then

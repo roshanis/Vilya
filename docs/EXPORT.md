@@ -1,7 +1,6 @@
 # Plain data export
 
-The iPhone app can make two plain files of your daily numbers for a spreadsheet or an AI tool you choose
-(roshi-ring #131). They are made on the phone from the same days as the report for your doctor, and they leave
+The iPhone app can make two plain files of your daily numbers for a spreadsheet or an AI tool you choose. They are made on the phone from the same days as the report for your doctor, and they leave
 the phone only if you share them yourself. The app sends them nowhere.
 
 Code: `ios/RingKit/Sources/RingReport/DataExport.swift`. Tests: `DataExportTests`.
@@ -25,7 +24,7 @@ The JSON file:
 
 | Key | Meaning |
 |---|---|
-| `format` | Always `"vilya-daily-export"` |
+| `format` | Always `"raavu-daily-export"` |
 | `version` | `1`. A change that renames, removes or changes the meaning of a field gets a new version; a field added at the end of a row does not |
 | `made` | When the file was made, phone's local time, `YYYY-MM-DDTHH:MM` |
 | `first_day`, `last_day` | The days covered, `YYYY-MM-DD` |

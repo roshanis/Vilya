@@ -142,13 +142,13 @@ final class WidgetMomentTests: XCTestCase {
         XCTAssertNil(WidgetDisplay.tapDay(WidgetDisplay.previewState(now: at("2026-11-19T08:00"), calendar: c)))
         XCTAssertNil(WidgetDisplay.tapDay(.openApp))
         XCTAssertNil(WidgetDisplay.tapDay(nil))
-        XCTAssertEqual(WidgetShare.openURL(day: WidgetDisplay.tapDay(nil)).absoluteString, "roshiring://today")
+        XCTAssertEqual(WidgetShare.openURL(day: WidgetDisplay.tapDay(nil)).absoluteString, "raavu://today")
     }
 
     func testScoreRowsAndThePlaceholderSayNoMore() {
         XCTAssertEqual(WidgetWording.scoreRow(WidgetWording.readinessName, 86), "Readiness 86")
         XCTAssertEqual(WidgetWording.scoreRow(WidgetWording.sleepName, nil), "Sleep \u{2013}")
-        XCTAssertEqual(WidgetWording.spokenPlaceholder, "Roshi Ring.")
+        XCTAssertEqual(WidgetWording.spokenPlaceholder, "Raavu.")
         XCTAssertFalse(WidgetWording.spokenPlaceholder.contains(where: \.isNumber))
     }
 
