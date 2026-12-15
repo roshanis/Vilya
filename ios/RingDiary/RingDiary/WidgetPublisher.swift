@@ -10,8 +10,9 @@ import WidgetKit
 /// It is written only when its content changed (`WidgetSnapshot.differs`). It can be read after the phone's
 /// first unlock since it restarted, so a sync can write it while the phone is locked, and only on this phone:
 /// it never goes to iCloud Keychain or to another phone. The widget itself gets no time to run while the phone
-/// is locked (its Data Protection is Complete). An update the keychain refuses leaves the old entry, and nothing
-/// here deletes it. An entry left by an earlier install of the app (keychain items can outlive deleting the
+/// is locked (its Data Protection is Complete). An update the keychain refuses leaves the old entry, except in
+/// Privacy mode (P2): then the old entry, which may hold scores, is deleted and the write is tried again at the
+/// next foreground (`WidgetWrite`). An entry left by an earlier install of the app (keychain items can outlive deleting the
 /// app) is not read back: the first write replaces it, and only then does `current()` trust it. On the main
 /// actor, as its callers are.
 @MainActor
@@ -24,11 +25,33 @@ enum WidgetPublisher {
         return try? WidgetSnapshot.decode(data)
     }
 
-    /// Stores `snapshot` when it differs from the entry, then reloads the widget's timelines.
-    static func publish(_ snapshot: WidgetSnapshot) {
-        guard snapshot.differs(from: current()), let data = try? snapshot.encoded(), store(data) else { return }
-        UserDefaults.standard.set(true, forKey: WidgetShare.writtenKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: WidgetShare.widgetKind)
+    /// Whether a Privacy mode entry is not confirmed in place (`WidgetWrite.retryOnForeground`): the app
+    /// publishes again the next time it comes to the front.
+    private(set) static var hiddenWritePending = false
+
+    /// Stores `snapshot` when it differs from the entry, then reloads the widget's timelines. A Privacy mode
+    /// entry the keychain refuses removes the old entry instead, so its scores never stay on the widget (P2).
+    @discardableResult
+    static func publish(_ snapshot: WidgetSnapshot) -> WidgetWrite.Outcome {
+        let outcome = WidgetWrite.publish(snapshot, previous: current(), write: { store($0) }, remove: { removeEntry() })
+        hiddenWritePending = WidgetWrite.retryOnForeground(outcome)
+        switch outcome {
+        case .written:
+            UserDefaults.standard.set(true, forKey: WidgetShare.writtenKey)
+            WidgetCenter.shared.reloadTimelines(ofKind: WidgetShare.widgetKind)
+        case .removed:
+            UserDefaults.standard.set(false, forKey: WidgetShare.writtenKey)
+            WidgetCenter.shared.reloadTimelines(ofKind: WidgetShare.widgetKind)
+        case .unchanged, .keptOld, .failed:
+            break
+        }
+        return outcome
+    }
+
+    /// Removes the entry; true when it is gone (or was never there).
+    private static func removeEntry() -> Bool {
+        let status = SecItemDelete(WidgetKeychain.query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 
     /// Whether this launch has already asked WidgetKit to read the entry again (`reloadOnceAfterLaunch`).

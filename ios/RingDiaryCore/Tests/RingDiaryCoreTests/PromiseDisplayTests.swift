@@ -115,4 +115,104 @@ final class PromiseDisplayTests: XCTestCase {
         XCTAssertNil(UsualComparison.compute(day: "2026-11-30", score: 85, points: six))
         XCTAssertEqual(UsualComparison.learningLine(day: "2026-11-30", points: six), "Learning your usual: 6 of 7 days")
     }
+
+    /// P2 (part 4): Privacy mode puts a cover with no number in place of the readings, and the widget's entry
+    /// holds no score while it is on.
+    func test_P2_privacyModeHidesTheReadingsAndTheWidgetsScores() throws {
+        XCTAssertNil(DisplayPreferences.privacyCover(enabled: false))
+        let cover = try XCTUnwrap(DisplayPreferences.privacyCover(enabled: true))
+        XCTAssertEqual(cover.title, "Readings hidden")
+        XCTAssertNil((cover.title + cover.detail).rangeOfCharacter(from: .decimalDigits), "no number on the cover")
+        XCTAssertTrue(cover.detail.contains("Ring > Display"))
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_764_500_000)
+        let example = WidgetSnapshot.example(now: now, calendar: calendar)
+        XCTAssertFalse(example.days.isEmpty)
+        XCTAssertFalse(WidgetMoment.placeholder(for: example))
+        for read in [true, false] {
+            let hidden = WidgetSnapshot.make(summary: nil, todayReadinessNights: 2, nightEnd: now, read: read,
+                                             ringChosen: true, wakeMinute: 450, lastSync: now, lastFullSync: now,
+                                             appExpires: nil, previous: example, now: now, calendar: calendar,
+                                             readingsHidden: true)
+            XCTAssertTrue(hidden.days.isEmpty, "read \(read)")
+            XCTAssertNil(hidden.nightEnd)
+            XCTAssertTrue(WidgetMoment.placeholder(for: hidden))
+            let text = String(decoding: try hidden.encoded(), as: UTF8.self)
+            XCTAssertFalse(text.contains("readiness"), text)
+            XCTAssertFalse(text.contains("sleep\""), text)
+            XCTAssertTrue(text.contains("\"readings_hidden\":true"), text)
+            XCTAssertEqual(try WidgetSnapshot.decode(try hidden.encoded()), hidden)
+        }
+        // Switched off again: the scores come back from the next read, and the field is left out of the file.
+        let shown = WidgetSnapshot.make(summary: nil, todayReadinessNights: nil, nightEnd: nil, read: false,
+                                        ringChosen: true, wakeMinute: 450, lastSync: now, lastFullSync: now,
+                                        appExpires: nil, previous: example, now: now, calendar: calendar)
+        XCTAssertEqual(shown.days, example.days)
+        XCTAssertFalse(String(decoding: try shown.encoded(), as: UTF8.self).contains("readings_hidden"))
+        // An entry written before the field existed reads as not hidden.
+        XCTAssertNil(try WidgetSnapshot.decode(try example.encoded()).readingsHidden)
+    }
+
+    /// P2 (Codex's review of PR 109): a Privacy mode entry the keychain refuses never leaves the old scores on
+    /// the widget. The old entry is removed instead, and the app tries again when it next comes to the front.
+    func test_P2_aFailedHiddenWidgetWriteRemovesTheOldScores() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_764_500_000)
+        let visible = WidgetSnapshot.example(now: now, calendar: calendar)
+        let hidden = WidgetSnapshot.make(summary: nil, todayReadinessNights: 2, nightEnd: now, read: true,
+                                         ringChosen: true, wakeMinute: 450, lastSync: now, lastFullSync: now,
+                                         appExpires: nil, previous: visible, now: now, calendar: calendar,
+                                         readingsHidden: true)
+        // A stand-in keychain: one entry, and a write that fails once, then succeeds.
+        var stored: WidgetSnapshot? = visible
+        var failures = 1
+        func publish(_ s: WidgetSnapshot) -> WidgetWrite.Outcome {
+            WidgetWrite.publish(s, previous: stored, write: { data in
+                if failures > 0 { failures -= 1; return false }
+                stored = try? WidgetSnapshot.decode(data)
+                return true
+            }, remove: { stored = nil; return true })
+        }
+        let first = publish(hidden)
+        XCTAssertEqual(first, .removed)
+        XCTAssertNil(stored, "the old scores are gone")
+        XCTAssertTrue(WidgetWrite.retryOnForeground(first))
+        let again = publish(hidden)
+        XCTAssertEqual(again, .written)
+        XCTAssertEqual(stored, hidden)
+        XCTAssertFalse(WidgetWrite.retryOnForeground(again))
+        XCTAssertEqual(publish(hidden), .unchanged)
+        // The removal refused too: reported as failed, and tried again at the next foreground.
+        stored = visible
+        failures = 1
+        let stuck = WidgetWrite.publish(hidden, previous: stored, write: { _ in false }, remove: { false })
+        XCTAssertEqual(stuck, .failed)
+        XCTAssertTrue(WidgetWrite.retryOnForeground(stuck))
+        // Codex's second review: only then does the Ring tab warn, in words with no number in them, and the
+        // warning goes once a later publish removes the old entry or confirms the hidden one.
+        XCTAssertTrue(WidgetWrite.widgetMayShowOldScores(stuck))
+        XCTAssertNil(WidgetWrite.oldScoresWarning.rangeOfCharacter(from: .decimalDigits))
+        XCTAssertTrue(WidgetWrite.oldScoresWarning.contains("earlier scores"))
+        var warned = WidgetWrite.widgetMayShowOldScores(stuck)
+        failures = 1
+        let retry = publish(hidden)                     // the write fails once more, the removal works
+        XCTAssertEqual(retry, .removed)
+        warned = WidgetWrite.widgetMayShowOldScores(retry)
+        XCTAssertFalse(warned)
+        XCTAssertNil(stored)
+        let confirmed = publish(hidden)
+        XCTAssertEqual(confirmed, .written)
+        XCTAssertFalse(WidgetWrite.widgetMayShowOldScores(confirmed))
+        XCTAssertFalse(WidgetWrite.widgetMayShowOldScores(publish(hidden)))   // unchanged: the hidden entry is there
+        for outcome in [WidgetWrite.Outcome.unchanged, .written, .keptOld, .removed] {
+            XCTAssertFalse(WidgetWrite.widgetMayShowOldScores(outcome))
+        }
+        // Not hidden: a failed write keeps the old entry, as before.
+        let plain = WidgetWrite.publish(visible, previous: nil, write: { _ in false }, remove: { XCTFail(); return true })
+        XCTAssertEqual(plain, .keptOld)
+        XCTAssertFalse(WidgetWrite.retryOnForeground(plain))
+    }
 }

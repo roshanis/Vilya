@@ -340,6 +340,8 @@ final class RingSyncModel: ObservableObject {
         start()
         // A widget left on the placeholder after a restart reads its entry again now that the phone is unlocked.
         WidgetPublisher.reloadOnceAfterLaunch()
+        // A Privacy mode entry that was not confirmed in place is tried again (P2).
+        if WidgetPublisher.hiddenWritePending { publishWidget() }
         Task {
             await refreshPhoneSummary()
             refreshPairing()
@@ -1171,14 +1173,25 @@ final class RingSyncModel: ObservableObject {
     /// already holds: the last summary read that worked, whether a ring is chosen, the wake time, the last
     /// syncs and when the app stops opening. Before any read worked since launch, the entry this install wrote
     /// keeps its days and night end (`WidgetSnapshot.make`). Never in sample mode.
+    /// Called when Privacy mode is switched (Ring tab > Display), so the widget follows it at once (P2).
+    func privacyModeChanged() { publishWidget() }
+
+    /// Privacy mode is on but the widget's entry could neither be replaced nor removed
+    /// (`WidgetWrite.widgetMayShowOldScores`): the Ring tab shows a warning under the switch until a later
+    /// publish confirms the hidden entry or the removal (P2).
+    @Published private(set) var widgetMayShowOldScores = false
+
     private func publishWidget() {
         guard !isDemo else { return }
         let snap = lastPhoneSnapshot
-        WidgetPublisher.publish(WidgetSnapshot.make(
+        let hidden = UserDefaults.standard.bool(forKey: DisplayPreferences.privacyModeKey)
+        let outcome = WidgetPublisher.publish(WidgetSnapshot.make(
             summary: snap?.summary, todayReadinessNights: snap?.todayReadinessNights, nightEnd: snap?.night.end,
             read: snap != nil, ringChosen: pinStore.load() != nil, wakeMinute: wakeMinute, lastSync: lastSync?.at,
             lastFullSync: log.lastFullSync, appExpires: Self.appExpiryDate, previous: WidgetPublisher.current(),
-            now: Date(), calendar: .current))
+            now: Date(), calendar: .current,
+            readingsHidden: hidden))
+        widgetMayShowOldScores = hidden && WidgetWrite.widgetMayShowOldScores(outcome)
     }
 
     /// The phone's database, for the dashboard's reads (they run on the store's own actor).

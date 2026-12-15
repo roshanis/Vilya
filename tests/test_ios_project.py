@@ -417,11 +417,13 @@ def test_the_widget_reads_only_the_apps_entry_and_draws_the_rules():
     snapshot = _body(provider, "func getSnapshot(in context: Context")
     preview = snapshot[snapshot.index("if context.isPreview {"):snapshot.index("} else {")]
     assert "WidgetDisplay.previewMoment(now: now, calendar: .current)" in preview and "readSnapshot" not in preview
-    assert "completion(read.locked ? placeholder(in: context)" in snapshot
+    assert "completion(read.locked || WidgetMoment.placeholder(for: read.snapshot) ? placeholder(in: context)" in snapshot
     timeline = _body(provider, "func getTimeline(in context: Context")
-    locked = _body(timeline, "guard !read.locked else")
+    # Locked, or Privacy mode on in the app (P2): the placeholder; a new try in 15 minutes only when locked.
+    locked = _body(timeline, "guard !read.locked, !WidgetMoment.placeholder(for: read.snapshot) else")
     assert "completion(Timeline(entries: [placeholder(in: context)]," in locked
-    assert "policy: .after(now.addingTimeInterval(WidgetShare.lockedRetry))))" in locked and "return" in locked
+    assert "policy: read.locked ? .after(now.addingTimeInterval(WidgetShare.lockedRetry)) : .never))" in locked
+    assert "return" in locked
     assert "WidgetDisplay.moments(read.snapshot, now: now, calendar: .current)" in timeline
     assert "policy: .atEnd" in timeline
     root = _code(WIDGET_DIR / "WidgetRoot.swift")
@@ -475,8 +477,11 @@ def test_the_app_publishes_the_widget_after_each_read():
                  "func forgetRing()"):
         body = _body(model, head)
         assert [ln.strip() for ln in body.splitlines() if ln.strip()][-2] == "publishWidget()", head
-    # Only these four call it, and only it and the Simulator's debug file publish.
-    assert model.count("publishWidget()") == 5
+    # Only these four, the Privacy mode switch (P2) and its retry at the next foreground call it, and only it and
+    # the Simulator's debug file publish.
+    assert model.count("publishWidget()") == 7
+    assert "if WidgetPublisher.hiddenWritePending { publishWidget() }" in model
+    assert "func privacyModeChanged() { publishWidget() }" in model
     publisher = _code(APP / "WidgetPublisher.swift")
     # The entry is updated in place and added only when there is none; its protection (readable after the first
     # unlock, this phone only) is set once, in the add, never in a query or an update.
@@ -491,7 +496,9 @@ def test_the_app_publishes_the_widget_after_each_read():
     current = _body(publisher, "static func current() -> WidgetSnapshot?")
     assert "guard UserDefaults.standard.bool(forKey: WidgetShare.writtenKey)," in current
     publish = _body(publisher, "static func publish(_ snapshot: WidgetSnapshot)")
-    assert "snapshot.differs(from: current())" in publish and "store(data)" in publish
+    # The rule (only a changed entry is written; a refused Privacy mode write removes the old one) is
+    # WidgetWrite.publish in RingDiaryCore, tested there.
+    assert "WidgetWrite.publish(snapshot, previous: current(), write: { store($0) }" in publish
     assert (publish.index("UserDefaults.standard.set(true, forKey: WidgetShare.writtenKey)")
             < publish.index("WidgetCenter.shared.reloadTimelines(ofKind: WidgetShare.widgetKind)"))
     assert "@MainActor\nenum WidgetPublisher {" in publisher
@@ -633,15 +640,22 @@ def test_the_widget_shares_one_keychain_entry_and_names_no_group():
 
 
 def test_the_keychain_entry_is_written_by_the_app_only_and_never_deleted():
-    # Only the app writes the widget's entry, and only in WidgetPublisher; only WidgetKeychain reads it. Nothing
-    # deletes it, nothing puts it in iCloud Keychain, and no query carries its protection. The one other keychain
+    # Only the app writes the widget's entry, and only in WidgetPublisher; only WidgetKeychain reads it. Only one
+    # path deletes it: a Privacy mode entry the keychain refused (P2, WidgetWrite), so the old scores never stay.
+    # Nothing puts it in iCloud Keychain, and no query carries its protection. The one other keychain
     # user is BackupKeychain (#128): the backup keys, the only items marked for iCloud Keychain (Roshan's choice,
     # 2026-12-07), added and read there, never updated or deleted.
     swift = {p.relative_to(HERE / "ios" / "RingDiary").as_posix(): _code(p)
              for p in sorted((HERE / "ios" / "RingDiary").rglob("*.swift"))}
     assert "Shared/WidgetKeychain.swift" in swift and "RingDiary/WidgetPublisher.swift" in swift
     for name, code in swift.items():
-        assert "SecItemDelete" not in code, name
+        if name == "RingDiary/WidgetPublisher.swift":
+            assert code.count("SecItemDelete") == 1
+            remove = _body(code, "private static func removeEntry() -> Bool")
+            assert "SecItemDelete(WidgetKeychain.query as CFDictionary)" in remove
+            assert code.count("removeEntry()") == 2   # its definition and the one Privacy mode use
+        else:
+            assert "SecItemDelete" not in code, name
         assert ("kSecAttrSynchronizable" not in code) == (name != "RingDiary/BackupKeychain.swift"), name
         assert "forSecurityApplicationGroupIdentifier" not in code and "kSecAttrAccessGroup" not in code, name
     def holders(word):
@@ -683,7 +697,8 @@ def test_the_widget_reloads_once_after_a_launch():
     assert model.count("WidgetPublisher.reloadOnceAfterLaunch()") == 1
     active = _body(model, "func appBecameActive()")
     assert active.index("start()") < active.index("WidgetPublisher.reloadOnceAfterLaunch()") < active.index("Task {")
-    assert publisher.count("reloadTimelines(") == 2
+    # Plus once after a write, and once after a Privacy mode removal (P2).
+    assert publisher.count("reloadTimelines(") == 3
 
 
 def test_the_faces_hide_the_scores_when_ios_hides_the_widget():

@@ -117,13 +117,21 @@ struct RingScreen: View {
                         Toggle("Hide stress", isOn: $hideStress)
                         Toggle("Hide calorie estimates", isOn: $hideCalories)
                         Toggle("Privacy mode", isOn: $privacyMode)
+                            .onChange(of: privacyMode) { _, _ in ring.privacyModeChanged() }
+                        if privacyMode && ring.widgetMayShowOldScores {
+                            Label(WidgetWrite.oldScoresWarning, systemImage: "exclamationmark.triangle")
+                                .font(DashFont.body)
+                                .foregroundStyle(Status.fairInk)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Warning. " + WidgetWrite.oldScoresWarning)
+                        }
                     } header: {
                         Text("Display").foregroundStyle(Ink.secondary)
                     } footer: {
                         Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged. "
                              + "\(CheckInFirst.switchTitle): \(CheckInFirst.switchNote) "
                              + "\(AmbientLook.pickerTitle): \(AmbientLook.pickerNote) "
-                             + "Privacy mode: covers the scores and readings on Today and Trends until you turn it off here.")
+                             + "Privacy mode: hides the scores and readings on Today, Trends, the doctor report and the widget until you turn it off here.")
                             .foregroundStyle(Ink.secondary)
                     }
                     .listRowBackground(Surface.card)

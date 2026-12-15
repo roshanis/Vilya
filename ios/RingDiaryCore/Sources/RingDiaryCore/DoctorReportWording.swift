@@ -27,6 +27,8 @@ public enum DoctorReportWording {
     public static let shareButton = "Share report"
     public static let making = "Making the report\u{2026}"
     public static let writeFailed = "The files could not be made. Try again."
+    /// Under the share buttons while Privacy mode is on (P2): the preview is covered and nothing is shared.
+    public static let privacyFooter = "Privacy mode is on. Turn it off in Ring > Display to see or share the report."
     public static let filesFooter =
         "Two files: a PDF to read, and a FHIR file (the health record standard) that some clinic systems "
         + "can import. Roshi Ring is a wellness app, not a medical device."
@@ -52,7 +54,7 @@ public enum DoctorReportWording {
     /// Every text, for the tests' word scan.
     public static var all: [String] {
         [sectionHeader, entry, entryFooter, pageTitle, intro, lengthLabel, nameLabel, nameFooter, previewHeader,
-         loading, busy, failed, empty, noReadings, retry, shareButton, making, writeFailed, filesFooter,
+         loading, busy, failed, empty, noReadings, retry, shareButton, making, writeFailed, privacyFooter, filesFooter,
          dataButton, dataMaking, dataFooter,
          coverage(3, of: 30), metricLine(days: 1, average: "x"), metricLine(days: 2, average: "x")]
     }
