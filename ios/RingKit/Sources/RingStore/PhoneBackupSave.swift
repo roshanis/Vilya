@@ -97,12 +97,17 @@ public struct PhoneBackupSaved: Hashable, Sendable {
     /// True when the database was unchanged since the newest verified copy still in the folder, so no
     /// duplicate file was written.
     public var skippedUnchanged: Bool
+    /// The name today's earlier file was kept under, when it was no longer the file this install wrote
+    /// (a different file of the same size, or the copy after damage); nil otherwise.
+    public var setAsideName: String?
 
-    public init(written: WrittenCopy, wroteMarker: Bool, replacedOwnCopy: Bool, skippedUnchanged: Bool = false) {
+    public init(written: WrittenCopy, wroteMarker: Bool, replacedOwnCopy: Bool, skippedUnchanged: Bool = false,
+                setAsideName: String? = nil) {
         self.written = written
         self.wroteMarker = wroteMarker
         self.replacedOwnCopy = replacedOwnCopy
         self.skippedUnchanged = skippedUnchanged
+        self.setAsideName = setAsideName
     }
 }
 
@@ -197,6 +202,30 @@ public enum PhoneBackupSave {
             }
         }
 
+        // Today's file is replaced only when it is still the copy this install wrote. Name, day and size
+        // are not enough: a different file of the same name and length would pass, and so would this
+        // install's own copy after it was damaged. The two cannot be told apart, so neither is thrown
+        // away: where this install recorded the file's digest and the file in the folder no longer has
+        // it, that file is kept under a set-aside name and the fresh copy takes today's name. A file
+        // that cannot be read is left alone and nothing is written. (Records made before digests were
+        // kept fall back to name and size.)
+        var setAside: String?
+        if plan.replacesOwnCopy {
+            let listedBytes = listing.first(where: { $0.name == plan.name.fileName })?.bytes
+            let digests = written.filter {
+                $0.folder == plan.folder && $0.day == day.iso && $0.bytes == listedBytes
+            }.compactMap(\.fileSHA256).filter { !$0.isEmpty }
+            if !digests.isEmpty {
+                guard let inFolder = try? access.digest(of: plan.name.fileName) else { return .failure(.notSaved) }
+                if !digests.contains(inFolder) {
+                    guard let free = firstFree(plan.name.setAsideNames, listed: names) else {
+                        return .failure(.todayTaken)
+                    }
+                    setAside = free
+                }
+            }
+        }
+
         // The temporary names are chosen before anything is written: the first of each sequence that is
         // not listed. With every name of a sequence that is needed taken, nothing is written.
         guard let temp = firstFree(plan.name.tempNames, listed: names) else { return .failure(.notSaved) }
@@ -216,7 +245,11 @@ public enum PhoneBackupSave {
             try access.copy(localFile: copy.path, to: temp)
             guard try access.size(of: temp) == copy.bytes,
                   try access.digest(of: temp) == copy.sha256 else { return .failure(.notSaved) }
-            if plan.replacesOwnCopy {
+            if let setAside {
+                // Rename refuses a taken name, so nothing is ever overwritten on this path.
+                try access.rename(plan.name.fileName, to: setAside)
+                try access.rename(temp, to: plan.name.fileName)
+            } else if plan.replacesOwnCopy {
                 try access.replace(plan.name.fileName, with: temp)
             } else {
                 try access.rename(temp, to: plan.name.fileName)
@@ -228,8 +261,9 @@ public enum PhoneBackupSave {
             written: WrittenCopy(folder: plan.folder, day: day.iso, bytes: copy.bytes,
                                  contentSHA256: copy.contentSHA256, fileSHA256: copy.sha256),
             wroteMarker: plan.markerToWrite != nil,
-            replacedOwnCopy: plan.replacesOwnCopy,
-            skippedUnchanged: false
+            replacedOwnCopy: plan.replacesOwnCopy && setAside == nil,
+            skippedUnchanged: false,
+            setAsideName: setAside
         ))
     }
 

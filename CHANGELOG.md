@@ -4,6 +4,11 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Fixed
+
+- **D3, backups:** a file in the backups folder is never overwritten unless it is still the file this app wrote. Before, a file with today's name and the same size counted as the app's own copy and was replaced, whether it was a different file or the app's copy after damage. Now, where the app recorded the file's digest (every copy since 0.3.0) and the file in the folder no longer has it, that file is kept under `ring-phone-YYYY-MM-DD.set-aside-1.db.gz` (up to `-9`) and the fresh backup takes today's name; a file that cannot be read is left alone and nothing is written. Set-aside files are not listed as backups and are never touched again. Copies recorded before digests were kept are still matched by name and size. Tests: `PhoneBackupSaveTests.test_D3_aDifferentFileOfTheSameNameAndSizeIsKeptNotReplaced`, `test_D3_anUnreadableFileOfTodayIsLeftAlone`, `test_D3_withEverySetAsideNameTakenNothingIsWritten`.
+- **About text (Ring tab):** it said the only thing the app changes on the ring is its clock. The app can also write the ring's logging settings (how often it records heart rate, whether it records blood oxygen and stress), so the text now names both. No change to what is sent to the ring. Test: `tests/test_about_ring_writes.py`.
+
 ## 0.3.0 - 2026-12-15
 
 The third tagged release, and the first sent to TestFlight from the script below. App version 0.3.0 (`MARKETING_VERSION`).
