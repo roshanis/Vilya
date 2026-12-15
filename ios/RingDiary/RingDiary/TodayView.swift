@@ -103,6 +103,8 @@ struct TodayView: View {
     @State var scrubClock = ScrubClock()
     /// Score revision detail sheet when the user taps a "score changed" notice.
     @State var shownRevision: ScoreRevision? = nil
+    /// Whether the user asked to expand full cards while Today is in its calm Night Sanctuary moment.
+    @State var showNightDetails = false
     @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
     /// "Check in before the score" (CheckInFirst): the switch, the day skipped, and today's answer as the
@@ -391,14 +393,27 @@ struct TodayView: View {
             }
             if live, isToday, !ring.isDemo {
                 let now = DashboardDates.fixedNow ?? Date()
+                let nowMin = DashboardDates.nowMinute(now)
+                let needMins = page.balance?.needMinutes ?? CircadianSchedule.defaultSleepNeedMinutes
+                let schedule = CircadianSchedule(wakeMinute: ring.wakeMinute, sleepNeedMinutes: needMins)
+                if schedule.moment(atMinute: nowMin) == .night, !showNightDetails {
+                    let sanctuary = schedule.nightSanctuary(
+                        batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery,
+                        isCharging: dash.index?.battery.label.lowercased().contains("charg") == true
+                    )
+                    NightSanctuaryBanner(state: sanctuary) {
+                        showNightDetails = true
+                    }
+                }
                 let daysSinceSync: Int? = ring.lastSync.map { Int(now.timeIntervalSince($0.at) / 86_400) }
                 let nudges = SmartNudgePolicy.evaluate(
-                    nowMinute: DashboardDates.nowMinute(now),
+                    nowMinute: nowMin,
                     wakeMinute: ring.wakeMinute,
                     batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery,
                     isCharging: dash.index?.battery.label.lowercased().contains("charg") == true,
                     hoursLeft: dash.index?.battery.hoursLeft,
-                    daysSinceLastSync: daysSinceSync
+                    daysSinceLastSync: daysSinceSync,
+                    bedtimeMinute: schedule.bedtimeMinute
                 )
                 ForEach(nudges) { nudge in
                     SmartNudgeRow(nudge: nudge)
@@ -429,20 +444,31 @@ struct TodayView: View {
             }
             .id("Activity")
             // The Ring tab's wake-up time, for today's bedtime line only.
-            FoldCard(key: "night", alwaysOpen: open) {
+            let nightInBed = page.night.map { $0.spans.reduce(0) { $0 + $1.minutes } }
+            FoldCard(key: "night",
+                     summary: CardFolding.nightSummary(asleepMinutes: page.night?.asleep, inBedMinutes: nightInBed),
+                     alwaysOpen: open) {
                 LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil)
             }
             .id("night")
-            FoldCard(key: "vitals", alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
+            let rhrVal = page.vitals.first { $0.kind == .restingHR }?.value
+            let hrvVal = page.vitals.first { $0.kind == .hrv }?.value
+            FoldCard(key: "vitals", summary: CardFolding.vitalsSummary(restingHR: rhrVal, hrv: hrvVal),
+                     alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
             FoldCard(key: "activity", summary: CardFolding.stepsSummary(page.steps), alwaysOpen: open) {
                 ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf)
             }
             .id("activity")
-            FoldCard(key: "day", alwaysOpen: open) {
+            FoldCard(key: "day",
+                     summary: CardFolding.throughTheDaySummary(
+                        stressCount: page.stress.count, hrvCount: page.hrv.count, tempCount: page.temp.count),
+                     alwaysOpen: open) {
                 ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() })
             }
             .id("day")
-            FoldCard(key: "timeline", alwaysOpen: open) {
+            FoldCard(key: "timeline",
+                     summary: CardFolding.timelineSummary(hasSleep: page.night != nil, activeHours: page.activeHours),
+                     alwaysOpen: open) {
                 DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() })
             }
             .id("timeline")

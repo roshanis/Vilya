@@ -1,14 +1,15 @@
+import RingDiaryCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// First start, two ways in. "Set up with my ring" (the main button): the phone finds and reads its own
-/// ring, with no Mac at all; the right way for a second person's phone, which must never be pointed at
-/// someone else's Mac backups. "Use my Mac's backups folder": pick iCloud Drive > Colmi Ring Backups,
-/// the folder the Mac already backs up to.
+/// First start: "Set up with my ring" (the main button), "Look around with sample data" (an interactive
+/// tour on any iPhone without needing a ring), and "More options" for picking a Mac backups folder.
 struct SetupView: View {
     @EnvironmentObject var model: SummaryModel
     @EnvironmentObject var ring: RingSyncModel
     @State var picking = false
+    @State var showingSampleTour = false
+    @State var showingMoreOptions = false
     @ScaledMetric(relativeTo: .footnote) var badge: CGFloat = 26
 
     var body: some View {
@@ -57,15 +58,33 @@ struct SetupView: View {
                 .tint(Surface.prominent)
                 .controlSize(.large)
                 Button {
-                    picking = true
+                    showingSampleTour = true
                 } label: {
-                    Text("Use my Mac's backups folder")
+                    Text("Look around with sample data")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
-                Label("Only if your own Mac syncs your ring. Roshi Ring only reads that folder and never changes it.",
-                      systemImage: "lock")
+                DisclosureGroup("More options", isExpanded: $showingMoreOptions) {
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        Button {
+                            picking = true
+                        } label: {
+                            Text("Use my Mac's backups folder")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                        Text("Only if your own Mac syncs your ring. Roshi Ring only reads that folder and never changes it.")
+                            .font(.footnote)
+                            .foregroundStyle(Ink.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, Space.s)
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Ink.secondary)
+                Label(SampleTour.privacyDisclosure, systemImage: "lock")
                     .font(.footnote)
                     .foregroundStyle(Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -79,6 +98,12 @@ struct SetupView: View {
             if case .success(let url) = result {
                 model.usePickedFolder(url)
             }
+        }
+        .sheet(isPresented: $showingSampleTour) {
+            SampleTourSheet(onSetUpRing: {
+                showingSampleTour = false
+                ring.startWithRing()
+            })
         }
     }
 
@@ -100,5 +125,206 @@ struct SetupView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Step \(n). \(text)")
+    }
+}
+
+/// Calm night-sanctuary card shown on Today during the user's night window (between bedtime and wake-up).
+struct NightSanctuaryBanner: View {
+    let state: NightSanctuaryState
+    let onReveal: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.s) {
+                Image(systemName: "moon.stars")
+                    .foregroundStyle(Ink.secondary)
+                    .accessibilityHidden(true)
+                Text(state.title)
+                    .font(DashFont.cardTitle)
+                    .foregroundStyle(Ink.primary)
+            }
+            Text(state.subtitle)
+                .font(DashFont.body)
+                .foregroundStyle(Ink.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let batteryNote = state.batteryNote {
+                Text(batteryNote)
+                    .font(DashFont.caption)
+                    .foregroundStyle(Ink.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(state.revealAction, action: onReveal)
+                .font(DashFont.caption.weight(.medium))
+                .foregroundStyle(Ink.secondary)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .dashCard()
+    }
+}
+
+/// Interactive self-contained sample tour opened from SetupView so anyone can explore Roshi Ring
+/// across Morning, Day, Evening, and Night without pairing hardware.
+private struct SampleTourSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var moment: CircadianMoment = .morning
+    let onSetUpRing: () -> Void
+
+    private let data = SampleTour.sample
+    private var schedule: CircadianSchedule {
+        CircadianSchedule(wakeMinute: data.wakeMinute, sleepNeedMinutes: CircadianSchedule.defaultSleepNeedMinutes)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xl) {
+                    Banner(text: SampleTour.tourBanner, symbol: "sparkles")
+                    Picker("Moment", selection: $moment) {
+                        ForEach(CircadianMoment.allCases, id: \.self) { m in
+                            Text(m.label).tag(m)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    if moment == .night {
+                        NightSanctuaryBanner(
+                            state: schedule.nightSanctuary(batteryPercent: data.battery.percent, isCharging: false)
+                        ) {
+                            moment = .morning
+                        }
+                    } else {
+                        tourHero
+                        tourFoldedRows
+                    }
+
+                    DashCard(title: "Sample week") {
+                        VStack(alignment: .leading, spacing: Space.s) {
+                            ForEach(data.days.prefix(4)) { day in
+                                HStack {
+                                    Text(day.label)
+                                        .font(DashFont.body.weight(.medium))
+                                        .foregroundStyle(Ink.primary)
+                                    Spacer()
+                                    Text("Readiness \(day.readiness) · Sleep \(day.sleep) · \(CardFolding.stepsSummary(day.steps) ?? "")")
+                                        .font(DashFont.caption)
+                                        .monospacedDigit()
+                                        .foregroundStyle(Ink.secondary)
+                                }
+                            }
+                        }
+                    }
+
+                    DashCard(title: "Personal experiment") {
+                        VStack(alignment: .leading, spacing: Space.xs) {
+                            Text(data.experiment.title)
+                                .font(DashFont.body.weight(.semibold))
+                                .foregroundStyle(Ink.primary)
+                            Text(data.experiment.progressLine)
+                                .font(DashFont.caption)
+                                .foregroundStyle(Ink.secondary)
+                            Text(data.experiment.summaryLine)
+                                .font(DashFont.caption)
+                                .foregroundStyle(Ink.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    DashCard(title: "Ring battery") {
+                        Text(data.battery.statusLine)
+                            .font(DashFont.body)
+                            .foregroundStyle(Ink.primary)
+                    }
+
+                    Button {
+                        onSetUpRing()
+                    } label: {
+                        Text("Set up with my ring")
+                            .foregroundStyle(Ink.onProminent)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Surface.prominent)
+                    .controlSize(.large)
+                }
+                .padding(.horizontal, Space.l)
+                .padding(.vertical, Space.l)
+            }
+            .background(Surface.page)
+            .navigationTitle("Sample tour")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private var tourHero: some View {
+        let today = data.today
+        return DashCard(title: "\(moment.label) · \(AutoSyncPolicy.clock(SampleTour.sampleMinute(for: moment)))") {
+            VStack(alignment: .leading, spacing: Space.m) {
+                Text(moment.headlinePrompt)
+                    .font(DashFont.caption)
+                    .foregroundStyle(Ink.secondary)
+                HStack(spacing: Space.xl) {
+                    metricPill("Readiness", value: "\(today.readiness)", color: Metric.readiness)
+                    metricPill("Sleep", value: "\(today.sleep)", color: Metric.sleep)
+                    metricPill("Activity", value: "\(today.activity)", color: Metric.activity)
+                }
+                Text(moment == .evening
+                     ? (AmbientLook.eveningRecap(steps: today.steps, readiness: today.readiness, usual: nil) ?? today.headline)
+                     : today.headline)
+                    .font(DashFont.body)
+                    .foregroundStyle(Ink.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var tourFoldedRows: some View {
+        let today = data.today
+        let summaries: [String: String] = [
+            "Readiness": CardFolding.scoreSummary(score: today.readiness, label: Wording.band(today.readiness).rawValue),
+            "Sleep": CardFolding.scoreSummary(score: today.sleep, label: Wording.band(today.sleep).rawValue),
+            "Activity": CardFolding.scoreSummary(score: today.activity, label: Wording.band(today.activity).rawValue),
+            "night": CardFolding.nightSummary(asleepMinutes: today.asleepMinutes, inBedMinutes: today.asleepMinutes + 25) ?? "",
+            "vitals": CardFolding.vitalsSummary(restingHR: Double(today.restingHR), hrv: Double(today.hrv)) ?? "",
+            "activity": CardFolding.stepsSummary(today.steps) ?? "",
+            "day": CardFolding.throughTheDaySummary(stressCount: 24, hrvCount: 16, tempCount: 12) ?? "",
+            "timeline": CardFolding.timelineSummary(hasSleep: true, activeHours: today.activeHours) ?? "",
+            "tags": "Ready to tag",
+        ]
+        return DashCard(title: "What leads in the \(moment.label.lowercased())") {
+            VStack(alignment: .leading, spacing: Space.s) {
+                ForEach(moment.prioritizedCardKeys.prefix(4), id: \.self) { key in
+                    HStack {
+                        Text(CardFolding.title(key))
+                            .font(DashFont.body)
+                            .foregroundStyle(Ink.primary)
+                        Spacer()
+                        if let summary = summaries[key], !summary.isEmpty {
+                            Text(summary)
+                                .font(DashFont.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(Ink.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func metricPill(_ title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.title2.bold())
+                .monospacedDigit()
+                .foregroundStyle(color)
+            Text(title)
+                .font(DashFont.caption)
+                .foregroundStyle(Ink.secondary)
+        }
     }
 }

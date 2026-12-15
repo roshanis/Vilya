@@ -52,6 +52,43 @@ public enum CardFolding {
         return steps == 1 ? "1 step" : "\(text) steps"
     }
 
+    /// Last night's folded value: "6 h 29 m asleep" (or "7 h 15 m in bed" when stage totals are absent).
+    public static func nightSummary(asleepMinutes: Int?, inBedMinutes: Int?) -> String? {
+        if let asleep = asleepMinutes, asleep > 0 {
+            return "\(DashboardWording.shortDuration(asleep)) asleep"
+        }
+        if let inBed = inBedMinutes, inBed > 0 {
+            return "\(DashboardWording.shortDuration(inBed)) in bed"
+        }
+        return nil
+    }
+
+    /// Readings card's folded value: "51 bpm · 44 ms", or whichever overnight reading exists.
+    public static func vitalsSummary(restingHR: Double?, hrv: Double?) -> String? {
+        var parts: [String] = []
+        if let rhr = restingHR, rhr > 0 { parts.append("\(Int(rhr.rounded())) bpm") }
+        if let h = hrv, h > 0 { parts.append("\(Int(h.rounded())) ms") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Through-the-day card's folded value: total intraday readings recorded, or nil when empty.
+    public static func throughTheDaySummary(stressCount: Int, hrvCount: Int, tempCount: Int) -> String? {
+        let total = max(0, stressCount) + max(0, hrvCount) + max(0, tempCount)
+        guard total > 0 else { return nil }
+        return total == 1 ? "1 reading" : "\(total) readings"
+    }
+
+    /// Daily timeline's folded value: sleep and/or active hour count, or nil when empty.
+    public static func timelineSummary(hasSleep: Bool, activeHours: Int?) -> String? {
+        let hours = activeHours ?? 0
+        if hasSleep && hours > 0 {
+            return "Sleep · \(hours) active \(hours == 1 ? "hour" : "hours")"
+        }
+        if hasSleep { return "Sleep recorded" }
+        if hours > 0 { return "\(hours) active \(hours == 1 ? "hour" : "hours")" }
+        return nil
+    }
+
     /// VoiceOver for the folded line: "Last night, folded" or "Readiness details, 98 · Good, folded".
     public static func spoken(key: String, summary: String?) -> String {
         [title(key), summary, "folded"].compactMap { $0 }.joined(separator: ", ")
