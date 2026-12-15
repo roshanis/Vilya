@@ -543,7 +543,7 @@ def steps_summary(packets) -> str:
     if not rows:
         return "steps today: no data yet"
     return (f"steps today: {sum(r[1] for r in rows)} over {len(rows)} 15-min slots, "
-            f"calories {sum(r[2] for r in rows)}, distance {sum(r[3] for r in rows)} m")
+            f"calories {sum(r[2] or 0 for r in rows)}, distance {sum(r[3] for r in rows)} m")
 
 
 def run(argv: list[str] | None = None) -> None:

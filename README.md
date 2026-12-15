@@ -190,6 +190,7 @@ For example `./raavu settings heart-rate 15` or `./raavu settings spo2 off`; `./
 | [docs/FAQ.md](docs/FAQ.md) | Common questions: 10-year storage growth, backups, raw packets, privacy, and supported rings |
 | [docs/SCORES.md](docs/SCORES.md) | Exact formulas for Sleep, Readiness, Activity, usual ranges, sleep debt, weekly review, daily tags, and check-ins |
 | [docs/PROMISES.md](docs/PROMISES.md) | The 42 rules Raavu must always keep (scores, early-warning nudge, ring safety, your data, privacy, display, wording), the tests that check them, and the promises broken today |
+| [docs/CHAOS.md](docs/CHAOS.md) | The chaos loop: a test that attacks the phone's sync and saved data (dropped links, damaged packets, a killed app) and checks seven rules, and what it found |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Colmi R09 BLE GATT services, UART/V2 framing, and command bytes |
 | [docs/EXPORT.md](docs/EXPORT.md) | The plain daily data export (JSON and CSV, version 1): fields, units and limits |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Data locations, iCloud / HealthKit / morning-note disclosures, and what to strip before sharing |
@@ -219,6 +220,8 @@ Note that stock Colmi ring firmware has no BLE pairing security, so anyone withi
 The [device checklist](docs/PROMISES.md#device-checks) covers VoiceOver, grayscale, large text, privacy transitions and wording alongside the automated checks.
 
 ## Accuracy and limits
+
+If the ring's activity reply loses its first packet, that sync saves steps and distance but not calories (the calorie scale is only in that packet), so the calories already saved stay as they were.
 
 An explicit zero-step reading counts in Activity history. A day without step readings stays blank. Readiness shows progress for the signal with the most usable nights.
 
