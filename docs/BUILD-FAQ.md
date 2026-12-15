@@ -74,7 +74,7 @@ The $99 a year developer account would make the signature last a year.
 - The phone and the Mac give the same numbers.
 - The nudge needs 3 off nights in a row, and at least 2 readings off on the same night.
 
-**How are promises checked?** By tests: some run on thousands of random made-up months, with missing nights, zeros and silly numbers, and some use fixed examples on both sides of each threshold. A few promises are still waiting for their tests, and `docs/PROMISES.md` lists which. If a change breaks a tested promise, the test fails and the change can't merge. The AI tools are told they can't weaken or delete a promise test. Changing a promise needs my OK.
+**How are promises checked?** By tests: some run on thousands of random made-up months, with missing nights, zeros and silly numbers, and some use fixed examples on both sides of each threshold. The test map in `docs/PROMISES.md` links each rule to its checks and lists separate device checks for VoiceOver, widget refresh and notifications. If a change breaks a tested promise, the test fails and the change can't merge. The AI tools are told they can't weaken or delete a promise test. Changing a promise needs my OK.
 
 **Why principles?** As the code base got bigger I started using Antigravity and Codex besides Claude. I needed rules between the three agents. So I set up `AGENTS.md` and the principles. Any change has to fit the principles and cannot clash with them. The topics: compare with your own history, privacy, scores that are 0 to 100 or blank, a careful nudge, keep every reading, and only approved commands to the ring.
 

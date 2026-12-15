@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- Expand checks for Today’s display preferences, contrast, card access and wellness wording. Document which results still need a running iPhone.
+
 - Preserve notice retries across the 14-night count limit after an observed break. Recheck today’s nudge, the switch and waking hours immediately before asking iOS to deliver the notice.
 
 - The Sleep card explains how unreadable minutes affect efficiency and distinguishes an unreadable session from a missing one. Sleep scores are unchanged.
