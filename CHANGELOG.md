@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
+- Phone backups now verify the temporary file before replacement and read back the last file before skipping an unchanged backup. Older records without a file digest get a fresh verified copy.
+
 - Turning off Sleep or Steps during an Apple Health export now stops further saves and routine deletions for that kind. The other kind can still finish. Explicit removal still works when sending is off.
 
 ### Added

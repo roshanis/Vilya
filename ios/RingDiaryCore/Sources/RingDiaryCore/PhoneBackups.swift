@@ -16,12 +16,15 @@ public struct PhoneBackupState: Codable, Equatable, Sendable {
         public var day: String
         public var bytes: Int64
         public var contentSHA256: String?
+        /// Digest of the actual file, including any encryption. Absent on older records.
+        public var fileSHA256: String?
 
-        public init(folder: String, day: String, bytes: Int64, contentSHA256: String? = nil) {
+        public init(folder: String, day: String, bytes: Int64, contentSHA256: String? = nil, fileSHA256: String? = nil) {
             self.folder = folder
             self.day = day
             self.bytes = bytes
             self.contentSHA256 = contentSHA256
+            self.fileSHA256 = fileSHA256
         }
     }
 
