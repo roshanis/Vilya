@@ -154,6 +154,8 @@ def sleep_score(sl: dict | None, usual_midpoint: int | None = None) -> dict:
 
 def activity_score(m: dict) -> dict:
     steps, hours = m.get("steps"), m.get("active_hours")
+    if steps is not None and steps < 0:  # S3: a negative count is no reading; 0 is a real count
+        steps = None
     return _combine({
         "steps": (None if steps is None else _ramp(steps, 0, 10000), 60),
         "movement": (None if hours is None else _ramp(hours, 0, 10), 40),
@@ -369,7 +371,8 @@ def baseline(history: list[dict]) -> dict:
     two quiet first days don't make a normal walk look like a big jump in activity balance."""
     out = {}
     for k in ("resting_hr", "hrv_night", "temp_night", "steps"):
-        xs = [h[k] for h in history if h.get(k) is not None and (k == "steps" or body_value(h[k]) is not None)]
+        xs = [h[k] for h in history if h.get(k) is not None
+              and (h[k] >= 0 if k == "steps" else body_value(h[k]) is not None)]
         need = STEPS_MIN_BASELINE_DAYS if k == "steps" else MIN_BASELINE_NIGHTS
         out[k] = sum(xs) / len(xs) if len(xs) >= need else None
     out["nights"] = sum(1 for h in history if body_value(h.get("resting_hr")) is not None)

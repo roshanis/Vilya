@@ -396,7 +396,8 @@ public enum Scores {
     /// `scores.activity_score`.
     public static func activityScore(_ m: DayMetrics) -> Score {
         combine([
-            ("steps", m.steps.map { PyNum.float(ramp($0, 0, 10000)) }, 60),
+            // S3: a negative count is no reading; 0 is a real count.
+            ("steps", m.steps.flatMap { $0 >= 0 ? PyNum.float(ramp($0, 0, 10000)) : nil }, 60),
             ("movement", m.activeHours.map { PyNum.float(ramp($0, 0, 10)) }, 40),
         ])
     }
@@ -529,7 +530,7 @@ public enum Scores {
             xs.count >= minBaselineNights ? Py.mean(xs) : nil
         }
         let resting = history.compactMap { bodyValue($0.restingHR) }
-        let steps = history.compactMap(\.steps)
+        let steps = history.compactMap(\.steps).filter { $0 >= 0 }
         return Baseline(
             restingHR: floatMean(resting),
             hrvNight: floatMean(history.compactMap { bodyValue($0.hrvNight) }),

@@ -26,9 +26,10 @@ final class PromiseScoreTests: XCTestCase {
                 let read = { (d: RingDay) in DayMetrics(date: d, steps: steps, activeHours: hours) }
                 let a = Scores.daily(day: day, metricsFor: read)
                 XCTAssertEqual(a, Scores.daily(day: day, metricsFor: read))
-                XCTAssertEqual(a.activity.part("steps") == nil, steps == nil)
+                let noSteps = steps.map { $0 < 0 } ?? true   // below 0 is no reading (S3)
+                XCTAssertEqual(a.activity.part("steps") == nil, noSteps)
                 XCTAssertEqual(a.activity.part("movement") == nil, hours == nil)
-                XCTAssertEqual(a.activity.score == nil, steps == nil && hours == nil)
+                XCTAssertEqual(a.activity.score == nil, noSteps && hours == nil)
                 if hours == nil { XCTAssertEqual(a.activity.score, a.activity.part("steps")) }
                 XCTAssertNil(a.sleep.score)
                 XCTAssertNil(a.readiness.score)
@@ -275,5 +276,30 @@ final class PromiseScoreTests: XCTestCase {
         XCTAssertEqual(Scores.stageMinutes(odd)["deep"], 60)
         // The page's stage totals leave them out too.
         XCTAssertEqual(DashboardDay.stageTotals(odd).map(\.minutes), [300, 60])
+    }
+
+    /// S3 (Codex's review of PR 111): a negative step count is no reading on its own day and never counts
+    /// towards the steps usual; 0 stays a real count. Same case as the Mac's test.
+    func test_S3_aNegativeStepCountIsNoReadingInTheWholeDay() {
+        func week(_ seventh: Int?) -> ReadinessScore {
+            Scores.daily(day: day) { d in
+                guard let back = (1...7).first(where: { self.day.adding(days: -$0) == d }) else {
+                    return DayMetrics(date: d, restingHR: d == self.day ? 60 : nil)
+                }
+                return DayMetrics(date: d, steps: back <= 6 ? 8000 : seventh, restingHR: 55)
+            }.readiness
+        }
+        let missing = week(nil), negative = week(-100), zero = week(0)
+        XCTAssertEqual(missing.score, 60)
+        XCTAssertFalse(missing.parts.contains { $0.name == "activity_balance" })
+        XCTAssertEqual(negative.score, missing.score)
+        XCTAssertEqual(negative.parts, missing.parts)
+        XCTAssertTrue(zero.parts.contains { $0.name == "activity_balance" })
+        func activity(_ steps: Int?) -> Int? {
+            Scores.activityScore(DayMetrics(date: day, steps: steps, activeHours: 10)).score
+        }
+        XCTAssertEqual(activity(nil), 100)
+        XCTAssertEqual(activity(-100), 100)
+        XCTAssertEqual(activity(0), 40)
     }
 }
