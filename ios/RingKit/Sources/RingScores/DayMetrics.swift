@@ -107,14 +107,14 @@ public struct DayMetrics: Equatable, Sendable {
         let dist = series("distance", day0, day1).map(\.value)
         return DayMetrics(
             date: day,
-            steps: steps.isEmpty ? nil : Py.toInt(Py.sum(steps.map(\.value))),
-            distanceM: dist.isEmpty ? nil : Py.toInt(Py.sum(dist)),
+            steps: steps.isEmpty ? nil : ScoreMath.toInt(ScoreMath.sum(steps.map(\.value))),
+            distanceM: dist.isEmpty ? nil : ScoreMath.toInt(ScoreMath.sum(dist)),
             activeHours: steps.isEmpty ? nil : perHour.values.filter { $0 >= 250 }.count,
             restingHR: robustRestingHR(nightHR),
-            hrvNight: Py.mean(series("hrv", n0, n1).map(\.value).filter { Scores.bodyValue($0) != nil }),
-            tempNight: Py.mean(series("temp", n0, n1).map(\.value).filter { Scores.bodyValue($0) != nil }),
-            spo2Night: Py.mean(series("spo2", n0, n1).map(\.value).filter { Scores.bodyValue($0) != nil }),
-            stressDay: Py.mean(series("stress", day0, day1).map(\.value)),
+            hrvNight: ScoreMath.mean(series("hrv", n0, n1).map(\.value).filter { Scores.bodyValue($0) != nil }),
+            tempNight: ScoreMath.mean(series("temp", n0, n1).map(\.value).filter { Scores.bodyValue($0) != nil }),
+            spo2Night: ScoreMath.mean(series("spo2", n0, n1).map(\.value).filter { Scores.bodyValue($0) != nil }),
+            stressDay: ScoreMath.mean(series("stress", day0, day1).map(\.value)),
             sleep: sleep)
     }
 }

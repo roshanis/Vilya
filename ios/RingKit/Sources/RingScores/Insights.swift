@@ -146,7 +146,7 @@ extension Scores {
     /// The contributors the Sleep line names as holding the score back (`scores.insights`): of the two
     /// weakest (the first of equal ones), those under 80, weakest first.
     public static func sleepLowParts(_ sleep: Score) -> [ScorePart] {
-        Py.stableSorted(sleep.parts, by: \.value).prefix(2).filter { $0.value < 80 }
+        ScoreMath.stableSorted(sleep.parts, by: \.value).prefix(2).filter { $0.value < 80 }
     }
 
     /// What the morning note and the Sleep line say about tonight's bedtime, for the iPhone's "Tonight's
@@ -238,8 +238,8 @@ extension Scores {
         let activityLine: String
         if day.activity.score != nil, let steps = day.metrics.steps {
             let left = max(0, 10000 - steps)
-            activityLine = "\(Py.grouped(steps)) steps"
-                + (left != 0 ? ", \(Py.grouped(left)) to go for 10,000." : ", goal reached.")
+            activityLine = "\(ScoreMath.grouped(steps)) steps"
+                + (left != 0 ? ", \(ScoreMath.grouped(left)) to go for 10,000." : ", goal reached.")
         } else {
             activityLine = "No activity data for this day."
         }

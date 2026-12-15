@@ -61,9 +61,9 @@ tests" line; a new feature adds its promise and its test.
   the pull request. It needs the repository owner's OK in a comment of
   their own, and `docs/PROMISES.md` and its tests change in the same
   pull request.
-- After a deliberate change to `reference/scores.py` or `reference/body_drift.py`, run
-  `tools/make_promise_golden.py` and check the phone's copy gives the
-  same numbers.
+- After a deliberate change to `RingScores` (`Scores.swift` or `BodyDrift.swift`), run
+  `swift test --package-path ios/RingKit` and confirm every `Promise*Tests` and
+  `PromisePropertyTests` check passes.
 
 ## Cross-review before merge
 
@@ -88,39 +88,30 @@ agents who did not author it:
   the repository owner may waive a missing review, in a comment of
   their own.
 
-## The iPhone app is the product; the Mac code is frozen
+## Single Apple-platform Swift core (iPhone is the single BLE collector)
 
-The iPhone app (`ios/`) does the whole job on its own. Do **not** add new
-features that only work on the Mac. The Python in `reference/` stays for two
-reasons only (the folder was called `mac/` until
-[Mac trim 3/3]):
+The iPhone app (`ios/RingDiary`) is the single Bluetooth collector for the ring.
+`ios/RingKit` and `ios/RingDiaryCore` form the shared Swift core across Apple platforms
+(and build and test natively on both Linux and macOS):
 
-- **Reference copy.** These modules are what the phone's Swift is checked
-  against, through the golden files (`tools/make_*_golden.py`) and the
-  promise tests. Change them only together with the matching Swift and
-  the golden files: `reference/parsers.py`, `reference/ingest.py`, `reference/store.py`,
-  `reference/scores.py`, `reference/battery_stats.py`, `reference/body_drift.py`,
-  `reference/ring_guard.py`, `reference/note_facts.py`, `reference/note_ai.py`,
-  `reference/demo_data.py`, and the numbers in `reference/build_dashboard.py`
-  (`build_data`, `day_baseline`).
-- **Spare manual sync.** `./vilya pin`, `./vilya sync`, `./vilya backup` and
-  `./vilya settings` (`reference/vilya.py`, `reference/ring_client.py`, `reference/ring_pin.py`,
-  `reference/read_connected.py`, `reference/ring_sync.py`, `reference/settings.py`,
-  `scripts/ring_sync.sh`, `scripts/backup_db.sh`) stay as a frozen spare that
-  can read the ring's last week from a Mac if the phone app ever cannot. It
-  keeps its backups on the Mac only. Ring research tools stay too:
-  `tools/probe.py`, `tools/diag.py`, `tools/scan.py`, `tools/unpair_ring.py`
-  and `reference/input_listener.py`.
+- **iPhone app (`ios/RingDiary` + `RingWidget`):** the only Bluetooth collector. Syncs the
+  ring via `RingSync` (`RingGuard`-protected), stores raw replies first in SQLite, computes
+  scores/trends/notes/reports on device, and writes opt-in encrypted backups.
+- **macOS companion app (`macos/VilyaMac`):** lightweight native SwiftUI menu-bar and
+  dashboard app built directly on `RingKit` + `RingDiaryCore` + `RingReport`. Strictly
+  read-only against a user-chosen iPhone backups folder (with live folder watching) or
+  local SQLite copy — never touches Bluetooth, never mutates the ring database, and has
+  zero network code.
+- **Local Swift CLI (`vilya-cli` in `ios/RingKit`):** offline command-line toolkit for
+  inspecting summaries/nights, reparsing raw packets, add-only importing, verified backup
+  snapshots, doctor report export, and synthetic demo database generation — no Bluetooth,
+  no Python runtime dependencies.
 
-The Mac-only extras were removed: the automatic morning sync and its
-helper app, the link logger, the iCloud Drive copy of Mac backups, the
-`dashboard.html` page, the Mac morning note, the Mac setup check, CSV
-export, the phone-backup importer and `ring_check.sh`.
-`scripts/autosync_uninstall.sh` stays for a while so a Mac that installed
-the morning sync can take it off. Do not bring any of them back.
-
-For the spare sync, only fix bugs and safety problems. A pull request that
-adds a Mac-only feature is sent back.
+The legacy Python stack (`reference/`, `./vilya`, golden generators `tools/make_*_golden.py`,
+JSON goldens, and `PyMath.swift`) and the iPhone's dead `"Your Mac"` / `today.json` bridge
+have been retired. `scripts/autosync_uninstall.sh` stays temporarily so Macs that installed
+the legacy morning sync can uninstall it. Do not add a second Bluetooth collector on macOS
+or re-introduce Python parity layers.
 
 ## Content rules
 

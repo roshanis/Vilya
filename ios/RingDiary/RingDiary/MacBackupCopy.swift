@@ -2,9 +2,8 @@ import Foundation
 import RingDiaryCore
 import RingKit
 
-/// Copies the newest of the Mac's daily backups (`ring-YYYY-MM-DD.db.gz`, or an older `.db`, in iCloud Drive > Colmi Ring
-/// Backups) into the app's own temporary folder, for the history import. Only reads the backups folder:
-/// it never writes, moves or deletes anything there. Runs off the main thread.
+/// Copies a chosen backup file (for Ring tab > Your backups > Restore from a backup) into the app's
+/// own temporary folder via a coordinated read. Never changes the chosen file. Runs off the main thread.
 enum MacBackupCopy {
     /// A private copy, deleted with `remove()` once imported.
     struct Copied: Sendable {
@@ -21,62 +20,11 @@ enum MacBackupCopy {
         let text: String
     }
 
-    static let noBackup = "There's no ring backup in this folder yet. Your Mac adds one after each morning sync. Check that you chose iCloud Drive > Colmi Ring Backups."
-    static let stillDownloading = "The newest backup is still downloading from iCloud. Try again in a minute, with the phone online."
-    static let notCopied = "Roshi Ring couldn't copy the newest backup. Try again in a minute."
-    static let noFolder = "Choose the backups folder first: Ring tab > Your Mac > Choose the folder again."
+    static let notCopied = "Roshi Ring couldn't copy that backup. Try again in a minute."
+    static let restoreFolderPrefix = "phone-restore-"
 
-    /// The copy's own folder in the app's temporary folder starts with this.
-    static let folderPrefix = "mac-import-"
-
-    static func newest(bookmark: Data) -> Result<Copied, Problem> {
-        var stale = false
-        guard let folder = try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil,
-                                    bookmarkDataIsStale: &stale) else {
-            return .failure(Problem(text: SummaryModel.lostAccess))
-        }
-        let ok = folder.startAccessingSecurityScopedResource()
-        defer { if ok { folder.stopAccessingSecurityScopedResource() } }
-
-        // The listing includes iCloud's ".ring-YYYY-MM-DD.db.icloud" stand-ins for files not downloaded.
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        guard let newest = MacBackupName.newest(in: names) else { return .failure(Problem(text: noBackup)) }
-        let file = folder.appendingPathComponent(newest.fileName)
-        try? FileManager.default.startDownloadingUbiquitousItem(at: file)
-        switch SummaryModel.waitForDownload(file, seconds: 120) {
-        case .missing:
-            return .failure(Problem(text: noBackup))
-        case .stillDownloading:
-            return .failure(Problem(text: stillDownloading))
-        case .ready:
-            break
-        }
-
-        // A copy left behind by an import that was stopped midway (the app closed) goes first.
-        TempCopiesOnDisk.removeLeftovers(prefixes: [folderPrefix])
-        let work = FileManager.default.temporaryDirectory
-            .appendingPathComponent(folderPrefix + UUID().uuidString, isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        } catch {
-            return .failure(Problem(text: notCopied))
-        }
-        let copy = work.appendingPathComponent(newest.fileName)
-        var copied = false
-        var coordinationError: NSError?
-        // A coordinated read, so a backup iCloud is still writing is never copied half-way.
-        NSFileCoordinator().coordinate(readingItemAt: file, options: [.withoutChanges], error: &coordinationError) { url in
-            copied = (try? FileManager.default.copyItem(at: url, to: copy)) != nil
-        }
-        guard coordinationError == nil, copied, FileManager.default.fileExists(atPath: copy.path) else {
-            try? FileManager.default.removeItem(at: work)
-            return .failure(Problem(text: notCopied))
-        }
-        return .success(Copied(path: copy.path, folder: work, name: newest.fileName))
-    }
-
-    /// Copies a single backup file chosen by the person (for Ring tab > Your backups > Restore from a
-    /// backup) into the app's own temporary folder via a coordinated read. Never changes the chosen file.
+    /// Copies a single backup file chosen by the person (locked, or a plain `.db.gz` / `.db`) into the
+    /// app's own temporary folder via a coordinated read. Never changes the chosen file.
     static func copyPickedBackup(_ url: URL) -> Result<Copied, Problem> {
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
@@ -91,8 +39,9 @@ enum MacBackupCopy {
             break
         }
 
+        TempCopiesOnDisk.removeLeftovers(prefixes: [restoreFolderPrefix])
         let work = FileManager.default.temporaryDirectory
-            .appendingPathComponent("phone-restore-" + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(restoreFolderPrefix + UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         } catch {
@@ -102,8 +51,8 @@ enum MacBackupCopy {
         let copy = work.appendingPathComponent(name)
         var copied = false
         var coordinationError: NSError?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinationError) { readURL in
-            copied = (try? FileManager.default.copyItem(at: readURL, to: copy)) != nil
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinationError) { file in
+            copied = (try? FileManager.default.copyItem(at: file, to: copy)) != nil
         }
         guard coordinationError == nil, copied, FileManager.default.fileExists(atPath: copy.path) else {
             try? FileManager.default.removeItem(at: work)

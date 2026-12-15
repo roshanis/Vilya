@@ -263,21 +263,14 @@ public enum Scores {
     }
 
     /// Weighted mean of the available contributors, weights renormalised; nil when none is available.
-    static func combine(_ parts: [(String, PyNum?, Int)]) -> Score {
+    static func combine(_ parts: [(String, Double?, Int)]) -> Score {
         let avail = parts.compactMap { p in p.1.map { (p.0, $0, p.2) } }
         if avail.isEmpty { return .empty }
         let tw = avail.reduce(0) { $0 + $1.2 }
-        let total = Py.sum(avail.map { $0.1.times($0.2) })
-        let score = Py.roundToInt(total.double / Double(tw))
-        let rounded = avail.map { ScorePart(name: $0.0, value: roundPart($0.1)) }
+        let total = avail.reduce(0.0) { $0 + $1.1 * Double($1.2) }
+        let score = ScoreMath.roundToInt(total / Double(tw))
+        let rounded = avail.map { ScorePart(name: $0.0, value: ScoreMath.roundToInt($0.1) ?? 0) }
         return Score(score: score, parts: rounded)
-    }
-
-    private static func roundPart(_ v: PyNum) -> Int {
-        switch v {
-        case .int(let i): return i
-        case .float(let f): return Py.roundToInt(f) ?? 0
-        }
     }
 
     // MARK: the scores
@@ -297,7 +290,7 @@ public enum Scores {
     /// Whole minute of day (0...1439) of the midpoint between sleep start and end.
     public static func sleepMidpointMinute(_ sl: SleepRecord) -> Int {
         let midSeconds = sl.start.minutesSince1970 * 60 + 30 * sl.end.minutes(since: sl.start)
-        return Py.floorMod(Py.floorDiv(midSeconds, 60), 1440)
+        return ScoreMath.floorMod(ScoreMath.floorDiv(midSeconds, 60), 1440)
     }
 
     /// `scores.usual_sleep_midpoint`: circular median midpoint (0...1439) of usable prior nights
@@ -317,7 +310,7 @@ public enum Scores {
         guard mids.count >= sleepTimingMinNights else { return nil }
         let ordered = mids.sorted()
         var bestGap = (1440 - ordered[ordered.count - 1]) + ordered[0]
-        var cut = Py.mod(Double(ordered[ordered.count - 1]) + Double(bestGap) / 2.0, 1440.0)
+        var cut = ScoreMath.mod(Double(ordered[ordered.count - 1]) + Double(bestGap) / 2.0, 1440.0)
         for i in 0..<(ordered.count - 1) {
             let gap = ordered[i + 1] - ordered[i]
             if gap > bestGap {
@@ -325,13 +318,13 @@ public enum Scores {
                 cut = Double(ordered[i]) + Double(gap) / 2.0
             }
         }
-        let unwrapped = ordered.map { Py.mod(Double($0) - cut, 1440.0) }.sorted()
-        let meanU = Py.sum(unwrapped) / Double(unwrapped.count)
-        let sd = (Py.sum(unwrapped.map { ($0 - meanU) * ($0 - meanU) }) / Double(unwrapped.count - 1)).squareRoot()
+        let unwrapped = ordered.map { ScoreMath.mod(Double($0) - cut, 1440.0) }.sorted()
+        let meanU = ScoreMath.sum(unwrapped) / Double(unwrapped.count)
+        let sd = (ScoreMath.sum(unwrapped.map { ($0 - meanU) * ($0 - meanU) }) / Double(unwrapped.count - 1)).squareRoot()
         guard sd <= sleepTimingMaxSDMin else { return nil }
         let n = unwrapped.count
         let medU = n % 2 == 1 ? unwrapped[n / 2] : (unwrapped[n / 2 - 1] + unwrapped[n / 2]) / 2.0
-        return Py.floorMod(Py.roundToInt(Py.mod(cut + medU, 1440.0)) ?? 0, 1440)
+        return ScoreMath.floorMod(ScoreMath.roundToInt(ScoreMath.mod(cut + medU, 1440.0)) ?? 0, 1440)
     }
 
     /// `scores.temp_tolerance`: personal full-marks skin-temperature half-width (deg C) from up to
@@ -341,16 +334,16 @@ public enum Scores {
     public static func tempTolerance(_ temps: [Double?]) -> Double {
         let xs = temps.prefix(tempRangeWindowDays).compactMap(bodyValue)
         guard xs.count >= tempRangeMinNights else { return tempTolDefault }
-        let mean0 = Py.sum(xs) / Double(xs.count)
-        let sd0 = (Py.sum(xs.map { ($0 - mean0) * ($0 - mean0) }) / Double(xs.count - 1)).squareRoot()
+        let mean0 = ScoreMath.sum(xs) / Double(xs.count)
+        let sd0 = (ScoreMath.sum(xs.map { ($0 - mean0) * ($0 - mean0) }) / Double(xs.count - 1)).squareRoot()
         let ordered = xs.sorted()
         let n = ordered.count
         let med = n % 2 == 1 ? ordered[n / 2] : (ordered[n / 2 - 1] + ordered[n / 2]) / 2.0
         let trimmed = xs.filter { abs($0 - med) <= 2.0 * sd0 }
         let sd: Double
         if trimmed.count >= tempRangeMinNights {
-            let mean = Py.sum(trimmed) / Double(trimmed.count)
-            sd = (Py.sum(trimmed.map { ($0 - mean) * ($0 - mean) }) / Double(trimmed.count - 1)).squareRoot()
+            let mean = ScoreMath.sum(trimmed) / Double(trimmed.count)
+            sd = (ScoreMath.sum(trimmed.map { ($0 - mean) * ($0 - mean) }) / Double(trimmed.count - 1)).squareRoot()
         } else {
             sd = sd0
         }
@@ -368,36 +361,36 @@ public enum Scores {
         let awake = mins["awake"] ?? 0
         let span = Double(sl.end.minutes(since: sl.start) * 60) / 60   // total_seconds() / 60
         let inBed = max(span, Double(asleep + awake), 1)
-        let total: PyNum = (420...540).contains(asleep) ? .int(100)
-            : .float(asleep < 420 ? ramp(asleep, 240, 420) : ramp(asleep, 720, 540))
+        let total: Double = (420...540).contains(asleep) ? 100.0
+            : (asleep < 420 ? ramp(asleep, 240, 420) : ramp(asleep, 720, 540))
         let midMinuteOfDay = sleepMidpointMinute(sl)
-        let timing: PyNum
+        let timing: Double
         if let usualMidpoint {
             let rawDiff = abs(midMinuteOfDay - usualMidpoint)
             let distMin = Double(min(rawDiff, 1440 - rawDiff))
-            timing = distMin <= sleepTimingGraceMin ? .int(100)
-                : .float(clamp(100 - ((distMin - sleepTimingGraceMin) / 60.0) * sleepTimingSlope))
+            timing = distMin <= sleepTimingGraceMin ? 100.0
+                : clamp(100 - ((distMin - sleepTimingGraceMin) / 60.0) * sleepTimingSlope)
         } else {
-            let midH = Py.mod(Double(midMinuteOfDay / 60) + Double(midMinuteOfDay % 60) / 60 + 12, 24) - 12
-            timing = (0 <= midH && midH <= 4) ? .int(100)
-                : .float(clamp(100 - min(abs(midH), abs(midH - 4)) * 30))
+            let midH = ScoreMath.mod(Double(midMinuteOfDay / 60) + Double(midMinuteOfDay % 60) / 60 + 12, 24) - 12
+            timing = (0 <= midH && midH <= 4) ? 100.0
+                : clamp(100 - min(abs(midH), abs(midH - 4)) * 30)
         }
         let denominator = Double(max(asleep, 1))
         return combine([
             ("total", total, 35),
-            ("efficiency", .float(ramp(Double(asleep) / inBed, 0.70, 0.90)), 15),
-            ("deep", .float(ramp(Double(mins["deep"] ?? 0) / denominator, 0.05, 0.16)), 15),
-            ("rem", .float(ramp(Double(mins["rem"] ?? 0) / denominator, 0.08, 0.20)), 15),
-            ("restfulness", .float(ramp(awake, 90, 15)), 10),
+            ("efficiency", ramp(Double(asleep) / inBed, 0.70, 0.90), 15),
+            ("deep", ramp(Double(mins["deep"] ?? 0) / denominator, 0.05, 0.16), 15),
+            ("rem", ramp(Double(mins["rem"] ?? 0) / denominator, 0.08, 0.20), 15),
+            ("restfulness", ramp(awake, 90, 15), 10),
             ("timing", timing, 10),
         ])
     }
 
-    /// `scores.activity_score`.
+    /// Activity score from daily steps and active hours.
     public static func activityScore(_ m: DayMetrics) -> Score {
         combine([
-            ("steps", m.steps.map { PyNum.float(ramp($0, 0, 10000)) }, 60),
-            ("movement", m.activeHours.map { PyNum.float(ramp($0, 0, 10)) }, 40),
+            ("steps", m.steps.map { ramp($0, 0, 10000) }, 60),
+            ("movement", m.activeHours.map { ramp($0, 0, 10) }, 40),
         ])
     }
 
@@ -427,9 +420,9 @@ public enum Scores {
             out.state = .learning
             return out
         }
-        let m7 = Py.sum(recent) / Double(recent.count)
-        let mean = Py.sum(base) / Double(base.count)
-        let sd = (Py.sum(base.map { ($0 - mean) * ($0 - mean) }) / Double(base.count - 1)).squareRoot()
+        let m7 = ScoreMath.sum(recent) / Double(recent.count)
+        let mean = ScoreMath.sum(base) / Double(base.count)
+        let sd = (ScoreMath.sum(base.map { ($0 - mean) * ($0 - mean) }) / Double(base.count - 1)).squareRoot()
         // Python's max(a, b) keeps a unless b is larger; equal values are the same number here
         let floor = kind == .hrv ? rangeFloorHRV : rangeFloorRestingHR
         let wide = rangeBandSD * sd
@@ -468,33 +461,33 @@ public enum Scores {
     public static func readinessScore(today: DayMetrics, baseline: Baseline, sleep: Int?,
                                       previousSteps: Int?, ranges: ReadinessRanges? = nil,
                                       tempTolerance: Double? = nil) -> ReadinessScore {
-        func rel(_ v: Double?, _ b: Double?, _ goodDir: Double, _ span: Double) -> PyNum? {
+        func rel(_ v: Double?, _ b: Double?, _ goodDir: Double, _ span: Double) -> Double? {
             guard let v = bodyValue(v), let b = bodyValue(b) else { return nil }
             let delta = (v - b) * goodDir   // positive = better than baseline
-            return .float(clamp(85 + delta / span * 15))
+            return clamp(85 + delta / span * 15)
         }
-        var temp: PyNum?
+        var temp: Double?
         if let t = bodyValue(today.tempNight), let b = bodyValue(baseline.tempNight) {
             let tol = tempTolerance ?? tempTolDefault
-            temp = .float(ramp(abs(t - b), tol + tempRampSpan, tol))
+            temp = ramp(abs(t - b), tol + tempRampSpan, tol)
         }
-        var balance: PyNum?
+        var balance: Double?
         if let prev = previousSteps, prev != 0, let b = baseline.steps, b != 0 {   // 0 steps = ring not worn
             let ratio = Double(prev) / b
             if 0.6 <= ratio && ratio <= 1.5 {
-                balance = .int(100)
+                balance = 100.0
             } else {
                 let deviation = ratio < 0.6 ? (0.6 - ratio) : (ratio - 1.5)
-                balance = .float(clamp(100 - deviation * 60))
+                balance = clamp(100 - deviation * 60)
             }
         }
         var restingPart = rel(today.restingHR, baseline.restingHR, -1, 3)   // 3 bpm below -> 100
         var hrvPart = rel(today.hrvNight, baseline.hrvNight, 1, 5)            // 5 ms above -> 100
         var outRanges: ReadinessRanges?
         if var r = ranges {
-            func apply(_ status: inout NormalRangeStatus, _ part: inout PyNum?) {
+            func apply(_ status: inout NormalRangeStatus, _ part: inout Double?) {
                 switch status.state {
-                case .below, .within, .above: part = status.points.map { PyNum.float($0) }
+                case .below, .within, .above: part = status.points
                 case .missing: part = nil   // none, 0, negative or not finite: left out, as in version 1
                 case .learning: break
                 }
@@ -515,7 +508,7 @@ public enum Scores {
             ("resting_hr", restingPart, 25),
             ("hrv", hrvPart, 25),
             ("temperature", temp, 15),
-            ("sleep", sleep.map { PyNum.int($0) }, 25),
+            ("sleep", sleep.map(Double.init), 25),
             ("activity_balance", balance, 10),
         ]) : .empty
         let calibrating = [baseline.restingHR, baseline.hrvNight, baseline.tempNight].allSatisfy { bodyValue($0) == nil }
@@ -523,10 +516,10 @@ public enum Scores {
                               ranges: outRanges)
     }
 
-    /// `scores.baseline`: the mean of each value over `history` (the days before, newest first).
+    /// Mean of each value over `history` (the days before, newest first).
     public static func baseline(_ history: [DayMetrics]) -> Baseline {
         func floatMean(_ xs: [Double]) -> Double? {
-            xs.count >= minBaselineNights ? Py.mean(xs) : nil
+            xs.count >= minBaselineNights ? ScoreMath.mean(xs) : nil
         }
         let resting = history.compactMap { bodyValue($0.restingHR) }
         let steps = history.compactMap(\.steps)
@@ -534,7 +527,7 @@ public enum Scores {
             restingHR: floatMean(resting),
             hrvNight: floatMean(history.compactMap { bodyValue($0.hrvNight) }),
             tempNight: floatMean(history.compactMap { bodyValue($0.tempNight) }),
-            steps: steps.count >= stepsMinBaselineDays ? Py.sum(steps).double / Double(steps.count) : nil,
+            steps: steps.count >= stepsMinBaselineDays ? Double(steps.reduce(0, +)) / Double(steps.count) : nil,
             nights: resting.count)
     }
 
@@ -563,11 +556,11 @@ public enum Scores {
 
     /// `scores.kcal`: the ring's small calories to kcal, one decimal.
     public static func kcal(smallCalories: Double?) -> Double? {
-        smallCalories.map { Py.round($0 / 1000, 1) }
+        smallCalories.map { ScoreMath.round($0 / 1000, 1) }
     }
 
     /// "7h 05m".
     public static func hm(_ minutes: Int) -> String {
-        "\(Py.floorDiv(minutes, 60))h \(Py.pad2(Py.floorMod(minutes, 60)))m"
+        "\(ScoreMath.floorDiv(minutes, 60))h \(ScoreMath.pad2(ScoreMath.floorMod(minutes, 60)))m"
     }
 }

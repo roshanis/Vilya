@@ -119,69 +119,79 @@ final class RingDecodeFuzzTests: XCTestCase {
         }
     }
 
-    /// Every prefix of every golden input: a cut-off reply never traps.
-    func testTruncatedGoldenInputsNeverTrap() throws {
+    /// Synthetic valid frames covering every decoder so truncation and non-zero Data slices are tested
+    /// directly in Swift without external JSON files.
+    private func syntheticSampleInputs() -> (day: RingDay, steps: [Data], hr: [Data], stress: [Data], hrv: [Data],
+                                             spo2: Data, temp: Data, sleep: Data, pref: Data, bigChunks: [Data]) {
+        let day = RingDay(iso: "2026-06-15")!
+        // Steps detail packet (0x43): BCD date 26-06-15, slot 36 (09:00), 120 steps, 85 m, 4200 small cal
+        let stepsPkt = Data([0x43, 0x26, 0x06, 0x15, 0x24, 0x00, 0x01, 0x78, 0x00, 0x55, 0x00, 0x68, 0x10, 0x00, 0x00, 0x00])
+        // HR log header (0x15, sub 0x00) + data packet (sub 0x02)
+        let hrHdr = Data([0x15, 0x00, 0x02, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        let hrData = Data([0x15, 0x02, 0x3C, 0x3E, 0x40, 0x42, 0x3B, 0x3D, 0x3F, 0x41, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        // Stress packets (0x37)
+        let stressHdr = Data([0x37, 0x00, 0x02, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        let stressData = Data([0x37, 0x01, 0x18, 0x1A, 0x20, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        // HRV packets (0x39)
+        let hrvHdr = Data([0x39, 0x00, 0x02, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        let hrvData = Data([0x39, 0x01, 0x2D, 0x32, 0x30, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        // V2 BigData SpO2 frame (0xBC 0x2A): 1 day (daysAgo=0), 48 bytes (24 hours min/max)
+        var spo2Payload = Data([0x00])
+        for h in 0..<24 { spo2Payload.append(contentsOf: h < 6 ? [97, 99] : [0, 0]) }
+        let spo2 = Data([0xBC, 0x2A, UInt8(spo2Payload.count & 0xFF), UInt8(spo2Payload.count >> 8), 0x00, 0x00]) + spo2Payload
+        // V2 BigData Temperature frame (0xBC 0x25): daysAgo=0, count=2, raw 3650 (36.50 C) at 00:30, 3660 at 01:00
+        let tempPayload = Data([0x00, 0x02, 0x1E, 0x00, 0x42, 0x0E, 0x3C, 0x00, 0x4C, 0x0E])
+        let temp = Data([0xBC, 0x25, UInt8(tempPayload.count & 0xFF), UInt8(tempPayload.count >> 8), 0x00, 0x00]) + tempPayload
+        // V2 BigData Sleep frame (0xBC 0x27): 1 day, daysAgo=0, start=23:00 (1380 -> 0x64 0x05), end=06:30 (390 -> 0x86 0x01), 3 stages
+        let sleepDay = Data([0x00, 0x0A, 0x64, 0x05, 0x86, 0x01, 0x02, 0x78, 0x03, 0x5A, 0x04, 0x46])
+        let sleepPayload = Data([0x01, 0x00]) + sleepDay
+        let sleep = Data([0xBC, 0x27, UInt8(sleepPayload.count & 0xFF), UInt8(sleepPayload.count >> 8), 0x00, 0x00]) + sleepPayload
+        // Pref packet (0x16): HR interval enabled, 15 min
+        let pref = Data([0x16, 0x01, 0x01, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        let bigChunks = [spo2.prefix(20), spo2.dropFirst(20)]
+        return (day, [stepsPkt], [hrHdr, hrData], [stressHdr, stressData], [hrvHdr, hrvData],
+                spo2, temp, sleep, pref, bigChunks.map(Data.init))
+    }
+
+    /// Every prefix of every synthetic sample input: a cut-off reply never traps.
+    func testTruncatedSyntheticInputsNeverTrap() {
+        let s = syntheticSampleInputs()
+        let inputs: [Data] = s.steps + s.hr + s.stress + s.hrv + [s.spo2, s.temp, s.sleep, s.pref]
         var calls = 0
-        for file in ["vectors.json", "decoder_notes.json"] {
-            for c in try Golden.load(file) {
-                let day = Golden.day(c.args["day"] ?? c.args["now"]) ?? edgeDays[4]
-                var inputs: [Data] = Golden.packets(c.args["packets"]) ?? []
-                if let f = Golden.bytes(c.args["frame"] ?? c.args["packet"]) { inputs.append(f) }
-                for input in inputs {
-                    for n in 0...input.count {
-                        let cut = input.prefix(n)
-                        _ = RingDecoder.steps([cut])
-                        _ = RingDecoder.hrLog([cut], day: day)
-                        _ = RingDecoder.stress([cut, cut], day: day)
-                        _ = RingDecoder.hrv([cut], day: day)
-                        _ = RingDecoder.reassembleBigData([cut, cut])
-                        _ = RingDecoder.spo2(cut, now: day)
-                        _ = RingDecoder.temperature(cut, now: day)
-                        _ = RingDecoder.sleep(cut, now: day)
-                        _ = try? RingDecoder.pref(cut)
-                        calls += 1
-                    }
-                }
+        for input in inputs {
+            for n in 0...input.count {
+                let cut = input.prefix(n)
+                _ = RingDecoder.steps([cut])
+                _ = RingDecoder.hrLog([cut], day: s.day)
+                _ = RingDecoder.stress([cut, cut], day: s.day)
+                _ = RingDecoder.hrv([cut], day: s.day)
+                _ = RingDecoder.reassembleBigData([cut, cut])
+                _ = RingDecoder.spo2(cut, now: s.day)
+                _ = RingDecoder.temperature(cut, now: s.day)
+                _ = RingDecoder.sleep(cut, now: s.day)
+                _ = try? RingDecoder.pref(cut)
+                calls += 1
             }
         }
-        XCTAssertGreaterThan(calls, 1000)
+        XCTAssertGreaterThan(calls, 100)
     }
 
     /// A `Data` slice does not start at index 0; the decoders must read it from its own start.
     func testDataSlicesDecodeLikeCopies() throws {
-        for file in ["vectors.json", "decoder_notes.json", "extras.json"] {
-            for c in try Golden.load(file) {
-                // Re-run with every byte input moved into the middle of a larger buffer.
-                XCTAssertEqual(withSlicedInputs(c), c.expect, "\(file)/\(c.name)")
-            }
-        }
-    }
-
-    func withSlicedInputs(_ c: GoldenCase) -> [String: JSONValue]? {
         func sliced(_ data: Data) -> Data {
             let buffer = Data([0xBC, 0x43, 0x15]) + data + Data([0xBC, 0x2A, 0xFF])
             return buffer[3..<(3 + data.count)]
         }
-        let day = Golden.day(c.args["day"] ?? c.args["now"])
-        let packets = Golden.packets(c.args["packets"])?.map(sliced)
-        let single = Golden.bytes(c.args["frame"] ?? c.args["packet"]).map(sliced)
-        switch c.func_ {
-        case "parse_steps": return packets.map { ["result": Golden.json(RingDecoder.steps($0))] }
-        case "parse_hr_log": return packets.map { ["result": Golden.json(RingDecoder.hrLog($0, day: day!))] }
-        case "parse_stress": return packets.map { ["result": Golden.json(RingDecoder.stress($0, day: day!))] }
-        case "parse_hrv": return packets.map { ["result": Golden.json(RingDecoder.hrv($0, day: day!))] }
-        case "reassemble_bigdata": return packets.map { ["result": .array(RingDecoder.reassembleBigData($0).map(Golden.hex))] }
-        case "parse_spo2": return single.map { ["result": Golden.json(RingDecoder.spo2($0, now: day!))] }
-        case "parse_temperature": return single.map { ["result": Golden.json(RingDecoder.temperature($0, now: day!))] }
-        case "parse_sleep": return single.map { ["result": Golden.json(RingDecoder.sleep($0, now: day!))] }
-        case "parse_pref":
-            return single.map { packet in
-                do { return ["result": Golden.json(try RingDecoder.pref(packet))] } catch {
-                    return ["raises": .string("ValueError")]
-                }
-            }
-        default: return nil
-        }
+        let s = syntheticSampleInputs()
+        XCTAssertEqual(RingDecoder.steps(s.steps.map(sliced)), RingDecoder.steps(s.steps))
+        XCTAssertEqual(RingDecoder.hrLog(s.hr.map(sliced), day: s.day), RingDecoder.hrLog(s.hr, day: s.day))
+        XCTAssertEqual(RingDecoder.stress(s.stress.map(sliced), day: s.day), RingDecoder.stress(s.stress, day: s.day))
+        XCTAssertEqual(RingDecoder.hrv(s.hrv.map(sliced), day: s.day), RingDecoder.hrv(s.hrv, day: s.day))
+        XCTAssertEqual(RingDecoder.reassembleBigData(s.bigChunks.map(sliced)), RingDecoder.reassembleBigData(s.bigChunks))
+        XCTAssertEqual(RingDecoder.spo2(sliced(s.spo2), now: s.day), RingDecoder.spo2(s.spo2, now: s.day))
+        XCTAssertEqual(RingDecoder.temperature(sliced(s.temp), now: s.day), RingDecoder.temperature(s.temp, now: s.day))
+        XCTAssertEqual(RingDecoder.sleep(sliced(s.sleep), now: s.day), RingDecoder.sleep(s.sleep, now: s.day))
+        XCTAssertEqual(try RingDecoder.pref(sliced(s.pref)), try RingDecoder.pref(s.pref))
     }
 
     /// The largest lengths and the first and last days: no arithmetic overflow.

@@ -130,8 +130,8 @@ def test_the_about_card_says_it_writes_to_health_only_when_turned_on():
     assert "\\(PhoneBackupWording.aboutInternet) \\(HealthWording.aboutSentence)\")" in screen
     assert _swift_string("aboutSentence") == (
         "If you turn on Apple Health, Roshi Ring also writes sleep and steps to the Health app on this iPhone.")
-    # The card comes right after the ring's settings, before the Mac's section.
-    assert screen.index("RingSettingsSection()") < screen.index("HealthSection()") < screen.index('Text("Your Mac")')
+    # The card comes right after the ring's settings, before the backups section.
+    assert screen.index("RingSettingsSection()") < screen.index("HealthSection()") < screen.index("BackupSection(")
 
 
 def test_the_health_texts_hold_no_dash_or_banned_word():

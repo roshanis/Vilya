@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Roshi Ring (docs/IPHONE.md). Step 1: shows the scores and morning note that the Mac worked out,
-/// read from today.json in the iCloud Drive folder "Colmi Ring Backups". Step 2: reads the ring itself
-/// over Bluetooth (its only write is the ring's clock, once a day), and works out the scores on the phone (RingSyncModel). It makes no
-/// network requests of its own.
+/// Roshi Ring (docs/IPHONE.md): reads the smart ring directly over Bluetooth on this iPhone, stores raw
+/// Bluetooth replies and derived readings locally in SQLite, and computes scores, trends, morning notes,
+/// and reports on device with zero network requests.
 @main
 struct RingDiaryApp: App {
     @StateObject private var model = SummaryModel()
@@ -26,7 +25,6 @@ struct RingDiaryApp: App {
                 .environmentObject(health)
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
-                        model.reload()
                         ring.appBecameActive()
                     }
                 }
@@ -43,7 +41,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.hasFolder || ring.startedWithRing || ring.hasRing || ring.phoneSummary != nil || ring.phoneHasData {
+            if model.isDemo || ring.startedWithRing || ring.hasRing || ring.phoneSummary != nil || ring.phoneHasData {
                 MainTabs()
             } else {
                 SetupView()

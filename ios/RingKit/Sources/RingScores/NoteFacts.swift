@@ -146,14 +146,14 @@ public enum MorningNote {
     }
 
     /// Minutes after noon, so 23:50 and 00:10 are 20 minutes apart.
-    static func afterNoon(_ t: WallMinute) -> Int { Py.floorMod(t.hour * 60 + t.minute - 720, 1440) }
+    static func afterNoon(_ t: WallMinute) -> Int { ScoreMath.floorMod(t.hour * 60 + t.minute - 720, 1440) }
 
     static func clock(_ x: Int) -> String {
-        let m = Py.floorMod(x + 720, 1440)
-        return Py.pad2(m / 60) + ":" + Py.pad2(m % 60)
+        let m = ScoreMath.floorMod(x + 720, 1440)
+        return ScoreMath.pad2(m / 60) + ":" + ScoreMath.pad2(m % 60)
     }
 
-    static func hhmm(_ t: WallMinute) -> String { Py.pad2(t.hour) + ":" + Py.pad2(t.minute) }
+    static func hhmm(_ t: WallMinute) -> String { ScoreMath.pad2(t.hour) + ":" + ScoreMath.pad2(t.minute) }
 
     static func compare(_ diff: Int, _ lo: Int, _ hi: Int, _ words: (String, String, String)) -> String {
         if diff <= lo { return words.0 }
@@ -195,8 +195,8 @@ public enum MorningNote {
             values.nightLength = formatLength(t.length)
             short = t.length < shortNightMinutes
             if stage != "learning",
-               let medLen = Py.median(baseline.map(\.length)), let usualLen = Py.roundToInt(medLen),
-               let medBed = Py.median(baseline.map { afterNoon($0.start) }), let usualBed = Py.roundToInt(medBed) {
+               let medLen = ScoreMath.median(baseline.map(\.length)), let usualLen = ScoreMath.roundToInt(medLen),
+               let medBed = ScoreMath.median(baseline.map { afterNoon($0.start) }), let usualBed = ScoreMath.roundToInt(medBed) {
                 lengthVs = compare(t.length - usualLen, -lengthDiffMinutes, lengthDiffMinutes,
                                    ("shorter", "about the same", "longer"))
                 values.usualNightLength = formatLength(usualLen)
@@ -210,10 +210,10 @@ public enum MorningNote {
         if let s = steps, s <= 0 { steps = nil }   // 0 or less counts as not recorded
         var stepsVs: String?
         if let s = steps {
-            values.stepsYesterday = s == 1 ? "1 step" : "\(Py.grouped(s)) steps"
+            values.stepsYesterday = s == 1 ? "1 step" : "\(ScoreMath.grouped(s)) steps"
             if stage != "learning" {
                 let earlier = (stepsWindow.0...stepsWindow.1).compactMap { metrics($0)?.steps }.filter { $0 > 0 }
-                if earlier.count >= stepsMinDays, let med = Py.median(earlier) {
+                if earlier.count >= stepsMinDays, let med = ScoreMath.median(earlier) {
                     let ratio = Double(s) / med
                     stepsVs = ratio < stepsFewer ? "fewer" : (ratio > stepsMore ? "more" : "about the same")
                 }
@@ -229,12 +229,12 @@ public enum MorningNote {
             }
             if both.count >= baselineMax {
                 both = Array(both.prefix(baselineMax))
-                if let rhrUsual = Py.median(both.map { $0.0 }), let tempUsual = Py.median(both.map { $0.1 }) {
+                if let rhrUsual = ScoreMath.median(both.map { $0.0 }), let tempUsual = ScoreMath.median(both.map { $0.1 }) {
                     // A value exactly on a limit counts, even when the subtraction is not exact in binary
                     // (35.3 - 35.0 is 0.29999...), as in BodyDrift (N8).
                     body = (rhr - rhrUsual >= bodyRHRBpm - BodyDrift.edge) && (temp - tempUsual >= bodyTempC - BodyDrift.edge)
-                    bodyInputs = NoteBodyInputs(restingHR: Py.round(rhr, 2), restingHRUsual: Py.round(rhrUsual, 2),
-                                                tempNight: Py.round(temp, 2), tempNightUsual: Py.round(tempUsual, 2))
+                    bodyInputs = NoteBodyInputs(restingHR: ScoreMath.round(rhr, 2), restingHRUsual: ScoreMath.round(rhrUsual, 2),
+                                                tempNight: ScoreMath.round(temp, 2), tempNightUsual: ScoreMath.round(tempUsual, 2))
                 }
             }
         }

@@ -71,7 +71,7 @@ public struct BodyDrift: Equatable, Sendable {
     static func usual(_ signal: DriftSignal, day: RingDay, metricsFor: (RingDay) -> DayMetrics) -> Double? {
         let values = (1...usualDays).compactMap { day.adding(days: -(usualGapDays + $0)) }
             .compactMap { signal.value(metricsFor($0)) }
-        return values.count >= minUsualNights ? Py.median(values) : nil
+        return values.count >= minUsualNights ? ScoreMath.median(values) : nil
     }
 
     /// The signals off on `day`, or nil when fewer than `minSignalsOff` signals have a value and a usual.

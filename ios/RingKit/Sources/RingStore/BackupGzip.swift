@@ -9,22 +9,22 @@ import CZlib
 #endif
 
 /// Why gzip compression, verification or decompression failed.
-enum BackupGzipError: Error, Equatable, Sendable {
+public enum BackupGzipError: Error, Equatable, Sendable {
     case io(String)
     case corrupt(String)
     case tooLarge(limitBytes: Int64)
     case compressFailed(Int32)
 }
 
-enum BackupGzip {
+public enum BackupGzip {
     private static let chunkSize = 64 * 1024
     /// Gzip stream window bits (RFC 1952 wrapper around raw DEFLATE).
     private static let gzipWindowBits: Int32 = MAX_WBITS + 16
     /// Hard cap on decompressed bytes when opening a picked or imported backup (4 GiB).
-    static let maxDecompressedBytes: Int64 = 4 * 1024 * 1024 * 1024
+    public static let maxDecompressedBytes: Int64 = 4 * 1024 * 1024 * 1024
 
     /// True when the file at `path` starts with the two-byte RFC 1952 gzip header (0x1F, 0x8B).
-    static func isGzipFile(atPath path: String) -> Bool {
+    public static func isGzipFile(atPath path: String) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else { return false }
         defer { try? handle.close() }
         guard let magic = try? handle.read(upToCount: 2), magic.count == 2 else { return false }
@@ -137,8 +137,8 @@ enum BackupGzip {
     /// Decompresses the gzip file at `sourcePath` into a new file at `destinationPath`. Removes
     /// `destinationPath` on any failure. Defaults to `maxDecompressedBytes` (4 GiB) when opening an
     /// external or imported backup.
-    static func decompress(from sourcePath: String, to destinationPath: String,
-                           maxBytes: Int64? = maxDecompressedBytes) throws {
+    public static func decompress(from sourcePath: String, to destinationPath: String,
+                                  maxBytes: Int64? = maxDecompressedBytes) throws {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: destinationPath) else {
             throw BackupGzipError.io("destination exists")

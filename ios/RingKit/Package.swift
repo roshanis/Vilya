@@ -17,6 +17,8 @@ let package = Package(
         .library(name: "RingSync", targets: ["RingSync"]),
         .library(name: "RingHealth", targets: ["RingHealth"]),
         .library(name: "RingReport", targets: ["RingReport"]),
+        .library(name: "VilyaCLICore", targets: ["VilyaCLICore"]),
+        .executable(name: "vilya-cli", targets: ["VilyaCLI"]),
     ],
     targets: [
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]),
@@ -48,23 +50,29 @@ let package = Package(
         // RingReport: the report for the doctor (30, 60 or 90 days of the app's day metrics, summarised),
         // and its two files. Not part of the RingKit umbrella; the app imports it as its own product.
         .target(name: "RingReport", dependencies: ["RingScores", "RingTime"]),
+        // VilyaCLICore + VilyaCLI: local Swift CLI and shared read-only backup/demo helpers for macOS and Linux.
+        .target(name: "VilyaCLICore", dependencies: [
+            "RingKit", "RingReport", "RingScores", "RingStore", "RingIngest", "RingProtocol", "RingTime",
+        ]),
+        .executableTarget(name: "VilyaCLI", dependencies: ["VilyaCLICore"]),
 
         .testTarget(name: "RingTimeTests", dependencies: ["RingTime"]),
         .testTarget(name: "RingProtocolTests", dependencies: ["RingProtocol", "RingTime"]),
-        .testTarget(name: "RingGuardTests", dependencies: ["RingGuard", "RingProtocol", "RingTime"], exclude: ["Golden"]),
-        .testTarget(name: "RingDecodeTests", dependencies: ["RingDecode", "RingTime"], exclude: ["Golden"]),
+        .testTarget(name: "RingGuardTests", dependencies: ["RingGuard", "RingProtocol", "RingTime"]),
+        .testTarget(name: "RingDecodeTests", dependencies: ["RingDecode", "RingTime"]),
         .testTarget(name: "RingStoreTests", dependencies: ["RingStore", "RingTime"]),
         .testTarget(name: "RingIngestTests", dependencies: ["RingIngest", "RingDecode", "RingStore", "RingTime"]),
-        .testTarget(name: "RingScoresTests", dependencies: ["RingScores", "RingStore", "RingTime"], exclude: ["Golden"]),
+        .testTarget(name: "RingScoresTests", dependencies: ["RingScores", "RingStore", "RingTime"]),
         .testTarget(name: "RingKitTests", dependencies: [
             "RingKit", "RingDecode", "RingIngest", "RingScores", "RingStore", "RingTime",
-        ], exclude: ["Golden"]),
+        ]),
         .testTarget(name: "RingSyncTests", dependencies: [
             "RingSync", "RingKit", "RingGuard", "RingProtocol", "RingStore", "RingTime",
         ]),
         // RingScores only for `@testable import RingScores` (its stage sums are internal).
         .testTarget(name: "RingHealthTests", dependencies: ["RingHealth", "RingStore", "RingTime", "RingScores"]),
         .testTarget(name: "RingReportTests", dependencies: ["RingReport", "RingScores", "RingTime"]),
+        .testTarget(name: "VilyaCLITests", dependencies: ["VilyaCLICore", "RingKit", "RingStore", "RingTime"]),
     ],
     swiftLanguageModes: [.v5]
 )

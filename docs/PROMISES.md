@@ -158,23 +158,12 @@ the owner chose to drop it on 2026-12-13. The jumps are listed in SCORES.md, "Wh
 
 ## Where the checks are
 
-| Promise | Mac (Python) | Phone (Swift) |
+| Promise | Swift (`ios/RingKit`, `ios/RingDiaryCore`, `macos/VilyaMac`) | Repo checks (`tests/`) |
 |---|---|---|
-| S1 to S8, S10, N1 to N9 | `tests/test_promises.py` (random), `tests/test_promises_fixed.py` (each threshold, hand-worked examples) | `PromiseScoreTests` (hand-worked), `PromiseGoldenTests` (same numbers as the Mac), `BodyDriftGoldenTests` (N6) |
-| S8 (the chart), S11 to S13 | `tests/test_promises_fixed.py` (S12: the nudge caps Readiness's line) | `PromiseDisplayTests` (RingDiaryCore), `PromiseScoreTests.test_S12_…` (the nudge caps Readiness's line) |
-| R1 to R3 | `tests/test_promises_safety.py` (random packets, a stand-in ring, the pin) | `PromiseGuardTests` (random packets), `PromiseSyncTests` (FakeRing, the pin) |
-| D1 to D7 | `tests/test_promises_safety.py` (D1) | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4, D5, D7 wording), `PromiseExportTests` (D6) |
-| P1, P3, P4 | `tests/test_promises_safety.py` | |
+| S1 to S8, S10, N1 to N9 | `PromiseScoreTests` (hand-worked examples & thresholds), `PromisePropertyTests` (60 randomized synthetic months, N1–N9, N6 wellness wording) | |
+| S8 (the chart), S11 to S13 | `PromiseDisplayTests` (`RingDiaryCore`), `PromiseScoreTests.test_S12_…` | |
+| R1 to R3 | `PromiseGuardTests` (random packets), `PromiseSyncTests` (`FakeRing`, the pin) | |
+| D1 to D7 | `PromiseIngestTests` (D1), `PromiseRestoreTests` (D2, D7), `PhoneBackupSaveTests.test_D3_…`, `PromiseDataTests` (D4, D5, D7 wording), `PromiseExportTests` (D6) | |
+| P1, P3, P4 | `VilyaMacTests.testVilyaMacHasNoNetworkOrBluetoothImports` | `tests/test_repo_privacy.py`, `tests/test_ios_project.py` |
 
-## Internal checks (not promises)
-
-- **Phone and Mac agree.** Forty random months (some deliberately odd) and six short ones (where
-  Readiness is still learning) are scored on the Mac and saved in
-  `ios/RingKit/Tests/RingScoresTests/Golden/promises.json`; the phone's tests score the same months
-  and must get the same numbers, parts, "still learning" flag and nudge (`PromiseGoldenTests`,
-  `tests/test_promises_fixed.py`). The Mac's Python is the second, independent copy of the maths that
-  catches a slip in either. Until 2026-12-14 this was part of promise S5.
-
-The random months come from `tools/make_promise_golden.py`. After a deliberate change to
-`reference/scores.py` or `reference/body_drift.py`, run it again so the saved months match, and check the phone's copy
-gives the same numbers.
+Note: Cross-language Python golden parity (`PromiseGoldenTests` / `tools/make_promise_golden.py`) was retired when Swift (`RingKit` + `RingDiaryCore`) became the single Apple-platform core. All score, drift, guard, ingest, and restore promises continue to be enforced directly in Swift.

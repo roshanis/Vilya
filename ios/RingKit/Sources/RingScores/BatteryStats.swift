@@ -118,7 +118,7 @@ public enum BatteryStats {
     static func intervals(_ readings: [BatteryReading]) -> [Interval] {
         var out: [Interval] = []
         var lastCharge: Int?
-        let rs = Py.stableSorted(readings, by: \.second)
+        let rs = ScoreMath.stableSorted(readings, by: \.second)
         guard rs.count >= 2 else { return out }
         for k in 0..<(rs.count - 1) {
             let a = rs[k], b = rs[k + 1]
@@ -129,20 +129,20 @@ public enum BatteryStats {
             if let lc = lastCharge, t0 - lc < afterChargeSeconds { continue }
             let hours = Double(t1 - t0) / 3600
             if hours <= 0 || p1 > p0 { continue }
-            out.append(Interval(midSeconds: t0 + Py.floorDiv(t1 - t0, 2), used: p0 - p1, hours: hours))
+            out.append(Interval(midSeconds: t0 + ScoreMath.floorDiv(t1 - t0, 2), used: p0 - p1, hours: hours))
         }
         return out
     }
 
     private static func wallSecond(_ seconds: Int) -> WallSecond? {
-        guard let minute = WallMinute(minutesSince1970: Py.floorDiv(seconds, 60)) else { return nil }
-        return WallSecond(minute: minute, second: Py.floorMod(seconds, 60))
+        guard let minute = WallMinute(minutesSince1970: ScoreMath.floorDiv(seconds, 60)) else { return nil }
+        return WallSecond(minute: minute, second: ScoreMath.floorMod(seconds, 60))
     }
 
     /// `battery_stats.drain_rates`: % per hour between valid consecutive readings.
     public static func drainRates(_ readings: [BatteryReading]) -> [DrainRate] {
         intervals(readings).compactMap { iv in
-            wallSecond(iv.midSeconds).map { DrainRate(midpoint: $0, percentPerHour: Py.round(Double(iv.used) / iv.hours, 2)) }
+            wallSecond(iv.midSeconds).map { DrainRate(midpoint: $0, percentPerHour: ScoreMath.round(Double(iv.used) / iv.hours, 2)) }
         }
     }
 
@@ -177,7 +177,7 @@ public enum BatteryStats {
     public static func nights(_ readings: [BatteryReading]) -> [BatteryNight] {
         var found: [NightFound] = []
         var lastCharge: WallSecond?
-        for r in Py.stableSorted(readings, by: \.second) {
+        for r in ScoreMath.stableSorted(readings, by: \.second) {
             let charging = r.charging == true
             if charging { lastCharge = r.second }
             guard let side = nightSide(r.time) else { continue }
@@ -212,7 +212,7 @@ public enum BatteryStats {
             } else if hours < nightMinHours {
                 reason = "short"
             }
-            let rate: Double? = reason == nil ? Py.round(Double(p0 - p1) / hours, 2) : nil
+            let rate: Double? = reason == nil ? ScoreMath.round(Double(p0 - p1) / hours, 2) : nil
             out.append(BatteryNight(day: f.day, start: a.time, startPercent: p0, end: b.time, endPercent: p1,
                                     percentPerHour: rate, reason: reason))
         }
@@ -234,12 +234,12 @@ public enum BatteryStats {
             return BatteryProjection(ratePercentPerHour: nil, hoursLeft: nil, daysLeft: nil,
                                      warn: shouldWarn(last, hoursLeft: nil))
         }
-        let used = Py.sum(recent.map(\.used)).double
-        let hours = Py.sum(recent.map(\.hours))
-        let rate = Py.round(used / hours, 2)
-        let left: Double? = rate > 0 ? Py.round(Double(lastPercent) / rate, 1) : nil
+        let used = Double(recent.map(\.used).reduce(0, +))
+        let hours = ScoreMath.sum(recent.map(\.hours))
+        let rate = ScoreMath.round(used / hours, 2)
+        let left: Double? = rate > 0 ? ScoreMath.round(Double(lastPercent) / rate, 1) : nil
         return BatteryProjection(ratePercentPerHour: rate, hoursLeft: left,
-                                 daysLeft: left.map { Py.round($0 / 24, 1) },
+                                 daysLeft: left.map { ScoreMath.round($0 / 24, 1) },
                                  warn: shouldWarn(last, hoursLeft: left))
     }
 
@@ -266,6 +266,6 @@ public enum BatteryStats {
             if hours[d] == nil { hours[d] = 0.0 }
             if s.linked == 1 { hours[d]! += step }
         }
-        return hours.keys.sorted().map { (day: $0, hours: Py.round(hours[$0]!, 2)) }
+        return hours.keys.sorted().map { (day: $0, hours: ScoreMath.round(hours[$0]!, 2)) }
     }
 }

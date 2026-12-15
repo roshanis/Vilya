@@ -158,42 +158,47 @@ final class GestureGuardTests: XCTestCase {
         }
     }
 
-    func testReadAccessChangesNothingElse() throws {
-        // Every packet in the golden gets the same verdict with and without read access, except the read.
-        let golden = try GuardGolden.load()
+    func testReadAccessChangesNothingElse() {
+        // Every standard UART and V2 packet gets the same verdict with and without gesture read access,
+        // except the exact 0x3B read request.
+        let samples: [(String, [UInt8])] = [
+            (GuardCharacteristic.uartWrite.uuidString, read),
+            (GuardCharacteristic.uartWrite.uuidString, packet(0x03, [])),
+            (GuardCharacteristic.uartWrite.uuidString, packet(0x43, [0x00, 0x0F, 0x00, 0x5F, 0x01])),
+            (GuardCharacteristic.uartWrite.uuidString, packet(0x15, [0x00])),
+            (GuardCharacteristic.uartWrite.uuidString, packet(0x3B, [0x02, 0x01, 0x01, 0x05])),
+            (GuardCharacteristic.uartWrite.uuidString, packet(0x3B, [0x02, 0x01, 0x00, 0x05])),
+            (GuardCharacteristic.uartWrite.uuidString, packet(0x3C, [0x01])),
+            (GuardCharacteristic.uartWrite.uuidString, packet(0x08, [])),
+            (GuardCharacteristic.uartWrite.uuidString, packet(0xFF, [])),
+            (GuardCharacteristic.v2Write.uuidString, [0xBC, 0x27, 0x01, 0x00, 0xFF, 0xFF, 0x00]),
+            (uartNotifyUUID, packet(0x03, [])),
+        ]
         for mode in GuardMode.allCases {
-            for c in golden.cases {
-                let p = bytes(hex: c.hex)
-                let target = c.channel == "uart" ? GuardCharacteristic.uartWrite.uuidString
-                    : c.channel == "v2" ? GuardCharacteristic.v2Write.uuidString : uartNotifyUUID
+            for (target, p) in samples {
                 let without = PacketGuard.verdict(p, characteristic: target, context: ctx(mode, .none)).isAllowed
                 let with = PacketGuard.verdict(p, characteristic: target, context: ctx(mode, .read)).isAllowed
-                if c.channel == "uart" && p == read && mode >= .readOnly {
+                if target == GuardCharacteristic.uartWrite.uuidString && p == read && mode >= .readOnly {
                     XCTAssertFalse(without)
                     XCTAssertTrue(with)
                 } else {
-                    XCTAssertEqual(without, with, "\(c.channel) \(c.hex) \(mode)")
+                    XCTAssertEqual(without, with, "\(target) \(mode)")
                 }
             }
         }
     }
 
-    func testTheGoldenShowsPythonRefusingThe3BShapes() throws {
-        // ring_guard.py is unchanged and refuses all of 0x3B, so no Mac tool can send it. The parity test
-        // runs with gesture access none, so Swift refuses them there too.
-        let golden = try GuardGolden.load()
-        let shapes: [[UInt8]] = [read, packet(0x3B, [0x02, 0x01, 0x01, 0x05]), packet(0x3B, [0x02, 0x01, 0x00, 0x05]),
-                                 packet(0x3B, [0x02, 0x01, 0x03, 0x05])]
+    func testDefaultContextRefusesAll3BAnd3CShapes() {
+        // Without explicit gesture access, every 0x3B and 0x3C packet is refused even in live mode.
+        let shapes: [[UInt8]] = [
+            read,
+            packet(0x3B, [0x02, 0x01, 0x01, 0x05]),
+            packet(0x3B, [0x02, 0x01, 0x00, 0x05]),
+            packet(0x3B, [0x02, 0x01, 0x03, 0x05]),
+            packet(0x3C, [0x01]),
+        ]
         for p in shapes {
-            let key = p.map { PacketGuard.hex($0) }.joined()
-            let row = golden.cases.first { $0.channel == "uart" && $0.hex == key }
-            XCTAssertNotNil(row, "golden lacks \(key)")
-            XCTAssertGreaterThanOrEqual(row?.reason ?? -1, 0, "Python allows \(key)")
-            XCTAssertFalse(verdict(p, context(.live, historyPulled: true)).isAllowed, key)
-        }
-        for c in golden.cases where c.channel == "uart" {
-            let p = bytes(hex: c.hex)
-            if p.count == 16 && (p[0] == 0x3B || p[0] == 0x3C) { XCTAssertGreaterThanOrEqual(c.reason, 0, c.hex) }
+            XCTAssertFalse(verdict(p, context(.live, historyPulled: true)).isAllowed)
         }
     }
 }

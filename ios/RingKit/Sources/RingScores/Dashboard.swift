@@ -178,7 +178,7 @@ public struct DayIntraday: Equatable, Sendable {
         var haveSteps = false
         for s in series("steps", day0, t1) {
             // hourly[t.hour] += int(v): int() truncates toward zero
-            if let v = Py.toInt(s.value) { hourly[s.time.hour] += v }
+            if let v = ScoreMath.toInt(s.value) { hourly[s.time.hour] += v }
             haveSteps = true
         }
         let kc = series("calories", day0, t1).map(\.value)
@@ -186,7 +186,7 @@ public struct DayIntraday: Equatable, Sendable {
                            hr: series("hr", t0, t1), hrv: series("hrv", t0, t1), spo2: series("spo2", t0, t1),
                            stress: series("stress", t0, t1), temp: series("temp", t0, t1),
                            stepsHourly: haveSteps ? hourly : nil,
-                           kcal: kc.isEmpty ? nil : Scores.kcal(smallCalories: Py.sum(kc)))
+                           kcal: kc.isEmpty ? nil : Scores.kcal(smallCalories: ScoreMath.sum(kc)))
     }
 
     /// The overnight heart rate the Mac's "Overnight heart rate" card draws: with a night, the readings

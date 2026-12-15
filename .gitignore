@@ -50,5 +50,6 @@ xcuserdata/
 *.xcuserstate
 .swiftpm/
 ios/**/.build/
+macos/**/.build/
 tools/**/.build/
 *.xcresult

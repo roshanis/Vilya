@@ -57,8 +57,8 @@ tests, screenshots, logs, issues or pull request text:
 - Apple team ids, bundle ids, provisioning profiles, API keys or any other
   secret.
 
-Use only made-up data in tests and screenshots. `reference/demo_data.py` and the
-`tools/make_*` scripts make synthetic data for you.
+Use only made-up data in tests and screenshots. `SyntheticRingData` (`vilya-cli demo`)
+makes synthetic sample data for you.
 
 If you commit one of these by mistake, do not just delete it in a later
 commit: tell a maintainer, privately if it is sensitive, so the history can be
@@ -67,8 +67,7 @@ fixed before it merges.
 ## Changes that talk to the ring
 
 Some commands can damage a ring or wipe its data (power off, factory reset,
-firmware commands). Every packet the Python code writes to the ring goes
-through `reference/ring_guard.py`, and the iPhone app has the same guard in
+firmware commands). Every packet the app writes to the ring goes through
 `ios/RingKit/Sources/RingGuard`. See [SECURITY.md](SECURITY.md).
 
 If your change adds, removes, reorders or changes the bytes of any command
@@ -84,32 +83,30 @@ Every pull request adds or updates tests for what it changes, so each new functi
 
 Pull requests written by a coding agent (Google Antigravity, Codex, or Claude) are reviewed by the other two coding agents before Claude merges them into `main`, using `[Antigravity review]`, `[Codex review]`, and `[Claude review]` comments on the pull request. See [AGENTS.md](AGENTS.md).
 
-## The Mac code is frozen
+## Single Apple-platform Swift core
 
-The iPhone app is the product. The Python in `reference/` is kept as the
-reference copy the phone is tested against, plus a spare manual Mac
-sync. The Mac-only extras (automatic morning sync, iCloud Drive copy,
-dashboard page, Mac morning note and others) were removed. Please do
-not add features that only work on the Mac; bug and safety fixes are
-welcome. `AGENTS.md` lists which files are the reference copy.
+The iPhone app (`ios/RingDiary`) is the single Bluetooth collector. `ios/RingKit` and
+`ios/RingDiaryCore` are shared across iOS, the native macOS companion app (`macos/VilyaMac`),
+and the local Swift CLI (`vilya-cli`). Both macOS tools are strictly read-only on backups
+and never open Bluetooth connections to the ring. The legacy Python reference stack was
+retired; see [AGENTS.md](AGENTS.md).
 
 ## Running the tests
 
-Python 3.11 or 3.12:
+Swift packages (macOS and Linux):
+
+```
+swift test --package-path ios/RingKit
+swift test --package-path ios/RingDiaryCore
+swift test --package-path macos/VilyaMac   # macOS only
+```
+
+Repo-level privacy, docs, and Xcode project checks (Python 3.11+):
 
 ```
 python -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
-```
-
-The tests do not need a ring or a Mac; a stand-in replaces Bluetooth.
-
-The iPhone app's Swift packages have their own tests:
-
-```
-cd ios/RingKit && swift test
-cd ios/RingDiaryCore && swift test
 ```
 
 To build the app itself you need Xcode and your own Apple developer team. Copy
