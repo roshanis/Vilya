@@ -5,7 +5,7 @@
 **Local-first iPhone app for smart rings, with a Python reference toolkit.**
 No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stored before decoding in SQLite.
 
-[![Tests](https://github.com/roshanis/Vilya/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/Vilya/actions/workflows/ci.yml)
+[![Tests](https://github.com/roshanis/raavu/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/raavu/actions/workflows/ci.yml)
 ![iOS · Swift 6](https://img.shields.io/badge/iOS-Swift%206%20%2F%20SwiftUI-0A84FF?logo=swift&logoColor=white)
 ![macOS · Python 3.11–3.12](https://img.shields.io/badge/macOS-Python%203.11--3.12-3776AB?logo=python&logoColor=white)
 ![Storage · SQLite](https://img.shields.io/badge/storage-SQLite%20(local--first)-003B57?logo=sqlite&logoColor=white)
@@ -39,8 +39,8 @@ The checks need no ring and no Bluetooth: they run made-up data through the Pyth
 Requires `git` and Python 3.11 or 3.12 (macOS Xcode Command Line Tools provide `git`; install Python via `brew install python@3.12` or python.org).
 
 ```sh
-git clone https://github.com/roshanis/Vilya.git
-cd Vilya
+git clone https://github.com/roshanis/raavu.git
+cd raavu
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt

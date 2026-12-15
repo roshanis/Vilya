@@ -124,7 +124,7 @@ The biggest one: for 2 days the ring would not connect. We were working with the
 
 **What did it cost?** The ring was about $35. Apple's developer account is $99 a year once I move off the free Apple ID.
 
-**Is it open source?** Yes, MIT, at github.com/roshanis/vilya. Pull requests are welcome. See `CONTRIBUTING.md`.
+**Is it open source?** Yes, MIT, at github.com/roshanis/raavu. Pull requests are welcome. See `CONTRIBUTING.md`.
 
 **What was added last?** A report for your doctor: pick 30, 60 or 90 days and the phone makes a PDF and a FHIR file (the standard format for health records).
 

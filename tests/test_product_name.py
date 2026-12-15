@@ -1,9 +1,7 @@
 """The app is called Raavu (the owner's choice, 2026-12-15). No tracked file may use an old name.
 
-Old names: Roshi Ring, Roshi, Vilya, Nokte. Two kinds of place may still hold one, and only these:
+Old names: Roshi Ring, Roshi, Vilya, Nokte. These places may still hold one, and only these:
 - names stored on phones, which keep the old spelling so existing data still opens (KEPT below);
-- the repository's web address (github.com/roshanis/vilya) and the clone folder it makes, until the
-  repository itself is renamed;
 - CHANGELOG.md's entry for the rename itself, which names what kept the old spelling.
 """
 import re
@@ -27,7 +25,6 @@ KEPT = [
     "roshiring.",                       # Apple Health sync ids
     "roshiring....",
 ]
-REPO_ADDRESS = re.compile(r"github\.com/roshanis/vilya|github\.com/roshanis/Vilya|^cd Vilya$", re.I | re.M)
 SKIP = {"tests/test_product_name.py"}
 
 
@@ -41,7 +38,6 @@ def tracked_files():
 def leftovers(path, text):
     if path == "CHANGELOG.md":
         text = "\n".join(l for l in text.splitlines() if "now called Raavu" not in l)  # the rename's own entry
-    text = REPO_ADDRESS.sub("", text)
     for kept in sorted(KEPT, key=len, reverse=True):
         text = text.replace(kept, "")
     return [line.strip() for line in text.splitlines() if OLD.search(line)]
@@ -90,6 +86,6 @@ def test_leftovers_finds_an_old_name_and_lets_kept_ones_through():
     assert leftovers("x.md", "run ./vilya sync")
     assert leftovers("x.md", "NOKTE")
     assert not leftovers("x.swift", 'let s = "roshi-ring.backup-key"')
-    assert not leftovers("x.md", "https://github.com/roshanis/vilya/issues")
+    assert not leftovers("x.md", "https://github.com/roshanis/raavu/issues")
     assert not leftovers("CHANGELOG.md", "- **The app is now called Raavu**: `./vilya` is now `./raavu`")
     assert leftovers("CHANGELOG.md", "- Roshi Ring reads the ring")
