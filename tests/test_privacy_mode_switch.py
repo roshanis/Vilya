@@ -80,3 +80,15 @@ def test_a_failed_hidden_widget_write_is_handled():
     assert "SecItemDelete(WidgetKeychain.query as CFDictionary)" in pub
     sync = _read("RingSyncModel.swift")
     assert "if WidgetPublisher.hiddenWritePending { publishWidget() }" in sync
+
+
+def test_the_ring_tab_warns_when_the_widget_may_still_show_old_scores():
+    """Codex's second review of PR 109: if the widget's entry can be neither replaced nor removed, the switch
+    must not quietly promise the widget is hidden."""
+    ring = _read("RingScreen.swift")
+    assert "if privacyMode && ring.widgetMayShowOldScores {" in ring
+    assert 'Label(WidgetWrite.oldScoresWarning, systemImage: "exclamationmark.triangle")' in ring
+    assert '.accessibilityLabel("Warning. " + WidgetWrite.oldScoresWarning)' in ring
+    sync = _read("RingSyncModel.swift")
+    assert "@Published private(set) var widgetMayShowOldScores = false" in sync
+    assert "widgetMayShowOldScores = hidden && WidgetWrite.widgetMayShowOldScores(outcome)" in sync

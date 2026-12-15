@@ -191,6 +191,25 @@ final class PromiseDisplayTests: XCTestCase {
         let stuck = WidgetWrite.publish(hidden, previous: stored, write: { _ in false }, remove: { false })
         XCTAssertEqual(stuck, .failed)
         XCTAssertTrue(WidgetWrite.retryOnForeground(stuck))
+        // Codex's second review: only then does the Ring tab warn, in words with no number in them, and the
+        // warning goes once a later publish removes the old entry or confirms the hidden one.
+        XCTAssertTrue(WidgetWrite.widgetMayShowOldScores(stuck))
+        XCTAssertNil(WidgetWrite.oldScoresWarning.rangeOfCharacter(from: .decimalDigits))
+        XCTAssertTrue(WidgetWrite.oldScoresWarning.contains("earlier scores"))
+        var warned = WidgetWrite.widgetMayShowOldScores(stuck)
+        failures = 1
+        let retry = publish(hidden)                     // the write fails once more, the removal works
+        XCTAssertEqual(retry, .removed)
+        warned = WidgetWrite.widgetMayShowOldScores(retry)
+        XCTAssertFalse(warned)
+        XCTAssertNil(stored)
+        let confirmed = publish(hidden)
+        XCTAssertEqual(confirmed, .written)
+        XCTAssertFalse(WidgetWrite.widgetMayShowOldScores(confirmed))
+        XCTAssertFalse(WidgetWrite.widgetMayShowOldScores(publish(hidden)))   // unchanged: the hidden entry is there
+        for outcome in [WidgetWrite.Outcome.unchanged, .written, .keptOld, .removed] {
+            XCTAssertFalse(WidgetWrite.widgetMayShowOldScores(outcome))
+        }
         // Not hidden: a failed write keeps the old entry, as before.
         let plain = WidgetWrite.publish(visible, previous: nil, write: { _ in false }, remove: { XCTFail(); return true })
         XCTAssertEqual(plain, .keptOld)

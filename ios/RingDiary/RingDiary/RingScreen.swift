@@ -118,6 +118,13 @@ struct RingScreen: View {
                         Toggle("Hide calorie estimates", isOn: $hideCalories)
                         Toggle("Privacy mode", isOn: $privacyMode)
                             .onChange(of: privacyMode) { _, _ in ring.privacyModeChanged() }
+                        if privacyMode && ring.widgetMayShowOldScores {
+                            Label(WidgetWrite.oldScoresWarning, systemImage: "exclamationmark.triangle")
+                                .font(DashFont.body)
+                                .foregroundStyle(Status.fairInk)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Warning. " + WidgetWrite.oldScoresWarning)
+                        }
                     } header: {
                         Text("Display").foregroundStyle(Ink.secondary)
                     } footer: {
