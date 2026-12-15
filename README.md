@@ -221,7 +221,7 @@ The [device checklist](docs/PROMISES.md#device-checks) covers VoiceOver, graysca
 
 ## Accuracy and limits
 
-If the ring's activity reply loses its first packet, that sync saves steps and distance but not calories (the calorie scale is only in that packet), so the calories already saved stay as they were.
+If the ring's activity reply loses its first packet, that sync saves steps and distance but not calories (the calorie scale is only in that packet), so the calories already saved stay as they were. Readings no body can give (for example a heart rate under 25 or over 230 bpm, or SpO2 over 100 %) are not saved; see [docs/CHAOS.md](docs/CHAOS.md) for the ranges.
 
 An explicit zero-step reading counts in Activity history. A day without step readings stays blank. Readiness shows progress for the signal with the most usable nights.
 

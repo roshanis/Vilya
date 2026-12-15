@@ -71,6 +71,38 @@ final class ChaosLoopTests: XCTestCase {
         XCTAssertEqual(try fresh.database.connection.scalar("SELECT COUNT(*) FROM samples WHERE kind = 'calories'")?.int, 0)
         XCTAssertEqual(try fresh.database.connection.scalar("SELECT COUNT(*) FROM samples WHERE kind = 'distance'")?.int, 2)
     }
+
+    /// Finding 2 (docs/CHAOS.md): readings no body can give were saved. They are left out now, and the
+    /// raw reply is still kept. The ranges are written as numbers here (as tests/test_chaos_plausible.py).
+    func test_finding2_impossibleReadingsAreNotSaved() throws {
+        let p = RingIngestor.plausible
+        XCTAssertEqual(p["hr"], 25...230); XCTAssertEqual(p["hrv"], 1...300); XCTAssertEqual(p["stress"], 0...100)
+        XCTAssertEqual(p["spo2"], 50...100); XCTAssertEqual(p["temp"], 20...42)
+        XCTAssertEqual(p["steps"], 0...6000); XCTAssertEqual(p["distance"], 0...10000)
+        XCTAssertEqual(RingIngestor.maxNightMinutes, 1440)
+
+        let history = try RingHistory.inMemory()
+        let at = SyncFixture.start.minute
+        let day = SyncFixture.today
+        for command in [RingCommand.hrLog(day: day), .activity(daysAgo: 0), .v2(.spo2), .v2(.temperature), .v2(.sleep),
+                        .hrv(daysAgo: 0), .stress] {
+            let replies = ChaosWorld.nonsense(for: command, good: [])
+            let packets = replies.compactMap { reply -> [UInt8]? in
+                switch reply { case .uart(let b), .bigData(let b): return b; default: return nil }
+            }
+            let label = try XCTUnwrap(RingLabel(command: command, requestedAt: at))
+            _ = try history.record(label, packets: packets, at: at)
+        }
+        let c = history.database.connection
+        XCTAssertEqual(try c.scalar("SELECT COUNT(*) FROM samples")?.int, 0, "an impossible reading was saved")
+        XCTAssertEqual(try c.scalar("SELECT COUNT(*) FROM sleep_sessions")?.int, 0, "an impossible night was saved")
+        XCTAssertGreaterThan(try c.scalar("SELECT COUNT(*) FROM raw_packets")?.int ?? 0, 0, "the raw replies are kept")
+
+        // The edges are kept.
+        let edges = [SeriesPoint(ts: at, value: 25), SeriesPoint(ts: at, value: 230), SeriesPoint(ts: at, value: 24.9),
+                     SeriesPoint(ts: at, value: 230.5)]
+        XCTAssertEqual(RingIngestor.plausible("hr", edges).map(\.value), [25, 230])
+    }
 }
 
 // MARK: - Trouble
@@ -84,9 +116,8 @@ struct ChaosTrouble {
         case impossibleValues, wrongDate
     }
 
-    /// The faults the loop picks from. Round 2's are added once the app guards against them.
-    static let activeFaults: [RingFault] = [.dropMidReply, .stallMidReply, .badChecksum, .randomBytes, .repeatReply,
-                                            .errorReply, .strayPacket, .slowButFine, .brokenV2Frame]
+    /// The faults the loop picks from: all of them.
+    static let activeFaults = RingFault.allCases
 
     /// Faults on chosen requests (history requests and the battery read).
     var faults: [(match: RingCommand, fault: RingFault)] = []
@@ -343,7 +374,7 @@ final class ChaosWorld {
     static func nonsense(for command: RingCommand, good: [FakeRing.Reply]) -> [FakeRing.Reply] {
         switch command {
         case .hrLog(let day):
-            let values: [UInt8] = [255, 0, 250, 1, 240, 2, 230, 3, 220]
+            let values: [UInt8] = [255, 0, 250, 1, 240, 2, 245, 3, 251]
             return [.uart(SyntheticRing.packet(RingCommandID.heartRateLog, [0x00, 3, 5])),
                     .uart(SyntheticRing.packet(RingCommandID.heartRateLog, [0x01] + SyntheticRing.le32(day.timegm) + values)),
                     .uart(SyntheticRing.packet(RingCommandID.heartRateLog, [0x02] + [UInt8](repeating: 255, count: 13)))]

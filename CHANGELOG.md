@@ -7,6 +7,7 @@ All notable changes to this project are recorded in this file. The layout follow
 ### Fixed
 
 - Calories are no longer saved ten times too small when the first packet of the ring's activity reply is lost or damaged. That packet holds the calorie scale; a reply without it now saves steps and distance only and leaves the stored calories as they were. Found by the new chaos loop (docs/CHAOS.md).
+- Readings no body can give are no longer saved when the ring sends them: heart rate outside 25 to 230 bpm, HRV outside 1 to 300 ms, stress over 100, SpO2 outside 50 to 100 %, skin temperature outside 20 to 42 °C, more than 6,000 steps or 10 km in 15 minutes, and nights whose stages run more than 24 hours or more than twice their own length plus an hour. Before, a heart rate of 1 could become the night's resting heart rate. The raw reply is still kept. Found by the chaos loop's second round.
 
 - Add regression coverage for disabling Steps while the phone checks unlock status, retrying the interrupted export and ensuring Remove cannot send data.
 
