@@ -105,6 +105,7 @@ struct TodayView: View {
     @State var shownRevision: ScoreRevision? = nil
     @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
+    @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
     /// "Check in before the score" (CheckInFirst): the switch, the day skipped, and today's answer as the
     /// check-in card last reported it.
     @AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false
@@ -555,24 +556,37 @@ struct TodayView: View {
                 .id("Activity")
             case .night:
                 // The Ring tab's wake-up time, for today's bedtime line only. Open by itself in the morning.
-                FoldCard(key: "night", alwaysOpen: open || TodayMoment.nightOpens(moment)) {
+                let nightInBed = page.night.map { Int(($0.end.timeIntervalSince($0.start) / 60).rounded()) }
+                FoldCard(key: "night",
+                         summary: CardFolding.nightSummary(asleepMinutes: page.night?.asleep, inBedMinutes: nightInBed),
+                         alwaysOpen: open || TodayMoment.nightOpens(moment)) {
                     LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil)
                 }
                 .id("night")
             case .vitals:
-                FoldCard(key: "vitals", alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
+                let rhrVal = page.vitals.first { $0.kind == .restingHR }?.value
+                let hrvVal = page.vitals.first { $0.kind == .hrv }?.value
+                FoldCard(key: "vitals", summary: CardFolding.vitalsSummary(restingHR: rhrVal, hrv: hrvVal),
+                         alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
             case .activity:
                 FoldCard(key: "activity", summary: CardFolding.stepsSummary(page.steps), alwaysOpen: open) {
                     ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf)
                 }
                 .id("activity")
             case .day:
-                FoldCard(key: "day", alwaysOpen: open) {
+                FoldCard(key: "day",
+                         summary: CardFolding.throughTheDaySummary(
+                            stressCount: hideStress ? 0 : page.stress.count,
+                            hrvCount: page.hrv.count,
+                            tempCount: page.temp.count),
+                         alwaysOpen: open) {
                     ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() })
                 }
                 .id("day")
             case .timeline:
-                FoldCard(key: "timeline", alwaysOpen: open) {
+                FoldCard(key: "timeline",
+                         summary: CardFolding.timelineSummary(hasSleep: page.night != nil, activeHours: page.activeHours),
+                         alwaysOpen: open) {
                     DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() })
                 }
                 .id("timeline")

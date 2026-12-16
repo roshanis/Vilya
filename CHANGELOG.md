@@ -4,6 +4,12 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Added
+
+- Folded card headlines and first-launch sample tour in Raavu:
+  - Added folded headlines (`CardFolding.nightSummary`, `vitalsSummary` with finite-number guards, `throughTheDaySummary` honouring **Hide stress**, and `timelineSummary`) wired into `TodayView.swift` for Last night, Readings, Through the day, and Daily timeline.
+  - Added an interactive **"Look around with sample data"** tour on `SetupView.swift` backed by synthetic data (`SampleTour.swift`) available on real iPhones without pairing hardware, previewing `TodayMoment` across Morning, Afternoon, Evening, and Night (`NightPageCard`) with accessible ink tokens (`Metric.readinessInk`, `Metric.sleepInk`, `Metric.activityInk`), `Wording.unitGap` durations, and Accessibility Dynamic Type stacking, and moved `"Use my Mac's backups folder"` under `"More options"`.
+
 ## 0.4.1 - 2026-12-16
 
 The fifth tagged release: the Four moments Today screen, which merged after the 0.4.0 tag. App version 0.4.1 (`MARKETING_VERSION`).
