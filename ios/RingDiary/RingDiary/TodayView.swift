@@ -616,7 +616,8 @@ struct TodayView: View {
     /// when the battery card's estimate, counted from its last reading, still lasts until the wake-up time.
     func tonightBattery(minute: Int, now: Date) -> String? {
         let battery = dash.index?.battery
-        let since = battery?.levels.map(\.time).max().map { Int(now.timeIntervalSince($0) / 60) }
+        // Both on the ring's wall clock: the chart's `levels` times are not real instants.
+        let since = battery?.minutesSinceLastReading(now: now)
         return TodayMoment.batteryLine(percent: battery?.lastPercent ?? ring.lastSync?.battery,
                                        hoursLeft: battery?.hoursLeft, minutesSinceReading: since,
                                        minutesToWake: TodayMoment.minutesUntil(ring.wakeMinute, from: minute))

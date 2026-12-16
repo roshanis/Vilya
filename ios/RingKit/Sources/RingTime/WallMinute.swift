@@ -93,6 +93,14 @@ public struct WallMinute: Hashable, Comparable, Sendable, CustomStringConvertibl
     /// Whole minutes from `other` to this minute: positive when this one is later.
     public func minutes(since other: WallMinute) -> Int { minutesSince1970 - other.minutesSince1970 }
 
+    /// How many whole minutes ago this wall-clock minute was at `instant`, read on the wall clock of
+    /// `timeZone`: both sides on the same clock, so the zone's offset never gets into the answer. Negative
+    /// when this minute is still ahead; nil when the instant has no wall minute. A reading at 10:00 is
+    /// 720 minutes old at 22:00 in Chicago, in Brisbane and in UTC alike.
+    public func age(at instant: Date, timeZone: TimeZone) -> Int? {
+        WallMinute(instant: instant, timeZone: timeZone)?.minutes(since: self)
+    }
+
     /// Unix seconds when this wall time is read as UTC (Python's `calendar.timegm`).
     public var timegm: Int64 { Int64(minutesSince1970) * 60 }
 

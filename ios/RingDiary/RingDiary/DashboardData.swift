@@ -318,6 +318,9 @@ struct BatteryPage: Sendable, Equatable {
     let levels: [ChartPoint]
     let label: String
     let lastPercent: Int?
+    /// The latest battery reading's own wall-clock minute, for its age (`WallMinute.age`). Never worked
+    /// out from `levels`: their `time` is a chart coordinate, the wall clock read as UTC.
+    let lastReading: WallMinute?
     let rate: Double?
     let hoursLeft: Double?
     let daysLeft: Double?
@@ -330,12 +333,19 @@ struct BatteryPage: Sendable, Equatable {
     let nights: [BatteryNightItem]
     static let nightsShown = 7
 
+    /// How old the latest battery reading is at `now`, in minutes, with both read on the ring's wall
+    /// clock in the phone's time zone (`WallMinute.age`); nil without a reading.
+    func minutesSinceLastReading(now: Date) -> Int? {
+        lastReading.flatMap { $0.age(at: now, timeZone: .current) }
+    }
+
     init(_ b: BatteryOverview) {
         levels = b.levels.enumerated().compactMap { k, l in
             DashboardDates.date(l.time).map { ChartPoint(id: k, time: $0, value: l.percent, iso: l.time.iso) }
         }
         label = b.label
         lastPercent = b.lastPercent
+        lastReading = b.levels.map(\.time).max()
         rate = b.projection.ratePercentPerHour
         hoursLeft = b.projection.hoursLeft
         daysLeft = b.projection.daysLeft
