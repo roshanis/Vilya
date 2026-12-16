@@ -440,14 +440,14 @@ public enum WeekendSleepComparison {
     private static func buildSummary(durShift: Int, wakeShift: Int, bedShift: Int) -> String {
         var clauses: [String] = []
         if abs(durShift) >= 15 {
-            let dur = Wording.duration(minutes: abs(durShift)) ?? "\(abs(durShift))\(Wording.unitGap)m"
+            let dur = DashboardWording.shortDuration(abs(durShift))
             clauses.append("sleep \(dur) \(durShift > 0 ? "longer" : "shorter")")
         }
         if abs(wakeShift) >= 20 {
-            let dur = Wording.duration(minutes: abs(wakeShift)) ?? "\(abs(wakeShift))\(Wording.unitGap)m"
+            let dur = DashboardWording.shortDuration(abs(wakeShift))
             clauses.append("wake \(dur) \(wakeShift > 0 ? "later" : "earlier")")
         } else if abs(bedShift) >= 20 {
-            let dur = Wording.duration(minutes: abs(bedShift)) ?? "\(abs(bedShift))\(Wording.unitGap)m"
+            let dur = DashboardWording.shortDuration(abs(bedShift))
             clauses.append("go to bed \(dur) \(bedShift > 0 ? "later" : "earlier")")
         }
         if clauses.isEmpty {

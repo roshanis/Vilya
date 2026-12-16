@@ -159,14 +159,22 @@ struct WidgetFace: View {
         }
     }
 
-    /// "Readiness 86", for the largest text sizes.
+    /// "Readiness 86", for the largest text sizes. The number keeps layout priority so a narrow widget
+    /// truncates the label before it ever drops the score.
     private func textRow(_ name: String, _ score: Int?) -> some View {
-        Text(WidgetWording.scoreRow(name, scoresHidden ? nil : score))
-            .font(DashFont.body.weight(.semibold))
-            .foregroundStyle(Ink.primary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .privacySensitive()
+        let shown = scoresHidden ? nil : score
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(name)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(WidgetWording.number(shown))
+                .monospacedDigit()
+                .lineLimit(1)
+                .layoutPriority(1)
+        }
+        .font(DashFont.body.weight(.semibold))
+        .foregroundStyle(Ink.primary)
+        .privacySensitive()
     }
 
     /// Readiness and Sleep side by side, each a 72pt ring (or `diameter`) with its name and, with `bands`, its
@@ -250,7 +258,8 @@ struct WidgetFace: View {
                 Text(line)
                     .font(DashFont.body)
                     .foregroundStyle(Ink.secondary)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.65)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if size == .medium, let footer = WidgetWording.footer(state, expiry, calendar: calendar, locale: locale) {
                 Text(footer)

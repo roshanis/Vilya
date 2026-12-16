@@ -105,9 +105,32 @@ final class WellnessInsightsTests: XCTestCase {
         XCTAssertEqual(summary.durationShiftMinutes, 42)  // 42m longer
         XCTAssertTrue(summary.usesAsleepMinutes)
         XCTAssertTrue(summary.summaryLine.contains("42\u{00A0}m longer"), summary.summaryLine)
+        XCTAssertFalse(summary.summaryLine.contains("0\u{00A0}h"), summary.summaryLine)
         XCTAssertTrue(summary.summaryLine.contains("1\u{00A0}h\u{00A0}45\u{00A0}m later"), summary.summaryLine)
         XCTAssertFalse(summary.summaryLine.contains("\u{2014}"))
         XCTAssertFalse(summary.summaryLine.contains("AM"))
         XCTAssertFalse(summary.summaryLine.contains("PM"))
+    }
+
+    func testWeekendSleepSubHourShiftsUseShortMinutesWithoutZeroHours() throws {
+        // Mon-Fri: 23:00..06:30 (450m), Sat-Sun: 23:12..07:01 (469m) -> +19m duration, +31m wake
+        let days = [
+            SleepTimingDay(iso: "2026-11-09", bedtimeMinute: 23 * 60, wakeMinute: 6 * 60 + 30, inBedMinutes: 450, asleepMinutes: 450),
+            SleepTimingDay(iso: "2026-11-10", bedtimeMinute: 23 * 60, wakeMinute: 6 * 60 + 30, inBedMinutes: 450, asleepMinutes: 450),
+            SleepTimingDay(iso: "2026-11-11", bedtimeMinute: 23 * 60, wakeMinute: 6 * 60 + 30, inBedMinutes: 450, asleepMinutes: 450),
+            SleepTimingDay(iso: "2026-11-12", bedtimeMinute: 23 * 60, wakeMinute: 6 * 60 + 30, inBedMinutes: 450, asleepMinutes: 450),
+            SleepTimingDay(iso: "2026-11-13", bedtimeMinute: 23 * 60, wakeMinute: 6 * 60 + 30, inBedMinutes: 450, asleepMinutes: 450),
+            SleepTimingDay(iso: "2026-11-14", bedtimeMinute: 23 * 60 + 12, wakeMinute: 7 * 60 + 1, inBedMinutes: 469, asleepMinutes: 469),
+            SleepTimingDay(iso: "2026-11-15", bedtimeMinute: 23 * 60 + 12, wakeMinute: 7 * 60 + 1, inBedMinutes: 469, asleepMinutes: 469),
+        ]
+
+        let summary = try XCTUnwrap(WeekendSleepComparison.compute(days: days))
+        XCTAssertEqual(summary.durationShiftMinutes, 19)
+        XCTAssertEqual(summary.wakeShiftMinutes, 31)
+        XCTAssertEqual(
+            summary.summaryLine,
+            "On weekends you sleep 19\u{00A0}m longer and wake 31\u{00A0}m later than on weekdays."
+        )
+        XCTAssertFalse(summary.summaryLine.contains("0\u{00A0}h"))
     }
 }
