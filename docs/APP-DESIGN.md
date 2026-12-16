@@ -591,7 +591,7 @@ Rules in `docs/SCORES.md` "Daily tags".
     "not synced".
 
 ### P7. Trends tab (08)
-`TrendsScreen`: a `ScrollView` on `Surface.page` with the 7 / 30 days segmented `Picker` under the page header; the picker
+`TrendsScreen`: a `ScrollView` on `Surface.page` with the 7d / 30d / 90d / 1y segmented `Picker` under the page header (90d and 1y load on demand, showing a loading, syncing or retry card until their window is read); the picker
 scrolls with the cards. Above the range picker, the Last week card (0); under the picker, three cards:
 0. **Last week** (above the range picker, only once the phone has worked out a week): a `DashCard` titled "Last week" with the
    week's dates as its trailing text (`WeekReviewCard.swift`). A short headline in `DashFont.body`/`Ink.primary`, then Readiness, Sleep

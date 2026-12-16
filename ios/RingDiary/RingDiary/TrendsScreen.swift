@@ -2,7 +2,7 @@ import Charts
 import RingDiaryCore
 import SwiftUI
 
-/// The Trends tab: the last 7 or 30 days with data, as three cards. Scores (three small rows),
+/// The Trends tab: the last 7, 30 or 90 days or 1 year with data, as three cards. Scores (three small rows),
 /// Recovery (resting heart rate, HRV, skin temperature, blood oxygen, each against its 14-day range),
 /// and Stress and steps. The same values as the Mac's trend charts. Above them, once there is a week to
 /// show, the "Last week" card (WeekReviewCard).
@@ -34,16 +34,19 @@ struct TrendsScreen: View {
         return week.weekEnd
     }
 
+    private var trendsLoadKey: TrendsLoadKey {
+        TrendsLoadKey(range: range, version: ring.phoneDataVersion, today: dash.index?.today,
+                      reloadToken: dash.reloadToken, active: scenePhase == .active, isSyncing: ring.isSyncing)
+    }
+
     private var pageSubtitle: String? {
         // No day list yet: while a sync runs, the header's spinner gets the words Today uses for it, so
         // it never turns alone.
         guard dash.index != nil else { return ring.isSyncing ? "Your ring is syncing…" : nil }
         if ring.isSyncing, let stage = ring.syncStageLabel { return stage }
-        let span = range == 7 ? "The last 7 days with data" : "The last 30 days with data"
-        if ring.source(macSummary: model.summary) == .mac {
-            return "From this phone · " + span
-        }
-        return span
+        let state = dash.trendsState(for: range, isSyncing: ring.isSyncing)
+        return TrendsRange.subtitle(range: range, state: state,
+                                    fromMacSource: ring.source(macSummary: model.summary) == .mac)
     }
 
     var body: some View {
@@ -66,8 +69,10 @@ struct TrendsScreen: View {
                         }
                         if let index = dash.index {
                             Picker("Range", selection: $range) {
-                                Text("7 days").tag(7)
-                                Text("30 days").tag(30)
+                                Text("7d").tag(7)
+                                Text("30d").tag(30)
+                                Text("90d").tag(90)
+                                Text("1y").tag(365)
                             }
                             .pickerStyle(.segmented)
                             content(index)
@@ -97,6 +102,10 @@ struct TrendsScreen: View {
                     guard scenePhase == .active else { return }
                     dash.loadWeek(store: ring.dashboardStore)
                 }
+                .task(id: trendsLoadKey) {
+                    guard trendsLoadKey.shouldLoad else { return }
+                    dash.loadTrends(count: range, version: ring.phoneDataVersion, store: ring.dashboardStore)
+                }
                 .task(id: shownWeek) {
                     // The card showed this week's rows: remembered here, never while the body is drawn.
                     guard let end = shownWeek else { return }
@@ -122,65 +131,107 @@ struct TrendsScreen: View {
         }
     }
 
+    private func hasAnyTrendReading(_ days: [TrendDay]) -> Bool {
+        !days.allSatisfy {
+            $0.sleep == nil && $0.readiness == nil && $0.activity == nil && $0.steps == nil && $0.restingHR == nil
+        }
+    }
+
+    private func trendsNotice(_ message: String, spinning: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            if spinning { ProgressView().controlSize(.small) }
+            Text(message)
+                .font(DashFont.body)
+                .foregroundStyle(Ink.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .dashCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    private var trendsFailedCard: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            Text(TrendsRange.failedNotice)
+                .font(DashFont.body)
+                .foregroundStyle(Ink.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Try again") {
+                dash.loadTrends(count: range, version: ring.phoneDataVersion, store: ring.dashboardStore, force: true)
+            }
+            .font(DashFont.body.weight(.semibold))
+            .foregroundStyle(Metric.readinessInk)
+        }
+        .dashCard()
+    }
+
     @ViewBuilder func content(_ index: DashboardIndex) -> some View {
-        let shown = Array(index.trends.suffix(range))
-        // Today is still in progress until its steps were read at or after 21:00 (the same rule as the
-        // score's band on Today): judged by the time of the read, not the clock now.
-        let todayInProgress = DashboardWording.activityInProgress(day: index.today, today: index.today,
-                                                                  stepsReadAt: ring.stepsAsOf)
-        let activityInProgress = shown.last?.iso == index.today && shown.last?.activity != nil && todayInProgress
-        // Today's steps are "so far" by the same rule (steps can come without a score).
-        let stepsInProgress = shown.last?.iso == index.today && todayInProgress
-        // 90 to 100 for ordinary nights (values of 95 to 98 then fill the chart instead of hugging its
-        // top); lower, in steps of 5, only when a night needs it. Only the view changes, never a value.
-        let spo2Low = min(90, (((shown.compactMap(\.spo2).min() ?? 90) - 2) / 5).rounded(.down) * 5)
-        if shown.allSatisfy({ $0.sleep == nil && $0.readiness == nil && $0.activity == nil && $0.steps == nil
-            && $0.restingHR == nil }) {
-            DashCard(title: "Trends") {
-                EmptyState("No trends yet. They fill in as the ring records more days.",
-                           symbol: "chart.line.uptrend.xyaxis")
-            }
-        } else {
-            ScoresTrendCard(days: shown, activityInProgress: activityInProgress)
-            DashCard(title: "Recovery") {
-                TrendChart(title: "Resting heart rate", unit: "bpm", decimals: 0, color: Metric.heartRate,
-                           ink: Metric.heartRateInk, days: shown, value: { $0.restingHR }, band: { $0.restingBand },
-                           scale: .nice(minSpan: 12, step: 5), caption: DashboardWording.Caption.restingHRTrend,
-                           info: .restingHeartRate)
-                TrendChart(title: "HRV", unit: "ms", decimals: 0, color: Metric.hrv, ink: Metric.hrvInk,
-                           days: shown, value: { $0.hrv }, band: { $0.hrvBand },
-                           scale: .nice(minSpan: 20, step: 10), caption: DashboardWording.Caption.hrvTrend,
-                           info: .hrv)
-                let tempSystem = unitSystem
-                TrendChart(title: "Skin temperature", unit: UnitFormatting.temperatureUnit(system: tempSystem),
-                           decimals: 1, color: Metric.temperature,
-                           ink: Metric.temperatureInk, days: shown,
-                           value: { $0.temp.map { UnitFormatting.temperatureValue(celsius: $0, system: tempSystem) } },
-                           band: {
-                               guard let b = $0.tempBand else { return nil }
-                               return UnitFormatting.temperatureValue(celsius: b.lowerBound, system: tempSystem)
-                                   ... UnitFormatting.temperatureValue(celsius: b.upperBound, system: tempSystem)
-                           },
-                           scale: .nice(minSpan: tempSystem == .imperial ? 2.0 : 1.0,
-                                        step: tempSystem == .imperial ? 1.0 : 0.5),
-                           caption: DashboardWording.Caption.tempTrend,
-                           info: .skinTemperature)
-                    .id("trends-recovery")
-                TrendChart(title: "Blood oxygen estimate", unit: "%", decimals: 0, color: Metric.spo2, ink: Metric.spo2Ink,
-                           days: shown, value: { $0.spo2 }, band: { _ in nil },
-                           scale: .fixed(spo2Low...100, ticks: [spo2Low, 100]),
-                           caption: DashboardWording.Caption.spo2Trend, info: .bloodOxygen)
-            }
-            DashCard(title: hideStress ? "Steps" : "Stress and steps") {
-                if !hideStress {
-                    TrendChart(title: "Stress", unit: "", decimals: 0, color: Metric.stress, ink: Metric.stressInk,
-                               days: shown, value: { $0.stress }, band: { _ in nil },
-                               scale: .fixed(0...100, ticks: [0, 50, 100]), caption: DashboardWording.Caption.stressTrend,
-                               info: .stress)
+        let rangeState = dash.trendsState(for: range, isSyncing: ring.isSyncing)
+        if let shown = dash.trendsStore.shownDays(for: range, defaultTrends: index.trends) {
+            // Today is still in progress until its steps were read at or after 21:00 (the same rule as the
+            // score's band on Today): judged by the time of the read, not the clock now.
+            let todayInProgress = DashboardWording.activityInProgress(day: index.today, today: index.today,
+                                                                      stepsReadAt: ring.stepsAsOf)
+            let activityInProgress = shown.last?.iso == index.today && shown.last?.activity != nil && todayInProgress
+            // Today's steps are "so far" by the same rule (steps can come without a score).
+            let stepsInProgress = shown.last?.iso == index.today && todayInProgress
+            // 90 to 100 for ordinary nights (values of 95 to 98 then fill the chart instead of hugging its
+            // top); lower, in steps of 5, only when a night needs it. Only the view changes, never a value.
+            let spo2Low = min(90, (((shown.compactMap(\.spo2).min() ?? 90) - 2) / 5).rounded(.down) * 5)
+            if !hasAnyTrendReading(shown) {
+                DashCard(title: "Trends") {
+                    EmptyState("No trends yet. They fill in as the ring records more days.",
+                               symbol: "chart.line.uptrend.xyaxis")
                 }
-                StepsTrend(days: shown, inProgress: stepsInProgress)
+            } else {
+                ScoresTrendCard(days: shown, activityInProgress: activityInProgress)
+                DashCard(title: "Recovery") {
+                    TrendChart(title: "Resting heart rate", unit: "bpm", decimals: 0, color: Metric.heartRate,
+                               ink: Metric.heartRateInk, days: shown, value: { $0.restingHR }, band: { $0.restingBand },
+                               scale: .nice(minSpan: 12, step: 5), caption: DashboardWording.Caption.restingHRTrend,
+                               info: .restingHeartRate)
+                    TrendChart(title: "HRV", unit: "ms", decimals: 0, color: Metric.hrv, ink: Metric.hrvInk,
+                               days: shown, value: { $0.hrv }, band: { $0.hrvBand },
+                               scale: .nice(minSpan: 20, step: 10), caption: DashboardWording.Caption.hrvTrend,
+                               info: .hrv)
+                    let tempSystem = unitSystem
+                    TrendChart(title: "Skin temperature", unit: UnitFormatting.temperatureUnit(system: tempSystem),
+                               decimals: 1, color: Metric.temperature,
+                               ink: Metric.temperatureInk, days: shown,
+                               value: { $0.temp.map { UnitFormatting.temperatureValue(celsius: $0, system: tempSystem) } },
+                               band: {
+                                   guard let b = $0.tempBand else { return nil }
+                                   return UnitFormatting.temperatureValue(celsius: b.lowerBound, system: tempSystem)
+                                       ... UnitFormatting.temperatureValue(celsius: b.upperBound, system: tempSystem)
+                               },
+                               scale: .nice(minSpan: tempSystem == .imperial ? 2.0 : 1.0,
+                                            step: tempSystem == .imperial ? 1.0 : 0.5),
+                               caption: DashboardWording.Caption.tempTrend,
+                               info: .skinTemperature)
+                        .id("trends-recovery")
+                    TrendChart(title: "Blood oxygen estimate", unit: "%", decimals: 0, color: Metric.spo2, ink: Metric.spo2Ink,
+                               days: shown, value: { $0.spo2 }, band: { _ in nil },
+                               scale: .fixed(spo2Low...100, ticks: [spo2Low, 100]),
+                               caption: DashboardWording.Caption.spo2Trend, info: .bloodOxygen)
+                }
+                DashCard(title: hideStress ? "Steps" : "Stress and steps") {
+                    if !hideStress {
+                        TrendChart(title: "Stress", unit: "", decimals: 0, color: Metric.stress, ink: Metric.stressInk,
+                                   days: shown, value: { $0.stress }, band: { _ in nil },
+                                   scale: .fixed(0...100, ticks: [0, 50, 100]), caption: DashboardWording.Caption.stressTrend,
+                                   info: .stress)
+                    }
+                    StepsTrend(days: shown, inProgress: stepsInProgress)
+                }
+                .id("trends-day")
             }
-            .id("trends-day")
+        } else if rangeState == .waitingForSync {
+            trendsNotice(TrendsRange.waitingForSyncNotice, spinning: true)
+        } else if rangeState == .failed {
+            trendsFailedCard
+        } else {
+            trendsNotice(TrendsRange.loadingNotice(for: range), spinning: true)
+        }
+        if hasAnyTrendReading(index.trends) {
             let now = DashboardDates.fixedNow ?? Date()
             let clockDay = DashboardDates.wallDay(now) ?? index.today
             PersonalExperimentsCard(

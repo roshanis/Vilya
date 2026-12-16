@@ -2035,7 +2035,7 @@ func trendPoints(_ days: [TrendDay], _ value: (TrendDay) -> Double?) -> [LinePoi
     var segment = 0
     for (k, d) in days.enumerated() {
         if let v = value(d) {
-            out.append(LinePoint(id: k, x: d.label, y: v, segment: segment))
+            out.append(LinePoint(id: k, x: d.iso, y: v, segment: segment))
         } else if let last = out.last, last.segment == segment {
             segment += 1
         }
@@ -2085,20 +2085,30 @@ struct ScoreTrendRow: View {
     }
 
     private var titleValue: String? {
+        let duplicates = TrendsRange.duplicateShortLabels(days.map(\.label))
         if let scrub {
-            let v = days.first { $0.label == scrub }.flatMap(value)
-            return scrub + " · " + (v.map(String.init) ?? "no score")
+            let day = days.first { $0.iso == scrub }
+            let dayText = day.map {
+                TrendsRange.displayLabel(iso: $0.iso, shortLabel: $0.label, duplicateShortLabels: duplicates)
+            } ?? scrub
+            let v = day.flatMap(value)
+            return dayText + " · " + (v.map(String.init) ?? "no score")
         }
         guard let last = points.last else { return nil }
         let number = DashboardWording.number(last.y, decimals: 0)
-        if last.x != days.last?.label { return last.x + " · " + number }   // not today's: say which day
+        if last.x != days.last?.iso {
+            let dayText = days.first { $0.iso == last.x }.map {
+                TrendsRange.displayLabel(iso: $0.iso, shortLabel: $0.label, duplicateShortLabels: duplicates)
+            } ?? last.x
+            return dayText + " · " + number
+        }
         return number + (inProgress ? " so far" : "")
     }
 
     var body: some View {
         let pts = points
         let scale = domain
-        let open = inProgress && pts.last?.x == days.last?.label
+        let open = inProgress && pts.last?.x == days.last?.iso
         // Today's partial score is drawn (dashed, hollow dot) only when it falls inside the row's range;
         // otherwise the title alone says "7 so far" and the line ends on yesterday.
         let showTail = open && (pts.last.map { scale.contains($0.y) } ?? false)
@@ -2130,7 +2140,7 @@ struct ScoreTrendRow: View {
                     }
                     ScrubRule(x: scrub)
                 }
-                .chartXScale(domain: days.map(\.label))
+                .chartXScale(domain: days.map(\.iso))
                 .chartYScale(domain: scale)
                 .chartYAxis {
                     // Only the bottom is labelled; 100 keeps its gridline but no label, so the row's value
@@ -2145,7 +2155,7 @@ struct ScoreTrendRow: View {
                     + (open ? ". Today's Activity is still in progress." : ""))
                 if showsAxis {
                     chart
-                        .chartXAxis { dayAxis(days.map(\.label)) }
+                        .chartXAxis { dayAxis(days) }
                         .frame(height: rowHeight + 18)
                 } else {
                     chart
@@ -2206,14 +2216,23 @@ struct TrendChart: View {
     private var unitSuffix: String { unit.isEmpty ? "" : (unit == "%" ? "%" : " " + unit) }
 
     private func titleValue(_ pts: [LinePoint<String>]) -> String? {
+        let duplicates = TrendsRange.duplicateShortLabels(days.map(\.label))
         if let scrub {
-            let v = days.first { $0.label == scrub }.flatMap(value)
-            return scrub + " · " + (v.map { DashboardWording.number($0, decimals: decimals) + unitSuffix } ?? "no data")
+            let day = days.first { $0.iso == scrub }
+            let dayText = day.map {
+                TrendsRange.displayLabel(iso: $0.iso, shortLabel: $0.label, duplicateShortLabels: duplicates)
+            } ?? scrub
+            let v = day.flatMap(value)
+            return dayText + " · " + (v.map { DashboardWording.number($0, decimals: decimals) + unitSuffix } ?? "no data")
         }
         guard let last = pts.last else { return nil }
         let v = DashboardWording.number(last.y, decimals: decimals) + unitSuffix
         // "latest 39" only when it is the last day shown; otherwise say which day it is ("15 Nov · 39").
-        return last.x == days.last?.label ? "latest " + v : last.x + " · " + v
+        if last.x == days.last?.iso { return "latest " + v }
+        let dayText = days.first { $0.iso == last.x }.map {
+            TrendsRange.displayLabel(iso: $0.iso, shortLabel: $0.label, duplicateShortLabels: duplicates)
+        } ?? last.x
+        return dayText + " · " + v
     }
 
     var body: some View {
@@ -2228,16 +2247,16 @@ struct TrendChart: View {
             } else {
                 Chart {
                     ForEach(bands) { b in
-                        AreaMark(x: .value("Day", b.label), yStart: .value("Low", b.low), yEnd: .value("High", b.high))
+                        AreaMark(x: .value("Day", b.iso), yStart: .value("Low", b.low), yEnd: .value("High", b.high))
                             .foregroundStyle(Surface.band)
                             .interpolationMethod(.linear)
                     }
                     DashLine(points: pts, color: color)
                     ScrubRule(x: scrub)
                 }
-                .chartXScale(domain: days.map(\.label))
+                .chartXScale(domain: days.map(\.iso))
                 .chartYScale(domain: axis.domain)
-                .chartXAxis { dayAxis(days.map(\.label)) }
+                .chartXAxis { dayAxis(days) }
                 .chartYAxis { dashYAxis(axis.ticks) { DashboardWording.number($0, decimals: decimals) } }
                 .chartXSelection(value: $scrub)
                 .frame(height: chartHeight)
@@ -2275,13 +2294,22 @@ struct StepsTrend: View {
         let ticks: [Double] = hi > goal ? [0, goal, hi] : [0, goal / 2, goal]
         let todayISO = days.last?.iso
         let shown: String? = {
+            let duplicates = TrendsRange.duplicateShortLabels(days.map(\.label))
             if let scrub {
-                let v = days.first { $0.label == scrub }?.steps
-                return scrub + " · " + (v.flatMap { Wording.steps($0) } ?? "no data")
+                let day = days.first { $0.iso == scrub }
+                let dayText = day.map {
+                    TrendsRange.displayLabel(iso: $0.iso, shortLabel: $0.label, duplicateShortLabels: duplicates)
+                } ?? scrub
+                let v = day?.steps
+                return dayText + " · " + (v.flatMap { Wording.steps($0) } ?? "no data")
             }
             guard let last = bars.last else { return nil }
             let n = Wording.steps(Int(last.value)) ?? "0"
-            if last.iso != todayISO { return last.label + " · " + n }
+            if last.iso != todayISO {
+                let dayText = TrendsRange.displayLabel(iso: last.iso, shortLabel: last.label,
+                                                       duplicateShortLabels: duplicates)
+                return dayText + " · " + n
+            }
             return inProgress ? n + " so far" : "latest " + n
         }()
         Module(title: "Steps", value: shown, ink: Metric.activityInk, info: .stepsCalories) {
@@ -2290,7 +2318,7 @@ struct StepsTrend: View {
             } else {
                 Chart {
                     ForEach(bars) { b in
-                        BarMark(x: .value("Day", b.label), y: .value("Steps", b.value), width: .ratio(0.6))
+                        BarMark(x: .value("Day", b.iso), y: .value("Steps", b.value), width: .ratio(0.6))
                             .foregroundStyle(Metric.activity.opacity(inProgress && b.iso == todayISO
                                                                      ? inProgressOpacity(colorScheme) : 1))
                             .cornerRadius(3)
@@ -2300,9 +2328,9 @@ struct StepsTrend: View {
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     ScrubRule(x: scrub)
                 }
-                .chartXScale(domain: days.map(\.label))
+                .chartXScale(domain: days.map(\.iso))
                 .chartYScale(domain: 0...hi)
-                .chartXAxis { dayAxis(days.map(\.label)) }
+                .chartXAxis { dayAxis(days) }
                 .chartYAxis { dashYAxis(ticks) { compactCount($0) } }
                 .chartXSelection(value: $scrub)
                 .frame(height: chartHeight)

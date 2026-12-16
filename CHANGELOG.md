@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Added
+
+- Trends: expanded the range picker (`TrendsScreen.swift`, `DashboardModel.swift`, `PhoneRingStore.swift`, `TrendsRange.swift`) from 7d / 30d to 7d / 30d / 90d / 1y, loading 90-day and 1-year windows on demand while keeping cold launch at 30 days, preserving the Privacy mode cover, keying trend chart axes by ISO date so multi-year 1y windows never collide on repeated month-day labels, and showing an honest loading, syncing or retry state instead of falling back to 30 days while an extended window is read.
+
 ## 0.4.1 - 2026-12-16
 
 The fifth tagged release: the Four moments Today screen, which merged after the 0.4.0 tag. App version 0.4.1 (`MARKETING_VERSION`).

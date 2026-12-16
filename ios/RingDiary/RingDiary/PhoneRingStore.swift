@@ -59,6 +59,8 @@ actor PhoneRingStore {
     private var generation = 0
     /// The dashboard's days, worked out once per day and generation.
     private var dashboardCache: (today: RingDay, generation: Int, days: [DashboardDay])?
+    /// Extended Trends windows (90 or 365 days), worked out once per day, generation, and count.
+    private var trendsCache: [Int: (today: RingDay, generation: Int, trends: [TrendDay])] = [:]
     /// The pages already worked out for this generation, by day, so moving between days stays fast.
     private var pageCache: [String: DayPage] = [:]
     /// Last week's summary, worked out once per week end and generation (nil: no day of the 35 had data).
@@ -420,6 +422,7 @@ actor PhoneRingStore {
     private func dataChanged() {
         generation += 1
         dashboardCache = nil
+        trendsCache = [:]
         pageCache = [:]
         weekCache = nil
     }
@@ -442,6 +445,23 @@ actor PhoneRingStore {
         let battery = BatteryPage(try store.batteryOverview(through: today, now: minute))
         return DashboardIndex(today: today.iso, days: days.map(\.date.iso), trends: days.map(TrendDay.init),
                               battery: battery)
+    }
+
+    /// Extended Trends window (90 or 365 days) loaded on demand when the Trends picker asks for more
+    /// than the default 30 days. Refuses while a sync runs (like `weekReview`) and caches per
+    /// `(today, generation, count)` so switching ranges stays fast.
+    func extendedTrends(now: Date, count: Int) throws -> [TrendDay] {
+        guard !syncing else { throw StoreError.busy }
+        let clamped = TrendsRange.clamp(count)
+        let minute = WallMinute(instant: now, timeZone: .current) ?? PhoneRingStore.wallNow().minute
+        let today = minute.ringDay
+        if let cached = trendsCache[clamped], cached.today == today, cached.generation == generation {
+            return cached.trends
+        }
+        let days = try history.dashboardDays(through: today, count: clamped)
+        let trends = days.map(TrendDay.init)
+        trendsCache[clamped] = (today, generation, trends)
+        return trends
     }
 
     /// The summary of the last full Monday-to-Sunday week before today ("today" as `dashboardIndex` takes

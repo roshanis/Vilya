@@ -19,6 +19,8 @@ final class DashboardModel: ObservableObject {
     /// Last week's summary (the "Last week" card on Trends); nil until it was read, and when none of
     /// the 35 days it covers has data.
     @Published private(set) var week: WeekReview?
+    /// Extended Trends windows (90 or 365 days) and their reload/loading state, loaded on demand so cold launch stays at 30 days.
+    @Published private(set) var trendsStore = TrendsRangeStore<TrendDay>()
     /// Observed score revisions by ISO day ("2026-11-18") when a later sync revised Sleep or Readiness.
     @Published private(set) var revisions: [String: ScoreRevision] = [:]
 
@@ -31,15 +33,26 @@ final class DashboardModel: ObservableObject {
     private var loadTask: Task<Void, Never>?
     private var pageTask: Task<Void, Never>?
     private var weekTask: Task<Void, Never>?
+    private var trendsTask: Task<Void, Never>?
 
     var days: [String] { index?.days ?? [] }
     var today: String? { index?.today }
+    var extendedTrends: [Int: [TrendDay]] { trendsStore.entries }
+    var loadingTrendsRange: Int? { trendsStore.loadingRange }
+    var reloadToken: Int { trendsStore.reloadToken }
+
+    func trendsState(for range: Int, isSyncing: Bool) -> TrendsRangeState {
+        trendsStore.state(for: range, isSyncing: isSyncing)
+    }
 
     /// Reads the day list again (after a sync, an import, or when the screen opens). A day a tap on the widget
     /// asked for (and the person has not moved away from) is chosen first; otherwise the chosen day stays chosen while it is still
     /// in the list, and the newest day (today) is chosen when it is not.
     func reload(store: PhoneRingStore?) {
         guard let store else { return }
+        trendsTask?.cancel()
+        trendsTask = nil
+        trendsStore.beginReload()
         loadTask?.cancel()
         loadTask = Task {
             do {
@@ -51,6 +64,7 @@ final class DashboardModel: ObservableObject {
                                          in: fresh.days)
                 index = fresh
                 show(day, store: store, force: true)
+                trendsStore.updateToday(fresh.today)
             } catch PhoneRingStore.StoreError.busy {
                 guard !Task.isCancelled else { return }
                 busy = true   // a sync is running: the app reloads when it ends
@@ -73,6 +87,39 @@ final class DashboardModel: ObservableObject {
                 week = fresh
             } catch {
                 // A sync is running (`busy`) or the read failed: keep what the card shows.
+            }
+        }
+    }
+
+    /// Loads an extended Trends window (90 or 365 days) on demand from the local store.
+    func loadTrends(count: Int, version: Int, store: PhoneRingStore?, force: Bool = false) {
+        guard count > TrendsRange.defaultDays, let store else { return }
+        guard let ticket = trendsStore.beginLoad(count: count, version: version, today: index?.today, force: force) else {
+            return
+        }
+        trendsTask?.cancel()
+        trendsTask = Task {
+            do {
+                let fresh = try await store.extendedTrends(now: DashboardDates.fixedNow ?? Date(), count: count)
+                if Task.isCancelled {
+                    trendsStore.cancelLoad(ticket: ticket)
+                    return
+                }
+                _ = trendsStore.finishLoad(count: count, ticket: ticket, version: version, days: fresh)
+            } catch is CancellationError {
+                trendsStore.cancelLoad(ticket: ticket)
+            } catch PhoneRingStore.StoreError.busy {
+                if Task.isCancelled {
+                    trendsStore.cancelLoad(ticket: ticket)
+                    return
+                }
+                _ = trendsStore.markBusy(count: count, ticket: ticket, version: version)
+            } catch {
+                if Task.isCancelled {
+                    trendsStore.cancelLoad(ticket: ticket)
+                    return
+                }
+                _ = trendsStore.markFailed(count: count, ticket: ticket, version: version)
             }
         }
     }
