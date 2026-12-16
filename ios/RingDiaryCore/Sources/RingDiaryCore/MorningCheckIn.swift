@@ -210,7 +210,7 @@ public struct CheckInAgreement: Equatable, Sendable {
         } else if beats {
             summary = "Readiness lined up with how you felt on \(matched) of \(total) mornings."
         } else if delta <= -minChanceLift {
-            summary = "Readiness lined up on \(matched) of \(total) mornings, fewer than chance alone: how you felt often went the other way from the score."
+            summary = "Readiness lined up on \(matched) of \(total) mornings, fewer than chance alone: how you felt went the other way from the score."
         } else {
             summary = "Readiness lined up on \(matched) of \(total) mornings. This could be chance: your good and low mornings scored about the same."
         }

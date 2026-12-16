@@ -472,6 +472,8 @@ final class PersonalExperimentsTests: XCTestCase {
         XCTAssertEqual(outcome.confidence, .moderate)
         XCTAssertTrue(outcome.summaryLine.contains("more time in bed"), outcome.summaryLine)
         XCTAssertTrue(outcome.detailNote.contains("Comparing similar days shows little difference in resting heart rate"), outcome.detailNote)
+        XCTAssertTrue(outcome.detailNote.contains("smaller when similar days are compared"), outcome.detailNote)
+        XCTAssertFalse(outcome.detailNote.lowercased().contains("explained by day of week"), outcome.detailNote)
         XCTAssertFalse(outcome.summaryLine.contains("\u{2014}"))
         XCTAssertFalse(outcome.detailNote.contains("\u{2014}"))
     }

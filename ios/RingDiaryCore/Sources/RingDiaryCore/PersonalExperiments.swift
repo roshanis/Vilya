@@ -566,7 +566,7 @@ public enum ExperimentEvaluator {
         let dominantShare = mostlyWeekends ? pTagged : (1.0 - pTagged)
         let dominantIsMajority = dominantShare > 0.5
 
-        // Cochran-Mantel-Haenszel inverse-variance weighting across weekday and weekend wake-day strata.
+        // Within-day-type n1*n2/(n1+n2) weighting across weekday and weekend wake-day strata.
         var weightedSum = 0.0
         var totalWeight = 0.0
         for (t, o) in [(taggedWD, otherWD), (taggedWE, otherWE)] where !t.isEmpty && !o.isEmpty {
@@ -751,7 +751,7 @@ public enum ExperimentEvaluator {
                 if hr.matchedDifference == nil {
                     details.append("Resting heart rate was \(abs(hr.difference)) bpm \(side) (\(hr.taggedMean) vs \(hr.otherMean) bpm), with no overlapping days of the week to compare yet.")
                 } else {
-                    details.append("Resting heart rate was \(abs(hr.difference)) bpm \(side) (\(hr.taggedMean) vs \(hr.otherMean) bpm), mostly explained by day of week.")
+                    details.append("Resting heart rate was \(abs(hr.difference)) bpm \(side) (\(hr.taggedMean) vs \(hr.otherMean) bpm), smaller when similar days are compared.")
                 }
             } else {
                 switch hr.direction {
