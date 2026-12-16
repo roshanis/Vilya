@@ -197,3 +197,15 @@ def test_the_strong_moment_colour_belongs_to_the_header_and_its_text_stays_reada
     # Only on a tinted page (Ambient look, not Privacy mode, not the check-in wait, not at night), and
     # never with Increase Contrast.
     assert "momentGlow: contrast == .increased ? nil : shown.tinted)" in TODAY
+
+
+def test_the_afternoon_starts_at_eleven_in_the_rule_and_in_the_docs():
+    """The owner saw "Good morning" at 11:15 and asked for 11:00: one constant, and the docs say the same."""
+    rule = (CORE / "TodayMoment.swift").read_text()
+    assert "public static let dayMinute = 11 * 60" in rule
+    assert "now < dayMinute { return .morning }" in rule
+    scores = (HERE / "docs/SCORES.md").read_text()
+    assert "- **Morning**: from the wake-up time to 11:00" in scores
+    assert "- **Day**: from 11:00 to 18:00." in scores
+    assert "wake-up time to 11:00" in (HERE / "docs/IPHONE.md").read_text()
+    assert "Morning ends at 11:00 on Today" in (HERE / "CHANGELOG.md").read_text().split("## 0.4.1")[0]
