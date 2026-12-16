@@ -650,9 +650,10 @@ struct TodayView: View {
                     Image(systemName: source == .mac ? "desktopcomputer" : "iphone")
                         .accessibilityHidden(true)
                     Text(source == .mac ? "Your Mac" : "This phone")
+                    // Ink.primary like the words (from the HStack): the moment colour can lie under the
+                    // bar, and a grey arrow fell to about 2:1 on it in dark mode.
                     Image(systemName: "chevron.down")
                         .imageScale(.small)
-                        .foregroundStyle(Ink.secondary)
                         .accessibilityHidden(true)
                 }
                 .font(.subheadline.weight(.semibold))
