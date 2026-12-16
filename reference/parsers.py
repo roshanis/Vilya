@@ -85,8 +85,11 @@ def _in_order(rows: dict[datetime, T]) -> list[tuple[datetime, T]]:
 # ------------------------------------------------------- activity (0x43)
 
 
-def _step_row(packet: bytes, scale: int) -> Optional[tuple[datetime, int, int, int]]:
-    """Decode one 0x43 data packet into (start, steps, calories, metres), or None."""
+def _step_row(packet: bytes, scale: Optional[int]) -> Optional[tuple[datetime, int, Optional[int], int]]:
+    """Decode one 0x43 data packet into (start, steps, calories, metres), or None.
+
+    With no scale (the reply's header never arrived) calories is None: the raw field could be a tenth
+    of the real value, so it is left out rather than guessed."""
     if len(packet) < STEPS_PACKET_LEN or packet[4] >= 96:
         return None
     year, month, day = (_bcd(b) for b in packet[1:4])
@@ -97,14 +100,22 @@ def _step_row(packet: bytes, scale: int) -> Optional[tuple[datetime, int, int, i
     except ValueError:
         return None
     start = midnight + timedelta(minutes=15 * packet[4])
-    return start, _u16(packet, 9), _u16(packet, 7) * scale, _u16(packet, 11)
+    calories = None if scale is None else _u16(packet, 7) * scale
+    return start, _u16(packet, 9), calories, _u16(packet, 11)
 
 
-def parse_steps(packets: Iterable[Packet]) -> list[tuple[datetime, int, int, int]]:
-    """0x43 replies -> (slot start, steps, calories, distance_m), one row per slot."""
+def parse_steps(packets: Iterable[Packet]) -> list[tuple[datetime, int, Optional[int], int]]:
+    """0x43 replies -> (slot start, steps, calories, distance_m), one row per slot.
+
+    Calories is None in every row when no header came with the data (a lost or damaged first packet):
+    the scale flag is in the header, so the calories could be ten times too small (docs/CHAOS.md)."""
     ours = [bytes(pk) for pk in packets if len(pk) >= 2 and pk[0] == CMD_STEPS and pk[1] != NO_DATA]
     # The scale flag may arrive after the data it applies to.
-    scale = 10 if any(pk[1] == STEPS_HEADER and len(pk) > 3 and pk[3] == 1 for pk in ours) else 1
+    headers = [pk for pk in ours if pk[1] == STEPS_HEADER]
+    if not headers:
+        scale = None
+    else:
+        scale = 10 if any(len(pk) > 3 and pk[3] == 1 for pk in headers) else 1
     rows: dict[datetime, tuple[int, int, int]] = {}
     for packet in ours:
         if packet[1] == STEPS_HEADER:

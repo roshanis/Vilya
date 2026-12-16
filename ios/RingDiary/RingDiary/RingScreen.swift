@@ -25,6 +25,7 @@ struct RingScreen: View {
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
     @AppStorage(CardFolding.enabledKey) private var foldCards = true
     @AppStorage(CheckInFirst.enabledKey) private var checkInFirst = false
+    @AppStorage(TodayMoment.sameOrderKey) private var sameOrderAllDay = false
     @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
     @AppStorage(DisplayPreferences.hideCaloriesKey) private var hideCalories = false
@@ -113,6 +114,7 @@ struct RingScreen: View {
                         }
                         Toggle("Compact dashboard", isOn: $compactDashboard)
                         Toggle("Fold cards on Today", isOn: $foldCards)
+                        Toggle(TodayMoment.switchTitle, isOn: $sameOrderAllDay)
                         Toggle(CheckInFirst.switchTitle, isOn: $checkInFirst)
                         Toggle("Hide stress", isOn: $hideStress)
                         Toggle("Hide calorie estimates", isOn: $hideCalories)
@@ -131,6 +133,7 @@ struct RingScreen: View {
                         Text("Display choices apply on this iPhone only. Your ring data and scores are unchanged. "
                              + "\(CheckInFirst.switchTitle): \(CheckInFirst.switchNote) "
                              + "\(AmbientLook.pickerTitle): \(AmbientLook.pickerNote) "
+                             + "\(TodayMoment.switchTitle): \(TodayMoment.switchNote) "
                              + "Privacy mode: hides the scores and readings on Today, Trends, the doctor report and the widget until you turn it off here.")
                             .foregroundStyle(Ink.secondary)
                     }
