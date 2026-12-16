@@ -76,15 +76,8 @@ def test_V3_grey_text_keeps_its_contrast_over_the_moment_tint_in_both_modes():
                r"lightAlpha: ([\d.]+), darkAlpha: ([\d.]+)\)")
     tints = re.findall(pattern, _body(wash, "static func tint("))
     assert [t[0] for t in tints] == ["morning", "day", "evening"]
-    # The stronger band at the top: the same colours, stronger than the tint, and back to the tint within
-    # the first 18% of the wash's 620 points (about 112), which is above the grey date line under the title.
-    crowns = re.findall(pattern, _body(wash, "static func crown("))
-    assert [(c[0], c[1], c[2]) for c in crowns] == [(t[0], t[1], t[2]) for t in tints]
-    for crown, tint in zip(crowns, tints):
-        assert float(crown[3]) >= 0.25 and float(crown[3]) > float(tint[3]) and float(crown[4]) > float(tint[4])
-    assert "static let crownEnd = 0.18" in wash and ".frame(height: 620)" in wash
-    assert (".init(color: Self.crown(moment), location: 0),\n"
-            "                                   .init(color: tint, location: Self.crownEnd),") in wash
+    # No stronger band in the wash itself any more: the strong colour is the header's own (MomentGlow).
+    assert "crown" not in wash and ".frame(height: 620)" in wash
     assert "case .night: return NightPageCard.ground" in wash
     palette = (HERE / "ios" / "RingDiary" / "Shared" / "Palette.swift").read_text()
     page = re.search(r"static let page = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
@@ -161,3 +154,46 @@ def test_codex_review_fixes_on_pr_162():
     for mode in (0, 1):
         ground = _over(band[mode], float(band[2 + mode]), page[mode])
         assert contrast(ink[mode], ground) >= 4.5, mode
+
+
+def test_the_strong_moment_colour_belongs_to_the_header_and_its_text_stays_readable():
+    """Roshan, on 0.4.1: "the color are too subtle. can you make it more expressive". The strong colour
+    sits behind the day header only and scrolls away with it; everything written on it is Ink.primary."""
+    from test_ambient_look import _over
+    from test_app_colours import contrast
+    cards = _code(APP / "MomentCards.swift")
+    wash = _body(cards, "struct MomentWash")
+    pattern = (r"case \.(\w+): return Color\(light: 0x(\w{6}), dark: 0x(\w{6}), "
+               r"lightAlpha: ([\d.]+), darkAlpha: ([\d.]+)\)")
+    tints = re.findall(pattern, _body(wash, "static func tint("))
+    glows = re.findall(pattern, _body(wash, "static func glow("))
+    assert [g[:3] for g in glows] == [t[:3] for t in tints] and len(glows) == 3
+    palette = (HERE / "ios" / "RingDiary" / "Shared" / "Palette.swift").read_text()
+    page = re.search(r"static let page = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    ink = re.search(r"static let primary = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    grey = re.search(r"static let secondary = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    for glow, tint in zip(glows, tints):
+        # Expressive: at least 0.4 in light, several times the faint tint.
+        assert float(glow[3]) >= 0.4 and float(glow[3]) >= 4 * float(tint[3]), glow[0]
+        assert float(glow[4]) > float(tint[4]), glow[0]
+        for mode in (0, 1):
+            # The glow lies over the wash's tint, over the page.
+            under = _over(tint[1 + mode], float(tint[3 + mode]), page[mode])
+            ground = _over(glow[1 + mode], float(glow[3 + mode]), under)
+            assert contrast(ink[mode], ground) >= 4.5, (glow[0], mode, round(contrast(ink[mode], ground), 2))
+            # Grey would fail there, which is why the header switches ink.
+            assert contrast(grey[mode], ground) < 4.5, (glow[0], mode)
+    glow_view = _body(cards, "struct MomentGlow")
+    for line in ["LinearGradient(colors: [glow, glow.opacity(0)], startPoint: .top, endPoint: .bottom)",
+                 ".padding(.top, -Self.reach)", ".allowsHitTesting(false)", ".accessibilityHidden(true)"]:
+        assert line in glow_view, line
+    # It never reaches below the header, where grey text may sit.
+    assert ".padding(.bottom" not in glow_view
+    header = _body(_code(APP / "DashboardCards.swift"), "struct DayHeader")
+    assert "private var quietInk: Color { momentGlow == nil ? Ink.secondary : Ink.primary }" in header
+    assert header.count(".foregroundStyle(quietInk)") == 2
+    assert "SubtitleLine(text: subtitle, updating: updating, ink: quietInk)" in header
+    assert "if let momentGlow { MomentGlow(moment: momentGlow) }" in header
+    # Only on a tinted page (Ambient look, not Privacy mode, not the check-in wait, not at night), and
+    # never with Increase Contrast.
+    assert "momentGlow: contrast == .increased ? nil : shown.tinted)" in TODAY

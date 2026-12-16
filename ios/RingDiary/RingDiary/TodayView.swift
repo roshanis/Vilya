@@ -128,6 +128,8 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     @Environment(\.colorScheme) private var colorScheme
+    /// Increase Contrast: no colour behind the header, as for the wash behind the cards.
+    @Environment(\.colorSchemeContrast) private var contrast
 
     /// The moment of the page on screen now (TodayMoment): nil unless today's page from this phone is shown.
     struct ShownMoment {
@@ -283,7 +285,7 @@ struct TodayView: View {
                           subtitle: daySub,
                           updating: ring.isSyncing && shownDay == index.today,
                           momentTitle: shown.title, momentSymbol: shown.symbol,
-                          momentAccent: shown.tinted.map(MomentWash.accent))
+                          momentGlow: contrast == .increased ? nil : shown.tinted)
             }
             banners
             if let page = dash.shownPage {

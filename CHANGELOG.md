@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Changed
+
+- **Stronger moment colours on Today.** The owner found the morning, afternoon and evening colours too subtle on the phone. The colour is now a strong amber, green or violet behind the day's title, reaching up behind the status bar, and it scrolls away with the title. The title's symbol, its chevron and the date line are written in the main ink there, which keeps 4.5:1 or more over the colour in light and dark (`tests/test_four_moments.py`); the faint tint behind the cards is unchanged, so grey text on the page keeps its contrast (V3). No colour with Plain, Increase Contrast, Privacy mode, the check-in wait or at night, as before. Display only.
+
 ## 0.4.1 - 2026-12-16
 
 The fifth tagged release: the Four moments Today screen, which merged after the 0.4.0 tag. App version 0.4.1 (`MARKETING_VERSION`).
