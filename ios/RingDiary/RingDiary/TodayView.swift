@@ -122,6 +122,9 @@ struct TodayView: View {
     /// the page is being read, so the cards never move under someone's finger. The next open shows the new
     /// moment.
     @State var momentClock = Date()
+    /// The sleep need the moment was read with, and the day it belongs to (`holdMoment`).
+    @State var momentNeed: Int? = nil
+    @State var momentNeedDay: String? = nil
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     @Environment(\.colorScheme) private var colorScheme
@@ -229,9 +232,10 @@ struct TodayView: View {
             .environment(\.colorScheme, shown.nightPage ? .dark : colorScheme)
             .toolbarColorScheme(shown.nightPage ? .dark : nil, for: .navigationBar, .tabBar)
             }
-            .onAppear { momentClock = Date() }
+            .onAppear { holdMoment() }
+            .onChange(of: dash.shownPage?.iso) { _, _ in holdMoment() }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { momentClock = Date() }
+                if phase == .active { holdMoment() }
                 // Leaving the app ends "Show today's numbers": the next look at night is the night page.
                 if phase == .background { nightNumbersDay = nil; morningOpen = false }
             }
@@ -394,12 +398,25 @@ struct TodayView: View {
     /// Today's moment (TodayMoment) at `now`, or nil for the one fixed order: a past day, a page that is not
     /// live (the dimmed previous day), the switch "Same order all day", or numbers covered for the check-in.
     func todayMoment(_ page: DayPage, isToday: Bool, live: Bool, waiting: Bool, now: Date) -> TodayMoment.Moment? {
-        guard isToday, live, !waiting else { return nil }
+        // Privacy mode: one neutral page (P2). The title, the colour and the night page all follow the
+        // bedtime, which comes from the sleep need, so with the readings covered none of them is shown.
+        guard isToday, live, !waiting, !privacyMode else { return nil }
         // Sample mode keeps the fixed order, so the other screenshots stay as they were; the sample screens
         // "moment-morning", "moment-day", "moment-evening" and "moment-night" show the four moments.
         if ring.isDemo, !(model.demoScreen ?? "").hasPrefix("moment-") { return nil }
+        // The sleep need as it was when the moment was last read (`holdMoment`): a sync that changes it
+        // while the page is open does not move the cards.
+        let need = momentNeedDay == page.iso ? momentNeed : page.balance?.needMinutes
         return TodayMoment.moment(minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute,
-                                  needMinutes: page.balance?.needMinutes, sameOrderAllDay: sameOrderAllDay)
+                                  needMinutes: need, sameOrderAllDay: sameOrderAllDay)
+    }
+
+    /// Reads the clock and the shown day's sleep need for the page's moment: on opening Today, on coming
+    /// back to the app and when another day's page arrives. Between those the moment stays as it is.
+    func holdMoment() {
+        momentClock = Date()
+        momentNeedDay = dash.shownPage?.iso
+        momentNeed = dash.shownPage?.balance?.needMinutes
     }
 
     /// The day's cards in the order of today's moment (TodayMoment.order).
@@ -439,7 +456,7 @@ struct TodayView: View {
             }
             if nightPage {
                 NightPageCard(wakeMinute: ring.wakeMinute,
-                              batteryLine: tonightBattery(minute: minute),
+                              batteryLine: tonightBattery(minute: minute, now: now),
                               onShow: { nightNumbersDay = page.iso })
             } else {
             if moment == .night {
@@ -581,7 +598,7 @@ struct TodayView: View {
                     TonightCard(line: line, wakeMinute: ring.wakeMinute)
                 }
             case .battery:
-                if let line = tonightBattery(minute: minute) {
+                if let line = tonightBattery(minute: minute, now: now) {
                     TonightBatteryRow(line: line)
                 }
             }
@@ -596,11 +613,12 @@ struct TodayView: View {
     }
 
     /// The ring's battery for the evening card and the night page: its level, and "enough through morning"
-    /// when the battery card's estimate lasts until the wake-up time.
-    func tonightBattery(minute: Int) -> String? {
+    /// when the battery card's estimate, counted from its last reading, still lasts until the wake-up time.
+    func tonightBattery(minute: Int, now: Date) -> String? {
         let battery = dash.index?.battery
+        let since = battery?.levels.map(\.time).max().map { Int(now.timeIntervalSince($0) / 60) }
         return TodayMoment.batteryLine(percent: battery?.lastPercent ?? ring.lastSync?.battery,
-                                       hoursLeft: battery?.hoursLeft,
+                                       hoursLeft: battery?.hoursLeft, minutesSinceReading: since,
                                        minutesToWake: TodayMoment.minutesUntil(ring.wakeMinute, from: minute))
     }
 

@@ -24,7 +24,7 @@ def test_every_slot_is_drawn_once_and_the_order_comes_from_core():
 
 def test_the_moment_is_never_used_for_a_past_or_covered_day_and_the_switch_turns_it_off():
     pick = _body(TODAY, "func todayMoment(")
-    assert "guard isToday, live, !waiting else { return nil }" in pick
+    assert "guard isToday, live, !waiting, !privacyMode else { return nil }" in pick
     assert "sameOrderAllDay: sameOrderAllDay" in pick
     assert "@AppStorage(TodayMoment.sameOrderKey) private var sameOrderAllDay = false" in TODAY
     ring = _code(APP / "RingScreen.swift")
@@ -104,3 +104,51 @@ def test_V3_grey_text_keeps_its_contrast_over_the_moment_tint_in_both_modes():
     # The bar is clear at the top only while a colour or the night page is behind it.
     assert ".dashPage(barAlwaysShown: shown.tinted == nil && !shown.nightPage)" in TODAY
     assert "momentTitle: shown.title" in TODAY and "if !shown.nightPage {" in TODAY
+
+
+def test_codex_review_fixes_on_pr_162():
+    """The five findings of Codex's review of 4daf57f."""
+    cards = _code(APP / "MomentCards.swift")
+    # 1. Privacy mode (P2): no moment at all, so the title, the colour and the night page, which follow the
+    #    bedtime and so the sleep need, never show while the readings are covered.
+    moment = _body(TODAY, "func todayMoment(")
+    assert "guard isToday, live, !waiting, !privacyMode else { return nil }" in moment
+    #    The moment keeps the sleep need it was read with: a sync does not move the cards under a reader.
+    assert "let need = momentNeedDay == page.iso ? momentNeed : page.balance?.needMinutes" in moment
+    hold = _body(TODAY, "func holdMoment(")
+    for line in ["momentClock = Date()", "momentNeedDay = dash.shownPage?.iso",
+                 "momentNeed = dash.shownPage?.balance?.needMinutes"]:
+        assert line in hold, line
+    for line in [".onAppear { holdMoment() }", ".onChange(of: dash.shownPage?.iso) { _, _ in holdMoment() }",
+                 "if phase == .active { holdMoment() }"]:
+        assert line in TODAY, line
+    # Only holdMoment sets them (the other "momentClock = Date()" is the @State's first value).
+    assert TODAY.count("momentClock = Date()") == 2 and TODAY.count("momentNeed = ") == 1
+    # 2. The battery estimate counts from its last reading: the reading's age goes to the rule.
+    battery = _body(TODAY, "func tonightBattery(")
+    assert "battery?.levels.map(\\.time).max().map { Int(now.timeIntervalSince($0) / 60) }" in battery
+    assert "minutesSinceReading: since" in battery
+    # 3. No "0 steps" for steps never read, on either card.
+    assert cards.count("TodayMoment.stepsValue(steps: page.steps, read: stepsReadAt != nil)") == 2
+    assert "page.steps ?? 0" not in cards
+    day = _body(cards, "struct YourDayCard")
+    assert "if stepsReadAt == nil {" in day and "TodayMoment.noStepsYet" in day
+    # 4. The chart draws each total at the end of its hour and VoiceOver reads the same cutoff.
+    chart = _body(cards, "struct PaceChart")
+    assert "TodayMoment.chartPoints(usual)" in chart and "TodayMoment.chartPoints(today)" in chart
+    assert ".accessibilityValue(TodayMoment.chartSummary(today: today, usual: usual))" in chart
+    assert "usual[h]" not in chart and "item.offset" not in chart
+    # 5. "Back to Good night" sits on the numbers page, in the phone's own appearance: adaptive ink over the
+    #    band, 4.5:1 or more in light and in dark, and never the night page's fixed amber.
+    back = _body(cards, "struct BackToNightButton")
+    assert ".foregroundStyle(Ink.primary)" in back and "NightPageCard.amber" not in back
+    from test_ambient_look import _over
+    from test_app_colours import contrast
+    palette = (HERE / "ios" / "RingDiary" / "Shared" / "Palette.swift").read_text()
+    page = re.search(r"static let page = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    ink = re.search(r"static let primary = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    band = re.search(r"static let band = Color\(light: 0x(\w{6}), dark: 0x(\w{6}), lightAlpha: ([\d.]+), "
+                     r"darkAlpha: ([\d.]+)\)", palette).groups()
+    for mode in (0, 1):
+        ground = _over(band[mode], float(band[2 + mode]), page[mode])
+        assert contrast(ink[mode], ground) >= 4.5, mode

@@ -98,7 +98,7 @@ struct StepsNowCard: View {
         let pace = stepPace(page: page, stepsReadAt: stepsReadAt)
         VStack(spacing: Space.m) {
             MomentNumber(label: TodayMoment.stepsNowTitle,
-                         value: stepsReadAt == nil ? "–" : Wording.steps(page.steps ?? 0) ?? "0",
+                         value: TodayMoment.stepsValue(steps: page.steps, read: stepsReadAt != nil),
                          ink: Metric.activityInk)
             if stepsReadAt == nil {
                 Text(TodayMoment.noStepsYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
@@ -143,24 +143,26 @@ struct PaceChart: View {
     var body: some View {
         VStack(spacing: Space.s) {
         Chart {
-            ForEach(6..<23, id: \.self) { h in
-                AreaMark(x: .value("Hour", h), y: .value("Usual", usual[h]))
+            // Each total sits at the end of its hour (TodayMoment.chartPoints): the steps through 13:59 at 14.
+            ForEach(TodayMoment.chartPoints(usual), id: \.hour) { point in
+                AreaMark(x: .value("Hour", point.hour), y: .value("Usual", point.total))
                     .foregroundStyle(Ink.secondary.opacity(0.12))
-                LineMark(x: .value("Hour", h), y: .value("Usual", usual[h]), series: .value("Kind", "usual line"))
+                LineMark(x: .value("Hour", point.hour), y: .value("Usual", point.total), series: .value("Kind", "usual line"))
                     .foregroundStyle(Ink.secondary)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
-            ForEach(Array(today.enumerated()).filter { $0.offset >= 6 }, id: \.offset) { item in
-                LineMark(x: .value("Hour", item.offset), y: .value("Today", item.element), series: .value("Kind", "today"))
+            let mine = TodayMoment.chartPoints(today)
+            ForEach(mine, id: \.hour) { point in
+                LineMark(x: .value("Hour", point.hour), y: .value("Today", point.total), series: .value("Kind", "today"))
                     .foregroundStyle(Metric.activity)
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
-            if let last = today.indices.last, last >= 6 {
-                PointMark(x: .value("Hour", last), y: .value("Today", today[last]))
+            if let last = mine.last {
+                PointMark(x: .value("Hour", last.hour), y: .value("Today", last.total))
                     .foregroundStyle(Metric.activity)
             }
         }
-        .chartXScale(domain: 6...22)
+        .chartXScale(domain: TodayMoment.chartHours.lowerBound...TodayMoment.chartHours.upperBound)
         .chartXAxis {
             AxisMarks(values: [6, 10, 14, 18, 22]) { v in
                 AxisValueLabel { if let h = v.as(Int.self) { Text(String(format: "%02d", h)) } }
@@ -169,7 +171,7 @@ struct PaceChart: View {
         .chartYAxis(.hidden)
         .frame(height: 120)
         .accessibilityLabel("Steps today against your usual day")
-        .accessibilityValue(today.last.map { "\($0) steps so far, your usual by now \(usual[today.count - 1])" } ?? "")
+        .accessibilityValue(TodayMoment.chartSummary(today: today, usual: usual))
         ChartCaption(caption)
         }
     }
@@ -185,9 +187,16 @@ struct YourDayCard: View {
     var body: some View {
         let pace = stepPace(page: page, stepsReadAt: stepsReadAt)
         VStack(spacing: Space.m) {
-            MomentNumber(label: TodayMoment.yourDayTitle, value: Wording.steps(page.steps ?? 0) ?? "0")
-            Text(page.steps == 1 ? "step" : "steps").font(DashFont.body).foregroundStyle(Ink.secondary)
-                .padding(.top, -Space.s)
+            MomentNumber(label: TodayMoment.yourDayTitle,
+                         value: TodayMoment.stepsValue(steps: page.steps, read: stepsReadAt != nil))
+            if stepsReadAt == nil {
+                // Never "0 steps" for a day whose steps were not read: the same line as the afternoon card.
+                Text(TodayMoment.noStepsYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                Text(page.steps == 1 ? "step" : "steps").font(DashFont.body).foregroundStyle(Ink.secondary)
+                    .padding(.top, -Space.s)
+            }
             if let pace {
                 if let usual = TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour) {
                     MomentPill(text: usual)
@@ -307,7 +316,9 @@ struct BackToNightButton: View {
         Button(action: action) {
             Label(TodayMoment.backToNight, systemImage: "moon")
                 .font(DashFont.body)
-                .foregroundStyle(NightPageCard.amber)
+                // The numbers page is back in the phone's own appearance: ink that follows it, not the night
+                // page's amber (about 1.8:1 on the light pill).
+                .foregroundStyle(Ink.primary)
                 .padding(.horizontal, Space.l)
                 .frame(minHeight: 44)
                 .background(Surface.band, in: Capsule())

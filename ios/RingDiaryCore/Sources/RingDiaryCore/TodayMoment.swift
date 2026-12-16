@@ -141,6 +141,30 @@ public enum TodayMoment {
     }
 
 
+    /// First and last hour on the step chart's axis.
+    public static let chartHours = 6...22
+
+    /// Running totals as chart points at the END of each hour: the total through 13:59 sits at 14, where
+    /// "by 14:00" says it is. Only the hours on the chart's axis (06 to 22).
+    public static func chartPoints(_ totals: [Int]) -> [(hour: Int, total: Int)] {
+        totals.enumerated().compactMap { h, total in
+            chartHours.contains(h + 1) ? (hour: h + 1, total: total) : nil
+        }
+    }
+
+    /// What VoiceOver reads for the step chart: "5,072 steps by 14:00, your usual by then 6,031". The
+    /// usual is left out at 0, as in `paceLine`; empty with no hour counted yet.
+    public static func chartSummary(today: [Int], usual: [Int]) -> String {
+        guard let steps = today.last else { return "" }
+        let by = AutoSyncPolicy.clock(today.count % 24 * 60)
+        var text = "\(Wording.steps(steps) ?? "\(steps)") steps by \(by)"
+        if usual.indices.contains(today.count - 1), usual[today.count - 1] > 0 {
+            let u = usual[today.count - 1]
+            text += ", your usual by then \(Wording.steps(u) ?? "\(u)")"
+        }
+        return text
+    }
+
     public static let morningTitle = "This morning"
 
     /// The folded score line: "Readiness 84 · Sleep 91", the parts that have a score; nil with neither.
@@ -151,6 +175,13 @@ public enum TodayMoment {
 
     public static let stepsNowTitle = "Steps so far"
     public static let yourDayTitle = "Your day"
+
+    /// The big step number on "Steps so far" and "Your day": "–" until today's steps were read (never a
+    /// "0" that was not measured), else the steps, a measured 0 included.
+    public static func stepsValue(steps: Int?, read: Bool) -> String {
+        guard read else { return "–" }
+        return Wording.steps(steps ?? 0) ?? "0"
+    }
 
     /// "Usually 4,600 by 14:00": the person's own usual by the end of the last whole hour counted. No
     /// "ahead" or "behind": the steps are above it, the usual is said beside them, and that is all.
@@ -204,10 +235,14 @@ public enum TodayMoment {
 
     /// "58% · enough through morning" when the battery card's estimate lasts to the wake-up time, else the
     /// level alone ("18%"), never in an alarm colour; nil without a level. `minutesToWake` is how long until
-    /// the wake-up time.
-    public static func batteryLine(percent: Int?, hoursLeft: Double?, minutesToWake: Int) -> String? {
+    /// the wake-up time. The estimate counts from the last battery reading, `minutesSinceReading` ago, so
+    /// that time is taken off it first: 11 hours left at 10:00 is not enough at 22:00. With the reading's
+    /// age unknown (nil) or in the future, there is no assurance, only the level.
+    public static func batteryLine(percent: Int?, hoursLeft: Double?, minutesSinceReading: Int?,
+                                   minutesToWake: Int) -> String? {
         guard let percent else { return nil }
-        guard let hoursLeft, hoursLeft * 60 >= Double(minutesToWake) else { return "\(percent)%" }
+        guard let hoursLeft, let since = minutesSinceReading, since >= 0,
+              hoursLeft * 60 - Double(since) >= Double(minutesToWake) else { return "\(percent)%" }
         return "\(percent)% · enough through morning"
     }
 

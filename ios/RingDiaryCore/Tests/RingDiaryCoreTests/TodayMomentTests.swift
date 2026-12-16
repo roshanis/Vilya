@@ -114,11 +114,64 @@ final class TodayMomentTests: XCTestCase {
     }
 
     func testBatteryLine() {
-        XCTAssertEqual(TodayMoment.batteryLine(percent: 58, hoursLeft: 30, minutesToWake: 410),
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 58, hoursLeft: 30, minutesSinceReading: 20, minutesToWake: 410),
                        "58% · enough through morning")
-        XCTAssertEqual(TodayMoment.batteryLine(percent: 8, hoursLeft: 5, minutesToWake: 410), "8%")
-        XCTAssertEqual(TodayMoment.batteryLine(percent: 62, hoursLeft: nil, minutesToWake: 410), "62%")
-        XCTAssertNil(TodayMoment.batteryLine(percent: nil, hoursLeft: 30, minutesToWake: 410))
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 8, hoursLeft: 5, minutesSinceReading: 0, minutesToWake: 410), "8%")
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 62, hoursLeft: nil, minutesSinceReading: 0, minutesToWake: 410), "62%")
+        XCTAssertNil(TodayMoment.batteryLine(percent: nil, hoursLeft: 30, minutesSinceReading: 0, minutesToWake: 410))
+    }
+
+    /// Codex's case on PR 162: 22% at 10:00 with 11 hours left runs out at 21:00. At 22:00, with a 06:30
+    /// wake-up (510 minutes away), the old estimate must not promise the morning.
+    func testAnOldBatteryEstimateNeverPromisesTheMorning() {
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 22, hoursLeft: 11, minutesSinceReading: 12 * 60,
+                                               minutesToWake: 510), "22%")
+        // The same estimate, fresh, is still short of the morning; a long one, 12 hours old, still covers it.
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 22, hoursLeft: 11, minutesSinceReading: 0, minutesToWake: 510)
+                       , "22% · enough through morning")
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 60, hoursLeft: 30, minutesSinceReading: 12 * 60,
+                                               minutesToWake: 510), "60% · enough through morning")
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 60, hoursLeft: 20, minutesSinceReading: 12 * 60,
+                                               minutesToWake: 510), "60%")
+        // The reading's age unknown, or a reading later than "now": the level alone.
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 60, hoursLeft: 30, minutesSinceReading: nil, minutesToWake: 60), "60%")
+        XCTAssertEqual(TodayMoment.batteryLine(percent: 60, hoursLeft: 30, minutesSinceReading: -5, minutesToWake: 60), "60%")
+    }
+
+    func testStepsNeverReadAreADashNotAZero() {
+        XCTAssertEqual(TodayMoment.stepsValue(steps: nil, read: false), "–")
+        XCTAssertEqual(TodayMoment.stepsValue(steps: 0, read: false), "–")
+        XCTAssertEqual(TodayMoment.stepsValue(steps: 4_200, read: false), "–")
+        XCTAssertEqual(TodayMoment.stepsValue(steps: 0, read: true), "0")       // a measured zero stays
+        XCTAssertEqual(TodayMoment.stepsValue(steps: nil, read: true), "0")
+        XCTAssertEqual(TodayMoment.stepsValue(steps: 10_390, read: true), "10,390")
+    }
+
+    func testChartPointsSitAtTheEndOfTheirHour() {
+        // Steps through 13:59 (throughHour 13) are "by 14:00": the last point is at 14.
+        var hourly = Array(repeating: 0, count: 24)
+        for h in 7..<14 { hourly[h] = 100 }
+        let today = TodayMoment.cumulative(hourly, throughHour: 13)
+        let points = TodayMoment.chartPoints(today)
+        XCTAssertEqual(points.first?.hour, 6)
+        XCTAssertEqual(points.first?.total, 0)
+        XCTAssertEqual(points.last?.hour, 14)
+        XCTAssertEqual(points.last?.total, 700)
+        XCTAssertEqual(TodayMoment.paceLine(usualByNow: 650, throughHour: 13), "Usually 650 by 14:00")
+        // A whole day stays on the axis, 06 to 22.
+        let whole = TodayMoment.chartPoints(Array(0..<24))
+        XCTAssertEqual(whole.map(\.hour), Array(6...22))
+        XCTAssertEqual(whole.first?.total, 5)
+        XCTAssertTrue(TodayMoment.chartPoints([]).isEmpty)
+    }
+
+    func testChartSummaryForVoiceOver() {
+        let usual = Array(repeating: 0, count: 8) + Array(repeating: 6_031, count: 16)
+        XCTAssertEqual(TodayMoment.chartSummary(today: Array(repeating: 5_072, count: 14), usual: usual),
+                       "5,072 steps by 14:00, your usual by then 6,031")
+        // A usual of 0 is not read out, as on the pill.
+        XCTAssertEqual(TodayMoment.chartSummary(today: Array(repeating: 12, count: 7), usual: usual), "12 steps by 07:00")
+        XCTAssertEqual(TodayMoment.chartSummary(today: [], usual: usual), "")
     }
 
     func testTitlesAndSymbols() {
