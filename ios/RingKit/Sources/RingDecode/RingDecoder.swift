@@ -61,22 +61,24 @@ public enum RingDecoder {
     // MARK: Activity (0x43)
 
     /// One 0x43 data packet as (start, steps, calories, metres), or nil.
-    static func stepRow(_ packet: ByteView, scale: Int) -> StepsSlot? {
+    static func stepRow(_ packet: ByteView, scale: Int?) -> StepsSlot? {
         guard packet.count >= stepsPacketLength, let slot = packet[4], slot < 96,
               let y = packet[1], let m = packet[2], let d = packet[3],
               let day = RingDay(bcdYear: y, month: m, day: d),
               let start = day.midnight.adding(minutes: 15 * Int(slot)),
               let calories = packet.u16le(at: 7), let steps = packet.u16le(at: 9),
               let distance = packet.u16le(at: 11) else { return nil }
-        return StepsSlot(start: start, steps: steps, calories: calories * scale, distanceMeters: distance)
+        return StepsSlot(start: start, steps: steps, calories: scale.map { calories * $0 }, distanceMeters: distance)
     }
 
     /// 0x43 replies -> one row per 15-minute slot, in time order. The first well-formed packet for a slot wins.
+    /// With no header in the reply (its first packet lost or damaged), every row's calories is nil: the
+    /// scale flag is in the header, so the raw calories could be ten times too small (docs/CHAOS.md).
     public static func steps(_ packets: [Data]) -> [StepsSlot] {
         let ours = packets.map { ByteView($0) }.filter { $0.count >= 2 && $0[0] == commandSteps && $0[1] != noData }
         // The scale flag may arrive after the data it applies to.
-        let scaled = ours.contains { $0[1] == stepsHeader && $0.count > 3 && $0[3] == 1 }
-        let scale = scaled ? 10 : 1
+        let headers = ours.filter { $0[1] == stepsHeader }
+        let scale: Int? = headers.isEmpty ? nil : (headers.contains { $0.count > 3 && $0[3] == 1 } ? 10 : 1)
         var rows: [WallMinute: StepsSlot] = [:]
         for packet in ours where packet[1] != stepsHeader {
             if let row = stepRow(packet, scale: scale), rows[row.start] == nil {

@@ -328,10 +328,9 @@ public enum SmartNudgePolicy {
         nowMinute: Int,
         wakeMinute: Int,
         batteryPercent: Int?,
-        isCharging: Bool? = nil,
+        isCharging: Bool = false,
         hoursLeft: Double? = nil,
-        daysSinceLastSync: Int? = nil,
-        schedule: CircadianSchedule? = nil
+        daysSinceLastSync: Int? = nil
     ) -> [SmartNudge] {
         var out: [SmartNudge] = []
 
@@ -343,25 +342,17 @@ public enum SmartNudgePolicy {
             ))
         }
 
-        let effectiveWake = schedule?.wakeMinute ?? wakeMinute
-        let inChargeWindow: Bool
-        if let schedule {
-            inChargeWindow = schedule.isInEveningWindow(nowMinute)
-        } else {
-            inChargeWindow = (eveningStartMinute...eveningEndMinute).contains(nowMinute)
-        }
-
-        if inChargeWindow,
-           isCharging != true,
+        if (eveningStartMinute...eveningEndMinute).contains(nowMinute),
+           !isCharging,
            let pct = batteryPercent {
-            let minsToWake = (((effectiveWake - nowMinute) % 1440) + 1440) % 1440
-            let neededHours = Double(minsToWake == 0 ? 1440 : minsToWake) / 60.0 + overnightBufferHours
+            let minsToWake = (1440 - nowMinute) + max(0, min(1439, wakeMinute))
+            let neededHours = Double(minsToWake) / 60.0 + overnightBufferHours
             let shortByProjection = hoursLeft.map { $0.isFinite && $0 < neededHours } ?? false
             if pct <= lowEveningBatteryPercent || shortByProjection {
                 out.append(SmartNudge(
                     kind: .chargeBeforeBed,
                     symbol: "battery.25percent",
-                    message: "Last synced ring battery was \(pct)%. Consider charging for 20\(Wording.unitGap)m before bed so tonight is recorded."
+                    message: "Ring battery is at \(pct)%. Consider charging for 20\(Wording.unitGap)m before bed so tonight is recorded."
                 ))
             }
         }

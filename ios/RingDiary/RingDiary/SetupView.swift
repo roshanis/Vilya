@@ -128,63 +128,16 @@ struct SetupView: View {
     }
 }
 
-/// Calm night-sanctuary card shown on Today during the user's night window (between bedtime and wake-up).
-struct NightSanctuaryBanner: View {
-    let state: NightSanctuaryState
-    let onReveal: () -> Void
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var isPlaceholderRedacted: Bool {
-        redactionReasons.contains(.placeholder)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.s) {
-                Image(systemName: "moon.stars")
-                    .foregroundStyle(Ink.secondary)
-                    .accessibilityHidden(true)
-                Text(state.title)
-                    .font(DashFont.cardTitle)
-                    .foregroundStyle(Ink.primary)
-            }
-            Text(state.subtitle)
-                .font(DashFont.body)
-                .foregroundStyle(Ink.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(isPlaceholderRedacted)
-            if let batteryNote = state.batteryNote {
-                Text(batteryNote)
-                    .font(DashFont.caption)
-                    .foregroundStyle(Ink.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityHidden(isPlaceholderRedacted)
-            }
-            Button(state.revealAction, action: onReveal)
-                .font(DashFont.caption.weight(.medium))
-                .foregroundStyle(Ink.secondary)
-                .frame(minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-                .disabled(isPlaceholderRedacted)
-                .accessibilityHidden(isPlaceholderRedacted)
-        }
-        .dashCard()
-    }
-}
-
 /// Interactive self-contained sample tour opened from SetupView so anyone can explore Raavu
-/// across Morning, Day, Evening, and Night without pairing hardware.
+/// across Morning, Afternoon, Evening, and Night (`TodayMoment`) without pairing hardware.
 private struct SampleTourSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var moment: CircadianMoment = .morning
+    @State private var moment: TodayMoment.Moment = .morning
     @State private var showNightDetails = false
     let onSetUpRing: () -> Void
 
     private let data = SampleTour.sample
-    private var schedule: CircadianSchedule {
-        CircadianSchedule(wakeMinute: data.wakeMinute, sleepNeedMinutes: CircadianSchedule.defaultSleepNeedMinutes)
-    }
 
     var body: some View {
         NavigationStack {
@@ -192,8 +145,8 @@ private struct SampleTourSheet: View {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     Banner(text: SampleTour.tourBanner, symbol: "sparkles")
                     Picker("Moment", selection: $moment) {
-                        ForEach(CircadianMoment.allCases, id: \.self) { m in
-                            Text(m.label).tag(m)
+                        ForEach(TodayMoment.Moment.allCases, id: \.self) { m in
+                            Text(SampleTour.pickerLabel(for: m)).tag(m)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -202,12 +155,17 @@ private struct SampleTourSheet: View {
                     }
 
                     if moment == .night && !showNightDetails {
-                        NightSanctuaryBanner(
-                            state: schedule.nightSanctuary(batteryPercent: data.battery.percent)
-                        ) {
-                            showNightDetails = true
-                        }
+                        NightPageCard(
+                            wakeMinute: data.wakeMinute,
+                            batteryLine: "\(data.battery.percent)% · enough through morning",
+                            onShow: { showNightDetails = true }
+                        )
+                        .background(NightPageCard.ground,
+                                    in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                     } else {
+                        if moment == .night {
+                            BackToNightButton { showNightDetails = false }
+                        }
                         tourHero
                         tourFoldedRows
                     }
@@ -294,9 +252,10 @@ private struct SampleTourSheet: View {
 
     private var tourHero: some View {
         let today = data.today
-        return DashCard(title: "\(moment.label) · \(AutoSyncPolicy.clock(SampleTour.sampleMinute(for: moment)))") {
+        let heading = "\(SampleTour.heading(for: moment)) · \(AutoSyncPolicy.clock(SampleTour.sampleMinute(for: moment)))"
+        return DashCard(title: heading) {
             VStack(alignment: .leading, spacing: Space.m) {
-                Text(moment.headlinePrompt)
+                Text(SampleTour.leadSummary(for: moment))
                     .font(DashFont.caption)
                     .foregroundStyle(Ink.secondary)
                 if typeSize.isAccessibilitySize {

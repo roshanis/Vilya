@@ -95,13 +95,42 @@ public enum SampleTour {
         )
     )
 
-    /// Example clock minute for previewing each `CircadianMoment` in the interactive tour.
-    public static func sampleMinute(for moment: CircadianMoment) -> Int {
+    /// Example clock minute for previewing each `TodayMoment.Moment` in the interactive tour.
+    public static func sampleMinute(for moment: TodayMoment.Moment) -> Int {
         switch moment {
         case .morning: return 8 * 60 + 15
         case .day: return 14 * 60 + 10
-        case .evening: return 21 * 60 + 15
-        case .night: return 23 * 60 + 45
+        case .evening: return 20 * 60 + 30
+        case .night: return 3 * 60
+        }
+    }
+
+    /// Short segmented-picker label for each moment in the tour.
+    public static func pickerLabel(for moment: TodayMoment.Moment) -> String {
+        switch moment {
+        case .morning: return "Morning"
+        case .day: return "Afternoon"
+        case .evening: return "Evening"
+        case .night: return "Night"
+        }
+    }
+
+    /// Heading matching `TodayMoment` ("Good morning", "This afternoon", "This evening", "Good night").
+    public static func heading(for moment: TodayMoment.Moment) -> String {
+        TodayMoment.title(moment) ?? TodayMoment.nightTitle
+    }
+
+    /// One-line explanation of what leads on Today during `moment`.
+    public static func leadSummary(for moment: TodayMoment.Moment) -> String {
+        switch moment {
+        case .morning:
+            return "Last night and Readiness come first when you wake up."
+        case .day:
+            return "Steps so far against your own usual pace come first in the afternoon."
+        case .evening:
+            return "Your day's recap, tonight's bedtime window, and daily tags come first."
+        case .night:
+            return TodayMoment.nightLine
         }
     }
 

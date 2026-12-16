@@ -95,7 +95,6 @@ final class ScrubClock {
 /// 30 days with data. Without it, or when the person picks "Your Mac", it shows the summary the Mac
 /// wrote, with a note when the Mac stopped syncing.
 struct TodayView: View {
-    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var model: SummaryModel
     @EnvironmentObject var ring: RingSyncModel
     @ObservedObject var dash: DashboardModel
@@ -104,9 +103,6 @@ struct TodayView: View {
     @State var scrubClock = ScrubClock()
     /// Score revision detail sheet when the user taps a "score changed" notice.
     @State var shownRevision: ScoreRevision? = nil
-    /// Whether the user asked to expand full cards while Today is in its calm Night Sanctuary moment.
-    @State var showNightDetails = false
-    @State private var nightDetailsDay: String? = nil
     @AppStorage(DisplayPreferences.privacyModeKey) private var privacyMode = false
     @AppStorage(DisplayPreferences.compactDashboardKey) private var compactDashboard = false
     @AppStorage(DisplayPreferences.hideStressKey) private var hideStress = false
@@ -117,6 +113,47 @@ struct TodayView: View {
     @State private var checkInAnswer = CheckInFirst.Answer.unknown
     /// The day `checkInAnswer` was reported for: it counts for that day only.
     @State private var checkInAnswerDay: String? = nil
+    /// "Same order all day" (TodayMoment): on keeps one order; off lets the moment of the day choose.
+    @AppStorage(TodayMoment.sameOrderKey) private var sameOrderAllDay = false
+    /// In the day and the evening, the morning's scores are one line until tapped; this is that tap.
+    @State var morningOpen = false
+    /// The day whose numbers were asked for on the night page ("Show today's numbers").
+    @State var nightNumbersDay: String? = nil
+    /// When the page's moment was last read: on opening Today and on coming back to the app, never while
+    /// the page is being read, so the cards never move under someone's finger. The next open shows the new
+    /// moment.
+    @State var momentClock = Date()
+    /// The sleep need the moment was read with, and the day it belongs to (`holdMoment`).
+    @State var momentNeed: Int? = nil
+    @State var momentNeedDay: String? = nil
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// The moment of the page on screen now (TodayMoment): nil unless today's page from this phone is shown.
+    struct ShownMoment {
+        var moment: TodayMoment.Moment? = nil
+        /// The dim night page shows in place of the cards: the whole page turns dark.
+        var nightPage = false
+        /// The moment whose colour the top of the page takes: Ambient look only, never while the page is
+        /// covered (Privacy mode, the check-in wait), never on the night page's "today's numbers".
+        var tinted: TodayMoment.Moment? = nil
+        /// "Good morning", "This afternoon", "This evening" in place of "Today", with its small symbol.
+        var title: String? = nil
+        var symbol: String? = nil
+    }
+
+    func shownMoment(now: Date) -> ShownMoment {
+        guard source == .ring, let index = dash.index, let page = dash.shownPage else { return ShownMoment() }
+        let isToday = page.iso == index.today
+        let waiting = checkInWaits(day: page.iso, isToday: isToday,
+                                   demoCheckIn: ring.isDemo && model.demoScreen == "checkin-first")
+        let moment = todayMoment(page, isToday: isToday, live: true, waiting: waiting, now: now)
+        let nightPage = moment == .night && nightNumbersDay != page.iso
+        let ambient = AmbientLook.look(stored: lookRaw) == .ambient && !privacyMode && moment != .night
+        return ShownMoment(moment: moment, nightPage: nightPage, tinted: ambient ? moment : nil,
+                           title: TodayMoment.title(moment), symbol: TodayMoment.symbol(moment))
+    }
 
     /// The check-in card's report for `day`. An answer cleared after it was given counts as a skip, so
     /// numbers already seen are not covered again.
@@ -156,12 +193,16 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
+            // Read again every minute: the moment of the day tints the top of the page (Ambient look), and at
+            // night the whole page turns dark while the night page shows.
+            TimelineView(.everyMinute) { _ in
+            let shown = shownMoment(now: DashboardDates.fixedNow ?? momentClock)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: sectionSpacing) {
                         switch source {
                         case .ring:
-                            phoneContent(proxy)
+                            phoneContent(proxy, shown: shown)
                         case .mac:
                             if let s = model.summary { macContent(s, proxy: proxy) }
                         case .none:
@@ -171,7 +212,14 @@ struct TodayView: View {
                     .padding(.top, Space.xs)
                     .padding(.bottom, Space.xxl)
                 }
-                .dashPage()
+                .background(alignment: .top) {
+                    if shown.nightPage {
+                        MomentWash(moment: .night)
+                    } else if let tinted = shown.tinted {
+                        MomentWash(moment: tinted)
+                    }
+                }
+                .dashPage(barAlwaysShown: shown.tinted == nil && !shown.nightPage)
                 .onScrollGeometryChange(for: Bool.self) { g in
                     g.contentOffset.y + g.contentInsets.top > 56
                 } action: { _, isScrolled in
@@ -181,6 +229,16 @@ struct TodayView: View {
                     await PullToSync.run(summary: model, dash: dash, ring: ring)
                 }
                 .task { await demoScroll(proxy) }
+            }
+            .environment(\.colorScheme, shown.nightPage ? .dark : colorScheme)
+            .toolbarColorScheme(shown.nightPage ? .dark : nil, for: .navigationBar, .tabBar)
+            }
+            .onAppear { holdMoment() }
+            .onChange(of: dash.shownPage?.iso) { _, _ in holdMoment() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { holdMoment() }
+                // Leaving the app ends "Show today's numbers": the next look at night is the night page.
+                if phase == .background { nightNumbersDay = nil; morningOpen = false }
             }
             .navigationTitle(scrolled ? screenTitle : "")
             .navigationBarTitleDisplayMode(.inline)
@@ -204,43 +262,12 @@ struct TodayView: View {
                     model.usePickedFolder(url)
                 }
             }
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active {
-                    resetNightDetailsOnLeaveActive()
-                }
-            }
-            .onChange(of: dash.index?.today) { _, newToday in
-                if let newToday {
-                    syncNightDetailsDay(newToday)
-                }
-            }
         }
-    }
-
-    private func revealNightDetails(forDay day: String) {
-        var state = NightSanctuaryRevealState(showNightDetails: showNightDetails, revealedDay: nightDetailsDay)
-        state.reveal(forDay: day)
-        showNightDetails = state.showNightDetails
-        nightDetailsDay = state.revealedDay
-    }
-
-    private func syncNightDetailsDay(_ currentDay: String) {
-        var state = NightSanctuaryRevealState(showNightDetails: showNightDetails, revealedDay: nightDetailsDay)
-        state.resetForCalendarDayChange(currentDay: currentDay)
-        showNightDetails = state.showNightDetails
-        nightDetailsDay = state.revealedDay
-    }
-
-    private func resetNightDetailsOnLeaveActive() {
-        var state = NightSanctuaryRevealState(showNightDetails: showNightDetails, revealedDay: nightDetailsDay)
-        state.resetOnLeaveActive()
-        showNightDetails = state.showNightDetails
-        nightDetailsDay = state.revealedDay
     }
 
     // MARK: this phone
 
-    @ViewBuilder func phoneContent(_ proxy: ScrollViewProxy) -> some View {
+    @ViewBuilder func phoneContent(_ proxy: ScrollViewProxy, shown: ShownMoment = ShownMoment()) -> some View {
         if let index = dash.index {
             let shownDay = dash.selected ?? index.today
             let daySub: String? = {
@@ -251,9 +278,14 @@ struct TodayView: View {
                 return DashboardWording.daySubtitle(shownDay, today: index.today, synced: syncedClock,
                                                     updating: ring.isSyncing)
             }()
-            DayHeader(dash: dash, store: ring.dashboardStore,
-                      subtitle: daySub,
-                      updating: ring.isSyncing && shownDay == index.today)
+            // The night page has no header: only the moon, the wake-up time and the battery.
+            if !shown.nightPage {
+                DayHeader(dash: dash, store: ring.dashboardStore,
+                          subtitle: daySub,
+                          updating: ring.isSyncing && shownDay == index.today,
+                          momentTitle: shown.title, momentSymbol: shown.symbol,
+                          momentAccent: shown.tinted.map(MomentWash.accent))
+            }
             banners
             if let page = dash.shownPage {
                 dayCards(page, today: index.today, proxy: proxy)
@@ -364,6 +396,31 @@ struct TodayView: View {
         score == nil ? "No score" : Wording.band(score).rawValue
     }
 
+    /// Today's moment (TodayMoment) at `now`, or nil for the one fixed order: a past day, a page that is not
+    /// live (the dimmed previous day), the switch "Same order all day", or numbers covered for the check-in.
+    func todayMoment(_ page: DayPage, isToday: Bool, live: Bool, waiting: Bool, now: Date) -> TodayMoment.Moment? {
+        // Privacy mode: one neutral page (P2). The title, the colour and the night page all follow the
+        // bedtime, which comes from the sleep need, so with the readings covered none of them is shown.
+        guard isToday, live, !waiting, !privacyMode else { return nil }
+        // Sample mode keeps the fixed order, so the other screenshots stay as they were; the sample screens
+        // "moment-morning", "moment-day", "moment-evening" and "moment-night" show the four moments.
+        if ring.isDemo, !(model.demoScreen ?? "").hasPrefix("moment-") { return nil }
+        // The sleep need as it was when the moment was last read (`holdMoment`): a sync that changes it
+        // while the page is open does not move the cards.
+        let need = momentNeedDay == page.iso ? momentNeed : page.balance?.needMinutes
+        return TodayMoment.moment(minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute,
+                                  needMinutes: need, sameOrderAllDay: sameOrderAllDay)
+    }
+
+    /// Reads the clock and the shown day's sleep need for the page's moment: on opening Today, on coming
+    /// back to the app and when another day's page arrives. Between those the moment stays as it is.
+    func holdMoment() {
+        momentClock = Date()
+        momentNeedDay = dash.shownPage?.iso
+        momentNeed = dash.shownPage?.balance?.needMinutes
+    }
+
+    /// The day's cards in the order of today's moment (TodayMoment.order).
     /// `live` is false for the previous day's dimmed copy while the chosen day is read: that copy never
     /// opens a sample-mode card.
     @ViewBuilder func dayCards(_ page: DayPage, today: String, proxy: ScrollViewProxy,
@@ -381,6 +438,16 @@ struct TodayView: View {
         // an answer or Skip (CheckInFirst). The sample screen "checkin-first" shows that state.
         let demoCheckIn = ring.isDemo && model.demoScreen == "checkin-first"
         let waiting = checkInWaits(day: page.iso, isToday: isToday, demoCheckIn: demoCheckIn)
+        // The clock is read again every minute, so today's page turns to its evening look at 18:00 while
+        // it stays open (and on the first frame back from the background), and what comes first follows the
+        // moment of the day (TodayMoment). A past day gets no clock.
+        TimelineView(.everyMinute) { context in
+        let now = DashboardDates.fixedNow ?? context.date
+        let minute = DashboardDates.nowMinute(now)
+        let moment = todayMoment(page, isToday: isToday, live: live, waiting: waiting,
+                                 now: DashboardDates.fixedNow ?? momentClock)
+        // At night the page is the dim night card until "Show today's numbers" is tapped for this day.
+        let nightPage = moment == .night && nightNumbersDay != page.iso
         VStack(alignment: .leading, spacing: sectionSpacing) {
             if isToday, waiting {
                 MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
@@ -388,165 +455,186 @@ struct TodayView: View {
                                    onAnswer: { noteCheckIn($0, day: page.iso) }, onSkip: { checkInSkippedDay = page.iso })
                     .id("checkin")
             }
+            if nightPage {
+                NightPageCard(wakeMinute: ring.wakeMinute,
+                              batteryLine: tonightBattery(minute: minute, now: now),
+                              onShow: { nightNumbersDay = page.iso })
+            } else {
+            if moment == .night {
+                BackToNightButton { nightNumbersDay = nil }
+            }
             Group {
-            // The clock is read again every minute, so today's page follows its evening look and Night Sanctuary
-            // while it stays open (and on the first frame back from the background). A past day gets no clock.
-            TimelineView(.everyMinute) { context in
-                let clockNow = DashboardDates.fixedNow ?? context.date
-                let nowMin = DashboardDates.nowMinute(clockNow)
-                let liveDay = DashboardDates.wallDay(clockNow) ?? today
-                let needMins = page.balance?.needMinutes ?? CircadianSchedule.defaultSleepNeedMinutes
-                let schedule = CircadianSchedule(wakeMinute: ring.wakeMinute, sleepNeedMinutes: needMins)
-                let revealState = NightSanctuaryRevealState(showNightDetails: showNightDetails,
-                                                            revealedDay: nightDetailsDay)
-                let presentation = schedule.todayPresentation(
-                    atMinute: nowMin,
-                    currentDay: liveDay,
-                    isToday: isToday,
-                    live: live,
-                    isDemo: ring.isDemo,
-                    privacyMode: privacyMode,
-                    checkInWaiting: waiting,
-                    revealState: revealState
-                )
-                VStack(alignment: .leading, spacing: sectionSpacing) {
-                    if presentation == .nightSanctuary {
-                        let sanctuary = schedule.nightSanctuary(
-                            batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery
-                        )
-                        NightSanctuaryBanner(state: sanctuary) {
-                            revealNightDetails(forDay: liveDay)
-                        }
-                    } else {
-                        ScoreHero(heading: screenTitle,
-                                  scores: [
-                                      HeroScore(title: "Readiness", score: page.readiness.score, color: Metric.readiness,
-                                                band: Self.heroBand(page.readiness.score)),
-                                      HeroScore(title: "Sleep", score: page.sleep.score, color: Metric.sleep,
-                                                band: Self.heroBand(page.sleep.score)),
-                                      HeroScore(title: "Activity", score: page.activity.score, color: Metric.activity,
-                                                band: activityLabel.muted ? activityLabel.text : Self.heroBand(page.activity.score),
-                                                inProgress: activityLabel.muted,
-                                                asOf: stepsAsOf.map { RingWording.hourMinute($0) },
-                                                stepsSoFar: activityLabel.muted ? page.steps : nil),
-                                  ],
-                                  note: isToday && ring.phoneSummary?.note?.day == page.iso ? ring.phoneSummary?.note : nil,
-                                  vitals: page.stripVitals,
-                                  calibratingNights: page.calibrating ? page.nights : nil,
-                                  dayISO: page.iso,
-                                  trends: dash.index?.trends ?? [],
-                                  todayISO: today,
-                                  leadBlock: page.readiness,
-                                  demoExplainer: live ? demoExplainer : nil,
-                                  minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? context.date) : nil,
-                                  daySteps: page.steps)
-                        if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
-                            ScoreRevisionNoticeCard(revision: rev) {
-                                shownRevision = rev
-                            }
-                        }
-                        if isToday, !waiting {
-                            // Near the top, folded to one line once answered (docs/SCORES.md "Morning check-in").
-                            MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
-                                               saves: live && !ring.isDemo, readsFile: !ring.isDemo,
-                                               onAnswer: { noteCheckIn($0, day: page.iso) })
-                                .id("checkin")
-                        }
-                        if live, isToday, !ring.isDemo {
-                            let daysSinceSync: Int? = ring.lastSync.map { Int(clockNow.timeIntervalSince($0.at) / 86_400) }
-                            let nudges = SmartNudgePolicy.evaluate(
-                                nowMinute: nowMin,
-                                wakeMinute: ring.wakeMinute,
-                                batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery,
-                                hoursLeft: dash.index?.battery.hoursLeft,
-                                daysSinceLastSync: daysSinceSync,
-                                schedule: schedule
-                            )
-                            ForEach(nudges) { nudge in
-                                SmartNudgeRow(nudge: nudge)
-                            }
-                        }
-                        if let drift = page.drift { BodyDriftCard(drift: drift).id("drift") }
-                        // Under the scores every card is one line until tapped (FoldCard); sample mode shows them all.
-                        // Its one screenshot of the folded page is the sample screen "folded".
-                        let open = ring.isDemo && model.demoScreen != "folded"
-                        FoldCard(key: "Readiness", summary: CardFolding.scoreSummary(
-                            score: page.readiness.score, label: DashboardWording.scoreLabel(page.readiness.score)),
-                                 alwaysOpen: open) {
-                            ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
-                                            ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
-                        }
-                        .id("Readiness")
-                        FoldCard(key: "Sleep", summary: CardFolding.scoreSummary(
-                            score: page.sleep.score, label: DashboardWording.scoreLabel(page.sleep.score)), alwaysOpen: open) {
-                            ScoreDetailCard(title: "Sleep", block: page.sleep, color: Metric.sleep, ink: Metric.sleepInk,
-                                            label: DashboardWording.scoreLabel(page.sleep.score))
-                        }
-                        .id("Sleep")
-                        FoldCard(key: "Activity", summary: CardFolding.scoreSummary(
-                            score: page.activity.score, label: activityLabel.text, inProgress: activityLabel.muted),
-                                 alwaysOpen: open) {
-                            ScoreDetailCard(title: "Activity", block: page.activity, color: Metric.activity,
-                                            ink: Metric.activityInk, label: activityLabel.text, inProgress: activityLabel.muted)
-                        }
-                        .id("Activity")
-                        // The Ring tab's wake-up time, for today's bedtime line only.
-                        let nightInBed = page.night.map { Int(($0.end.timeIntervalSince($0.start) / 60).rounded()) }
-                        FoldCard(key: "night",
-                                 summary: CardFolding.nightSummary(asleepMinutes: page.night?.asleep, inBedMinutes: nightInBed),
-                                 alwaysOpen: open) {
-                            LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil)
-                        }
-                        .id("night")
-                        let rhrVal = page.vitals.first { $0.kind == .restingHR }?.value
-                        let hrvVal = page.vitals.first { $0.kind == .hrv }?.value
-                        FoldCard(key: "vitals", summary: CardFolding.vitalsSummary(restingHR: rhrVal, hrv: hrvVal),
-                                 alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
-                        FoldCard(key: "activity", summary: CardFolding.stepsSummary(page.steps), alwaysOpen: open) {
-                            ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf)
-                        }
-                        .id("activity")
-                        FoldCard(key: "day",
-                                 summary: CardFolding.throughTheDaySummary(
-                                    stressCount: hideStress ? 0 : page.stress.count,
-                                    hrvCount: page.hrv.count,
-                                    tempCount: page.temp.count),
-                                 alwaysOpen: open) {
-                            ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() })
-                        }
-                        .id("day")
-                        FoldCard(key: "timeline",
-                                 summary: CardFolding.timelineSummary(hasSleep: page.night != nil, activeHours: page.activeHours),
-                                 alwaysOpen: open) {
-                            DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() })
-                        }
-                        .id("timeline")
-                        // The card follows the clock, read again every minute: before the wake-up time, today's card is for
-                        // yesterday (an evening's tags tapped after midnight). Its day, its nights and whether last night is
-                        // in all come from that one moment, never from the day the day list was last read on, so a page
-                        // left open past midnight keeps its own day.
-                        FoldCard(key: "tags", alwaysOpen: open) {
-                            TimelineView(.everyMinute) { context in
-                                let now = DashboardDates.fixedNow ?? context.date
-                                let clockDay = DashboardDates.wallDay(now) ?? today
-                                let tags = TagComparison.tagDay(page: page.iso, today: clockDay,
-                                                                minuteOfDay: DashboardDates.nowMinute(now), wakeMinute: ring.wakeMinute)
-                                DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now),
-                                              trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo)
-                            }
-                        }
-                        .id("tags")
+            // Under the scores every card is one line until tapped (FoldCard); sample mode shows them all.
+            // Its one screenshot of the folded page is the sample screen "folded".
+            let open = ring.isDemo && model.demoScreen != "folded" && !(model.demoScreen ?? "").hasPrefix("moment-")
+            ForEach(TodayMoment.order(moment), id: \.self) { slot in
+            switch slot {
+            case .hero:
+                if TodayMoment.heroFolds(moment), !morningOpen {
+                    MorningScoresRow(line: TodayMoment.morningLine(readiness: page.readiness.score,
+                                                                   sleep: page.sleep.score),
+                                     open: $morningOpen)
+                } else {
+                ScoreHero(heading: TodayMoment.heroFolds(moment) ? TodayMoment.morningTitle : screenTitle,
+                          scores: [
+                              HeroScore(title: "Readiness", score: page.readiness.score, color: Metric.readiness,
+                                        band: Self.heroBand(page.readiness.score)),
+                              HeroScore(title: "Sleep", score: page.sleep.score, color: Metric.sleep,
+                                        band: Self.heroBand(page.sleep.score)),
+                              HeroScore(title: "Activity", score: page.activity.score, color: Metric.activity,
+                                        band: activityLabel.muted ? activityLabel.text : Self.heroBand(page.activity.score),
+                                        inProgress: activityLabel.muted,
+                                        asOf: stepsAsOf.map { RingWording.hourMinute($0) },
+                                        stepsSoFar: activityLabel.muted ? page.steps : nil),
+                          ],
+                          note: isToday && ring.phoneSummary?.note?.day == page.iso ? ring.phoneSummary?.note : nil,
+                          vitals: page.stripVitals,
+                          calibratingNights: page.calibrating ? page.nights : nil,
+                          dayISO: page.iso,
+                          trends: dash.index?.trends ?? [],
+                          todayISO: today,
+                          leadBlock: page.readiness,
+                          demoExplainer: live ? demoExplainer : nil,
+                          minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? context.date) : nil,
+                          daySteps: page.steps)
+                if TodayMoment.heroFolds(moment) {
+                    MorningFoldButton(open: $morningOpen)
+                }
+                if live, !ring.isDemo, let rev = dash.revisions[page.iso] {
+                    ScoreRevisionNoticeCard(revision: rev) {
+                        shownRevision = rev
                     }
                 }
-                .onChange(of: liveDay) { _, newDay in
-                    syncNightDetailsDay(newDay)
                 }
+            case .checkin:
+                if isToday, !waiting {
+                    // Near the top, folded to one line once answered (docs/SCORES.md "Morning check-in").
+                    MorningCheckInCard(day: page.iso, trends: dash.index?.trends ?? [],
+                                       saves: live && !ring.isDemo, readsFile: !ring.isDemo,
+                                       onAnswer: { noteCheckIn($0, day: page.iso) })
+                        .id("checkin")
+                }
+            case .nudges:
+                if live, isToday, !ring.isDemo {
+                    let daysSinceSync: Int? = ring.lastSync.map { Int(now.timeIntervalSince($0.at) / 86_400) }
+                    let nudges = SmartNudgePolicy.evaluate(
+                        nowMinute: minute,
+                        wakeMinute: ring.wakeMinute,
+                        batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery,
+                        isCharging: dash.index?.battery.label.lowercased().contains("charg") == true,
+                        hoursLeft: dash.index?.battery.hoursLeft,
+                        daysSinceLastSync: daysSinceSync
+                    )
+                    ForEach(nudges) { nudge in
+                        SmartNudgeRow(nudge: nudge)
+                    }
+                }
+            case .drift:
+                if let drift = page.drift { BodyDriftCard(drift: drift).id("drift") }
+            case .readiness:
+                FoldCard(key: "Readiness", summary: CardFolding.scoreSummary(
+                    score: page.readiness.score, label: DashboardWording.scoreLabel(page.readiness.score)),
+                         alwaysOpen: open) {
+                    ScoreDetailCard(title: "Readiness", block: page.readiness, color: Metric.readiness,
+                                    ink: Metric.readinessInk, label: DashboardWording.scoreLabel(page.readiness.score))
+                }
+                .id("Readiness")
+            case .sleep:
+                FoldCard(key: "Sleep", summary: CardFolding.scoreSummary(
+                    score: page.sleep.score, label: DashboardWording.scoreLabel(page.sleep.score)), alwaysOpen: open) {
+                    ScoreDetailCard(title: "Sleep", block: page.sleep, color: Metric.sleep, ink: Metric.sleepInk,
+                                    label: DashboardWording.scoreLabel(page.sleep.score))
+                }
+                .id("Sleep")
+            case .activityScore:
+                FoldCard(key: "Activity", summary: CardFolding.scoreSummary(
+                    score: page.activity.score, label: activityLabel.text, inProgress: activityLabel.muted),
+                         alwaysOpen: open) {
+                    ScoreDetailCard(title: "Activity", block: page.activity, color: Metric.activity,
+                                    ink: Metric.activityInk, label: activityLabel.text, inProgress: activityLabel.muted)
+                }
+                .id("Activity")
+            case .night:
+                // The Ring tab's wake-up time, for today's bedtime line only. Open by itself in the morning.
+                let nightInBed = page.night.map { Int(($0.end.timeIntervalSince($0.start) / 60).rounded()) }
+                FoldCard(key: "night",
+                         summary: CardFolding.nightSummary(asleepMinutes: page.night?.asleep, inBedMinutes: nightInBed),
+                         alwaysOpen: open || TodayMoment.nightOpens(moment)) {
+                    LastNightCard(page: page, wakeMinute: isToday ? ring.wakeMinute : nil)
+                }
+                .id("night")
+            case .vitals:
+                let rhrVal = page.vitals.first { $0.kind == .restingHR }?.value
+                let hrvVal = page.vitals.first { $0.kind == .hrv }?.value
+                FoldCard(key: "vitals", summary: CardFolding.vitalsSummary(restingHR: rhrVal, hrv: hrvVal),
+                         alwaysOpen: open) { VitalsCard(page: page, isToday: isToday) }.id("vitals")
+            case .activity:
+                FoldCard(key: "activity", summary: CardFolding.stepsSummary(page.steps), alwaysOpen: open) {
+                    ActivityCard(page: page, isToday: isToday, stepsReadAt: stepsAsOf)
+                }
+                .id("activity")
+            case .day:
+                FoldCard(key: "day",
+                         summary: CardFolding.throughTheDaySummary(
+                            stressCount: hideStress ? 0 : page.stress.count,
+                            hrvCount: page.hrv.count,
+                            tempCount: page.temp.count),
+                         alwaysOpen: open) {
+                    ThroughTheDayCard(page: page, onScrub: { scrubClock.at = Date() })
+                }
+                .id("day")
+            case .timeline:
+                FoldCard(key: "timeline",
+                         summary: CardFolding.timelineSummary(hasSleep: page.night != nil, activeHours: page.activeHours),
+                         alwaysOpen: open) {
+                    DailyTimelineCard(page: page, readsTags: !ring.isDemo, onScrub: { scrubClock.at = Date() })
+                }
+                .id("timeline")
+            case .tags:
+                // The card follows the clock, read again every minute: before the wake-up time, today's card is for
+                // yesterday (an evening's tags tapped after midnight). Its day, its nights and whether last night is
+                // in all come from that one moment, never from the day the day list was last read on, so a page
+                // left open past midnight keeps its own day.
+                FoldCard(key: "tags", alwaysOpen: open || moment == .evening || moment == .night) {
+                    let clockDay = DashboardDates.wallDay(now) ?? today
+                    let tags = TagComparison.tagDay(page: page.iso, today: clockDay,
+                                                    minuteOfDay: minute, wakeMinute: ring.wakeMinute)
+                    DailyTagsCard(day: tags.day, note: tags.note, today: clockDay, lastNightIn: ring.lastNightIn(at: now),
+                                  trends: dash.index?.trends ?? [], saves: live && !ring.isDemo, readsFile: !ring.isDemo)
+                }
+                .id("tags")
+            case .stepsNow:
+                StepsNowCard(page: page, stepsReadAt: stepsAsOf, minuteOfDay: minute)
+            case .yourDay:
+                YourDayCard(page: page, stepsReadAt: stepsAsOf, activityInProgress: activityLabel.muted)
+            case .lightsOut:
+                if let line = page.tonightBedtime(wakeMinute: ring.wakeMinute) {
+                    TonightCard(line: line, wakeMinute: ring.wakeMinute)
+                }
+            case .battery:
+                if let line = tonightBattery(minute: minute, now: now) {
+                    TonightBatteryRow(line: line)
+                }
+            }
             }
             }
             .redacted(reason: waiting ? .placeholder : [])
             .allowsHitTesting(!waiting)
             .accessibilityHidden(waiting)
+            }
         }
+        }
+    }
+
+    /// The ring's battery for the evening card and the night page: its level, and "enough through morning"
+    /// when the battery card's estimate, counted from its last reading, still lasts until the wake-up time.
+    func tonightBattery(minute: Int, now: Date) -> String? {
+        let battery = dash.index?.battery
+        // Both on the ring's wall clock: the chart's `levels` times are not real instants.
+        let since = battery?.minutesSinceLastReading(now: now)
+        return TodayMoment.batteryLine(percent: battery?.lastPercent ?? ring.lastSync?.battery,
+                                       hoursLeft: battery?.hoursLeft, minutesSinceReading: since,
+                                       minutesToWake: TodayMoment.minutesUntil(ring.wakeMinute, from: minute))
     }
 
     /// When today's steps were last read from the ring, for today's page only, and only when that read

@@ -5,6 +5,8 @@
 # With NIGHT_ENDS set (for example NIGHT_ENDS="06:10 06:30 06:50 07:10") it takes only the Last night
 # screen, in the light look, once per time: night-end-0610.png and so on, each from its own sample files
 # whose night ends at that time (tools/make_screenshot_data.py --night-end). No other shot is taken.
+# With MOMENTS set (MOMENTS=1) it takes only Today at the four moments of the day (TodayMoment), dark
+# and light: 15-moment-morning-dark.png and so on. The full run takes them too.
 set -euo pipefail
 OUT="${1:-screenshots}"
 mkdir -p "$OUT"
@@ -57,6 +59,18 @@ codesign --force --sign - "$APP"
 
 xcrun simctl boot "$UDID" || true
 xcrun simctl bootstatus "$UDID" -b
+# Sets the status-bar clock for a moment shot. simctl refused "3:00" in one run and a full ISO time with
+# an offset in the next ("Invalid, non-ISO date/time string"), so try several spellings, say which one
+# worked, and carry on without a clock rather than lose the rest of the pictures.
+bar_clock() {
+  local h="${1%%:*}" m="${1#*:}" day
+  day="$(date +%F)"
+  for t in "$1" "$(printf '%02d:%s' "$((10#$h))" "$m")" "$(printf '%sT%02d:%s:00Z' "$day" "$((10#$h))" "$m")" \
+           "$(printf '%sT%02d:%s:00.000Z' "$day" "$((10#$h))" "$m")"; do
+    if xcrun simctl status_bar "$UDID" override --time "$t" 2>/dev/null; then echo "status bar clock: $t"; return 0; fi
+  done
+  echo "warning: simctl took no spelling of $1 for the status bar clock" >&2
+}
 # 08:15: the app's sample mode pretends it is 08:15 too (DashboardDates.fixedNow), so the "now" line and
 # "In progress" agree with the clock in the status bar.
 xcrun simctl status_bar "$UDID" override --time "8:15" --batteryState charged --batteryLevel 100 \
@@ -75,6 +89,30 @@ shot() {   # shot NAME [SCREEN]: launch, wait for it to settle, take a picture
   fi
   sleep 6
   xcrun simctl io "$UDID" screenshot "$OUT/$1.png"
+}
+
+# moment_shots LOOK: Today at the four moments of the day (TodayMoment). The afternoon and the evening
+# have their own sample database, synced at 14:02 and 20:18 (the same times as RingSyncModel.loadDemo
+# for these screens), so their steps are that hour's and not the morning's. The evening's night also ends
+# at 07:42, so last night's bedtime is late and the "Tonight" card shows (TonightBedtime.line hides it
+# when the note says "earlier" and the time is not earlier than last night's). Needs DATA, PY and DEMO.
+moment_shots() {
+  local day="$(date +%F)"
+  if [ ! -e "$DATA/sample-moment-day.db" ]; then
+    "$PY" tools/make_screenshot_data.py --day "$day" --out "$DATA/sample-moment-day.json" \
+      --db "$DATA/sample-moment-day.db" --sync 14:02
+    "$PY" tools/make_screenshot_data.py --day "$day" --out "$DATA/sample-moment-evening.json" \
+      --db "$DATA/sample-moment-evening.db" --sync 20:18 --night-end 07:42
+  fi
+  for pair in morning=8:15 day=14:10 evening=20:30 night=3:00; do
+    bar_clock "${pair#*=}"
+    case "${pair%%=*}" in
+      day) DEMO_DB="$DATA/sample-moment-day.db" ;;
+      evening) DEMO_DB="$DATA/sample-moment-evening.db" ;;
+      *) DEMO_DB="$DATA/sample-ring.db" ;;
+    esac
+    shot "15-moment-${pair%%=*}-$1" "moment-${pair%%=*}"
+  done
 }
 
 finish() {   # stop the app, then smaller copies, easy to send on
@@ -100,6 +138,21 @@ if [ -n "${DOCTOR_REPORT:-}" ]; then
     DEMO="$DATA/sample-today.json" DEMO_DB="$DATA/sample-ring.db" shot "11d-doctor-report-$look" doctor-report
     sleep 10
     xcrun simctl io "$UDID" screenshot "$OUT/11d-doctor-report-$look-later.png"
+  done
+  finish
+  exit 0
+fi
+
+if [ -n "${MOMENTS:-}" ]; then
+  # Today at the four moments of the day (TodayMoment), in both appearances: MOMENTS=1 tools/ios_screenshots.sh
+  PY="${PYTHON:-$(command -v python || command -v python3)}"
+  DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents"
+  mkdir -p "$DATA"
+  "$PY" tools/make_screenshot_data.py --day "$(date +%F)" --out "$DATA/sample-today.json" --db "$DATA/sample-ring.db"
+  DEMO="$DATA/sample-today.json"
+  for look in dark light; do
+    xcrun simctl ui "$UDID" appearance "$look"
+    moment_shots "$look"
   done
   finish
   exit 0
@@ -160,6 +213,10 @@ for look in light dark; do
   shot "10-today-bottom-$look" end
   shot "11-folded-cards-$look" folded        # under the scores, every card folded to one line (FoldCard)
   shot "11b-checkin-first-$look" checkin-first   # "Check in before the score": numbers covered until an answer or Skip
+  # Today at the four moments of the day (TodayMoment): what comes first follows the clock.
+  moment_shots "$look"
+  DEMO_DB="$DATA/sample-ring.db"
+  xcrun simctl status_bar "$UDID" override --time "8:15"
   # Trends tab
   shot "08-trends-$look" trends             # the Last week card (closed) and the top of the 7-day scores
   shot "08a-trends-week-$look" trends-week  # the Last week card with "More about last week" open
