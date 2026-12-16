@@ -728,11 +728,12 @@ def test_the_faces_hide_the_scores_when_ios_hides_the_widget():
     number = ring[ring.index("if !scoresHidden {"):]
     assert "Text(WidgetWording.number(score))" in _body(number, "if !scoresHidden")
     assert ring.rstrip("}").rstrip().endswith(".privacySensitive()")
-    # The arc's fraction and the number are drawn nowhere else.
-    assert faces.count("WidgetDisplay.fraction(") == 1 and faces.count("WidgetWording.number(") == 1
+    # The arc's fraction and the number are drawn nowhere else (ring + large-text textRow).
+    assert faces.count("WidgetDisplay.fraction(") == 1 and faces.count("WidgetWording.number(") == 2
     row = _body(faces, "private func textRow(_ name: String, _ score: Int?) -> some View")
-    assert "Text(WidgetWording.scoreRow(name, scoresHidden ? nil : score))" in row and ".privacySensitive()" in row
-    assert faces.count("WidgetWording.scoreRow(") == 1
+    assert "let shown = scoresHidden ? nil : score" in row
+    assert "Text(WidgetWording.number(shown))" in row
+    assert ".layoutPriority(1)" in row and ".privacySensitive()" in row
     columns = _body(faces, "private func mediumColumns(")
     assert columns.count("band: bands && s != nil && !scoresHidden,") == 2
     # The spoken label sits on the whole face, outside the privacy sensitive views, so it hides the scores itself.

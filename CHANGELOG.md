@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Changed
+
+- Pre-demo polish, touch targets, widget accessibility, and accurate docs: `FoldCard` puts `.dashCard()` inside the folded button label (so the whole card is tappable, >= 44pt), raises "Show less" to 44pt, and attaches a soft impact haptic to a stable outer container triggered by a per-card `@State` counter; small-widget large-text score rows (`WidgetFaces.textRow`) give the score number `.layoutPriority(1)` so "Readiness 86" never drops its number, and message lines wrap cleanly so wake times stay visible; `WeekendSleepComparison` uses `DashboardWording.shortDuration` ("19 m", not "0 h 19 m"); `TrendsScreen` checks `dash.failed || ring.syncProblem == .cannotOpenData` before showing loading placeholders (`"Your ring is syncing…"` while `dash.busy || ring.isSyncing`, else `"Reading your ring data…"`) while keeping `.privacyCover(privacyMode)` on content; `AmbientBackdrop` increases gradient/disc opacity from 0.06/0.04 to 0.09/0.06 while keeping verified WCAG AA contrast >= 4.54 in light and dark mode; `RingScreen` About text clarifies `ring.db` backup scope (locked with iCloud Keychain) and TestFlight vs. 7-day Xcode installs; `README.md` uses the Swift 5 mode badge; and `docs/FAQ.md` reconciles 1-year and 10-year synthetic storage and backup estimates with 7-day raw-packet pulls kept verbatim (`Promise D1`). No scores, promises, or ring commands changed.
+
 ## 0.4.1 - 2026-12-16
 
 The fifth tagged release: the Four moments Today screen, which merged after the 0.4.0 tag. App version 0.4.1 (`MARKETING_VERSION`).
