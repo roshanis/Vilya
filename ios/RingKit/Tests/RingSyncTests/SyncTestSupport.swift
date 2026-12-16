@@ -109,11 +109,16 @@ final class SyncHarness {
 final class ProgressLog: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [SyncProgress] = []
+    /// Called on the engine's actor with each report, after it is logged: a test looks at what is
+    /// stored at that moment.
+    var onAppend: ((SyncProgress) -> Void)?
 
     func append(_ progress: SyncProgress) {
         lock.lock()
         items.append(progress)
+        let hook = onAppend
         lock.unlock()
+        hook?(progress)
     }
 
     var all: [SyncProgress] {

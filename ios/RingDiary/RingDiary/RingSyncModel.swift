@@ -701,7 +701,17 @@ final class RingSyncModel: ObservableObject {
     private func show(_ progress: SyncProgress) {
         if syncFraction != nil {
             syncFraction = progress.fractionComplete
-            syncStageLabel = Self.stageKind(for: progress.stage).label
+            syncStageLabel = SyncStageKind.progressLabel(Self.stageKind(for: progress.stage),
+                                                         done: progress.completedRequests,
+                                                         of: progress.plannedRequests)
+        }
+        // The morning's full pull has stored today and last night: show them now, not when the older
+        // days are in too (`PhoneRingStore.showStoredSoFar`).
+        if progress.todayStored, let store {
+            Task {
+                guard await store.showStoredSoFar() else { return }
+                await self.refreshPhoneSummary()
+            }
         }
     }
 
@@ -1147,6 +1157,9 @@ final class RingSyncModel: ObservableObject {
     func refreshPhoneSummary() async {
         guard let store, !isDemo || demoDatabase else { return }
         guard let snap = try? await store.snapshot(now: Date(), lastSync: lastSync?.at, battery: lastSync?.battery) else {
+            // The screens still read the data again (after a sync, the data has changed): the dashboard's
+            // own read has its own retry and failure line, so Today never stays on the numbers from before.
+            phoneDataVersion += 1
             return
         }
         phoneSummary = snap.summary

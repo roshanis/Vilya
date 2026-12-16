@@ -192,8 +192,12 @@ public actor SyncEngine {
         // each such wait is time the requests the sync needs may not have (in the background iOS allows
         // a sync only a limited time).
         var extraUnanswered = false
-        for command in SyncPlan.historyCommands(scope: options.scope, today: today,
-                                                rereadNight: options.rereadNight) {
+        let todayBlock = SyncPlan.todayBlockCount(scope: options.scope, today: today)
+        for (index, command) in SyncPlan.historyCommands(scope: options.scope, today: today,
+                                                         rereadNight: options.rereadNight).enumerated() {
+            // A full pull: today's block is stored (each reply is committed as it ends), so the screens
+            // may read it before the older days come in.
+            if let todayBlock, index == todayBlock { report(.request(command), state, todayStored: true) }
             let extra = extras.contains(command)
             if extra && extraUnanswered {
                 state.planned -= 1
@@ -460,9 +464,9 @@ public actor SyncEngine {
                                           extra: extra))
     }
 
-    private func report(_ stage: SyncProgress.Stage, _ state: RunState) {
+    private func report(_ stage: SyncProgress.Stage, _ state: RunState, todayStored: Bool = false) {
         onProgress?(SyncProgress(stage: stage, completedRequests: state.steps.count,
-                                 plannedRequests: max(state.planned, state.steps.count)))
+                                 plannedRequests: max(state.planned, state.steps.count), todayStored: todayStored))
     }
 
     private func result(_ state: RunState, options: SyncOptions, startedAt: WallMinute, started: Duration,

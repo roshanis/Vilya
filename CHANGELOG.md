@@ -4,6 +4,15 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Changed
+
+- **The morning sync shows last night sooner.** The first sync of the day reads the whole week from the ring (about 33 requests, often a minute or more), and until now Today changed only when all of it was in, so the numbers looked stuck while the sync ran. The full pull now reads today and last night first (today's steps, heart rate and HRV, stress, then sleep, blood oxygen and skin temperature: the same requests, in the same order, as the later syncs of a morning that read the night again), then days 1 to 6. As soon as that first part is stored, Today, the widget and the summary show it; the older days follow at the end. The same requests as before, none added; only their order changed. A short wake in the background that runs out of time now has a better chance of having stored last night already. Scores read while a sync still runs are not recorded as a score revision; the read when the sync ends is the one that counts. Rules: `SyncPlan.historyCommands`, `SyncPlan.todayBlockCount`, `SyncProgress.todayStored`, `PhoneRingStore.showStoredSoFar`; tests `SyncEngineTests` (`testAFullPullReadsTodayAndLastNightBeforeTheOlderDays`, `testAFullPullSaysOnceWhenTodayAndLastNightAreStored`, `testOnlyAFullPullSaysTodayIsStored`).
+- **Sync progress shows a count.** The line under the title while a sync runs now says how far it is, for example "Reading HRV… 12 of 33" (`SyncStageKind.progressLabel`, tests in `DisplayPolishTests`). Connecting, getting ready and updating the scores keep their plain words.
+
+### Fixed
+
+- After a sync ends, Today reads the ring data again even when the summary read that normally triggers it fails, so the screen never stays on the numbers from before the sync.
+
 ## 0.4.1 - 2026-12-16
 
 The fifth tagged release: the Four moments Today screen, which merged after the 0.4.0 tag. App version 0.4.1 (`MARKETING_VERSION`).

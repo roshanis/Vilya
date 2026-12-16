@@ -344,11 +344,16 @@ public struct SyncProgress: Sendable, Equatable {
     public var completedRequests: Int
     /// Requests planned (the owner-mode settings writes are added when they are known).
     public var plannedRequests: Int
+    /// In a full pull: today's block of history requests (`SyncPlan.todayBlockCount`: today and last
+    /// night) has been answered and stored, whatever each reply's status, and the older days are still to
+    /// come. The app may show what is stored now. False in every other sync, and before that point.
+    public var todayStored: Bool
 
-    public init(stage: Stage, completedRequests: Int, plannedRequests: Int) {
+    public init(stage: Stage, completedRequests: Int, plannedRequests: Int, todayStored: Bool = false) {
         self.stage = stage
         self.completedRequests = completedRequests
         self.plannedRequests = plannedRequests
+        self.todayStored = todayStored
     }
 
     /// 0...1, for a progress bar.
@@ -361,13 +366,16 @@ public struct SyncProgress: Sendable, Equatable {
 
 /// The requests of one sync, in the plan's order.
 public enum SyncPlan {
-    /// The history requests (steps 4–6 of the plan's "Order of each sync"): for each day 0...6 (or today
-    /// only) activity `43`, the heart-rate log `15` for that day's midnight and HRV `39`; for
-    /// `.todayAndYesterday`, then yesterday's activity `43` (days_ago 1) alone; then stress `37` (today
-    /// only); then, for a full pull, the V2 sleep, SpO2 and temperature frames, and for a today-only pull
-    /// the V2 temperature frames alone (daytime skin temperature), or all three when it reads last night
-    /// again (`rereadNight`). `.steps` is activity
-    /// `43` alone: days_ago 0, then days_ago 1 when it asks for yesterday.
+    /// The history requests (steps 4–6 of the plan's "Order of each sync"): for today activity `43`, the
+    /// heart-rate log `15` for today's midnight and HRV `39`; for `.todayAndYesterday`, then yesterday's
+    /// activity `43` (days_ago 1) alone; then stress `37` (today only); then, for a full pull, the V2
+    /// sleep, SpO2 and temperature frames, and for a today-only pull the V2 temperature frames alone
+    /// (daytime skin temperature), or all three when it reads last night again (`rereadNight`). A full
+    /// pull then reads days 1...6 the same way (`43`, `15`, `39` for each), after today's block
+    /// (`todayBlockCount`): today and last night come first, in the order a today-only sync that reads the
+    /// night again has always used, so the screens can show them before the older days are in
+    /// (`SyncProgress.todayStored`). `.steps` is activity `43` alone: days_ago 0, then days_ago 1 when it
+    /// asks for yesterday.
     public static func historyCommands(scope: SyncScope, today: RingDay,
                                        rereadNight: Bool = false) -> [RingCommand] {
         let days: ClosedRange<Int>
@@ -377,12 +385,13 @@ public enum SyncPlan {
         case .steps(let yesterday):
             return yesterday ? [.activity(daysAgo: 0), .activity(daysAgo: 1)] : [.activity(daysAgo: 0)]
         }
-        var commands: [RingCommand] = []
-        for n in days {
-            commands.append(.activity(daysAgo: n))
-            if let day = today.adding(days: -n) { commands.append(.hrLog(day: day)) }
-            commands.append(.hrv(daysAgo: n))
+        func day(_ n: Int) -> [RingCommand] {
+            var out: [RingCommand] = [.activity(daysAgo: n)]
+            if let day = today.adding(days: -n) { out.append(.hrLog(day: day)) }
+            out.append(.hrv(daysAgo: n))
+            return out
         }
+        var commands = day(days.lowerBound)
         if scope == .todayAndYesterday { commands.append(.activity(daysAgo: 1)) }
         commands.append(.stress)
         if scope == .full || rereadNight {
@@ -390,7 +399,19 @@ public enum SyncPlan {
         } else {
             commands.append(.v2(.temperature))
         }
+        for n in days.dropFirst() { commands += day(n) }
         return commands
+    }
+
+    /// How many of a full pull's history requests (`historyCommands`) make up today's block: today's
+    /// activity, heart-rate log and HRV, stress, and the V2 sleep, SpO2 and temperature frames. Once they
+    /// are stored the engine reports `SyncProgress.todayStored`. Nil for every other scope, whose history
+    /// is today's block already.
+    public static func todayBlockCount(scope: SyncScope, today: RingDay) -> Int? {
+        guard scope == .full else { return nil }
+        let all = historyCommands(scope: .full, today: today)
+        guard let end = all.firstIndex(of: .v2(.temperature)) else { return nil }
+        return end + 1
     }
 
     /// The history requests of a sync that the sync does not need (its extras): the V2 sleep and SpO2

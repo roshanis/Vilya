@@ -222,4 +222,19 @@ public enum SyncStageKind: String, CaseIterable, Equatable, Sendable {
         case .updating: return "Updating scores…"
         }
     }
+
+    /// The stage's label with how far the sync is, "Reading HRV… 12 of 33", so a long sync (the
+    /// morning's full pull reads the whole week) visibly moves on. Connecting, getting ready and updating
+    /// the scores keep their plain label, as does a count that makes no sense (nothing planned, or more
+    /// done than planned).
+    public static func progressLabel(_ kind: SyncStageKind, done: Int, of planned: Int) -> String {
+        switch kind {
+        case .connecting, .discovering, .updating:
+            return kind.label
+        default:
+            guard planned > 0, done >= 0, done <= planned else { return kind.label }
+            // The request being read now is the next one after those done.
+            return "\(kind.label) \(min(done + 1, planned)) of \(planned)"
+        }
+    }
 }

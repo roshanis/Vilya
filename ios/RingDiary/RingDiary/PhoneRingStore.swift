@@ -414,6 +414,20 @@ actor PhoneRingStore {
         return try window.days.map { try history.metrics(for: $0) }
     }
 
+    /// During a full pull, once today's block is stored (`SyncProgress.todayStored`): the four reads that
+    /// work during a sync (`readHistory`) move on from the data as it was when the sync started to the
+    /// data as it is now, so the screens show today and last night before the older days come in. Every
+    /// reply is committed whole as it ends, so the new read never sees half a reply. False, and nothing
+    /// changed, when no sync runs or no reader was held (the reads then refuse, as before).
+    @discardableResult
+    func showStoredSoFar() -> Bool {
+        guard syncing, readerHeld, let reader else { return false }
+        reader.database.connection.endReadSnapshot()
+        readerHeld = (try? reader.database.connection.beginReadSnapshot()) != nil
+        dataChanged()
+        return readerHeld
+    }
+
     // MARK: the dashboard
 
     /// The database may have changed: forget what the dashboard worked out.
