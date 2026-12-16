@@ -40,9 +40,20 @@ final class OvernightChangeTests: XCTestCase {
     }
 
     func testReadingsAboveAndBelowAreBothNamed() {
+        // Opposite physiological signals sharing the same numeric direction (HR/temp above + HRV above)
+        // are never merged into one clause.
         let all = OvernightChange.readingLine(restingHR: R(value: 59, usual: 53...57), hrv: R(value: 52, usual: 41...50),
                                               temperature: R(value: 37.1, usual: 36.3...36.7))
-        XCTAssertEqual(all, "Your resting heart rate, HRV and skin temperature were above your usual range.")
+        XCTAssertEqual(all, "Your resting heart rate and skin temperature were above your usual range. "
+                            + "Your HRV was also above its usual range.")
+        let oppositeAbove = OvernightChange.readingLine(restingHR: R(value: 59, usual: 53...57),
+                                                        hrv: R(value: 52, usual: 41...50), temperature: none)
+        XCTAssertEqual(oppositeAbove, "Your resting heart rate was above your usual range. "
+                                      + "Your HRV was also above its usual range.")
+        let oppositeBelow = OvernightChange.readingLine(restingHR: R(value: 51, usual: 53...57),
+                                                        hrv: R(value: 38, usual: 41...50), temperature: none)
+        XCTAssertEqual(oppositeBelow, "Your resting heart rate was below your usual range. "
+                                      + "Your HRV was also below its usual range.")
         let mixed = OvernightChange.readingLine(restingHR: R(value: 51, usual: 53...57), hrv: R(value: 52, usual: 41...50),
                                                 temperature: R(value: 36.1, usual: 36.3...36.7))
         XCTAssertEqual(mixed, "Your HRV was above your usual range and your resting heart rate and skin temperature "
