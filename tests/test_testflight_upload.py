@@ -155,6 +155,9 @@ def test_build_only_archives_release_and_exports_without_uploading(repo):
     out = _run(repo)
     assert out.returncode == 0, out.stderr
     assert "BUILT, NOT UPLOADED: app 0.3.0" in out.stdout
+    # The full commit is printed with the build number, so the upload can be matched to it exactly.
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo[0], capture_output=True, text=True).stdout.strip()
+    assert f"main {head}," in out.stdout and len(head) == 40
     archive, export = _calls(repo)
     assert archive.startswith("archive ") and "-configuration Release" in archive
     assert "-allowProvisioningUpdates" in archive and "SWIFT_ACTIVE_COMPILATION_CONDITIONS" not in archive

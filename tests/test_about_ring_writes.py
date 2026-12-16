@@ -1,0 +1,24 @@
+"""The Ring tab's About text must name everything the app can write to the ring.
+
+The app sets the ring's clock once a day and can write the ring's logging settings (heart-rate
+interval, blood oxygen, stress). An About text that says "the only thing it changes is its clock"
+is wrong, and an outside review of 0.3.0 caught exactly that.
+"""
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+APP = REPO / "ios" / "RingDiary" / "RingDiary"
+
+
+def test_about_names_the_clock_and_the_logging_settings():
+    text = (APP / "RingScreen.swift").read_text(encoding="utf-8")
+    assert "The only thing it changes on the ring" not in text
+    line = next(l for l in text.splitlines() if "reads your ring over Bluetooth" in l)
+    assert "its clock, once a day" in line
+    assert "logging settings" in line
+    assert "heart rate" in line and "blood oxygen" in line and "stress" in line
+
+
+def test_no_source_comment_claims_the_clock_is_the_only_write():
+    for path in APP.glob("*.swift"):
+        assert "only write is the ring's clock" not in path.read_text(encoding="utf-8"), path.name

@@ -196,7 +196,8 @@ def upsert_series(db, kind: str, rows, commit=True) -> int:
 
 def _steps_rows(db, rows) -> int:
     for k, idx in (("steps", 1), ("calories", 2), ("distance", 3)):
-        _series_rows(db, k, [(r[0], r[idx]) for r in rows])
+        # Calories is None when the reply's header was lost: leave the slot's stored calories alone.
+        _series_rows(db, k, [(r[0], r[idx]) for r in rows if r[idx] is not None])
     return len(rows)
 
 
@@ -227,7 +228,7 @@ def keep_past_series(db, kind: str, rows, why: str) -> None:
 def _keep_past_steps_rows(db, rows, why: str) -> int:
     n = 0
     for k, idx in (("steps", 1), ("calories", 2), ("distance", 3)):
-        n += _keep_past_series_rows(db, k, [(r[0], r[idx]) for r in rows], why)
+        n += _keep_past_series_rows(db, k, [(r[0], r[idx]) for r in rows if r[idx] is not None], why)
     return n
 
 

@@ -94,7 +94,7 @@ RAW = [
     # Big data: one chunk per frame; an unknown frame type is ignored.
     [11, "2026-11-09T08:02", "big:spo2", "bc 2a 01 02 60", 5],
     [12, "2026-11-09T08:02", "big:spo2", "bc 2a 00 03 61", 5],
-    [13, "2026-11-09T08:02", "big:temp", "bc 25 01 04 0f", 6],
+    [13, "2026-11-09T08:02", "big:temp", "bc 25 01 04 21", 6],  # 33.5 deg C: inside ingest.PLAUSIBLE,
     [14, "2026-11-09T08:02", "big:sleep", "bc 27 01 8a 1e 3c", 7],
     [15, "2026-11-09T08:02", "big:other", "bc 31 00 00 00", 8],
     # A bad label: reported, replay goes on.

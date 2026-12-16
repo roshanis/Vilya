@@ -1,0 +1,555 @@
+// RingSyncTests: the chaos loop. A made-up ring (FakeRing) that misbehaves on purpose, a database file
+// on disk, and a fixed random seed. Each round runs several syncs the way the phone runs them (owner
+// build for the clock set alone, settings never written). Before most syncs the harness picks trouble:
+// the ring drops the link partway through a reply, stalls, sends bytes that fail their checksum,
+// repeats itself, sends error replies or packets nobody asked for; the app is sent to the background
+// (the sync is cancelled at a random request), killed (the files on disk are copied as they are at
+// that moment and opened as the next launch would), or restarted between syncs. After every sync the
+// harness checks the rules in docs/CHAOS.md:
+//
+//   C1  a reading the phone has saved is never lost (a replaced value is kept in past_samples);
+//   C2  nothing is made up: every saved reading is one the ring really holds;
+//   C3  the database file is never damaged, also in the copy a killed app leaves behind;
+//   C4  every sync ends (bounded time) and lets go of the ring;
+//   C5  ring safety: settings are never written, and the clock is set only after every history read
+//       came back whole (promise R2);
+//   C6  the Today screen's numbers can always be worked out: no error, every score 0 to 100 or blank;
+//   C7  it heals: one plain sync after the trouble leaves exactly what a never-troubled phone has.
+//
+// CHAOS_ROUNDS and CHAOS_SEED (environment) run a longer or different loop; the defaults keep CI quick.
+import Foundation
+import XCTest
+@testable import RingSync
+import RingKit
+import RingProtocol
+import RingStore
+
+final class ChaosLoopTests: XCTestCase {
+    private var rounds: Int { Int(ProcessInfo.processInfo.environment["CHAOS_ROUNDS"] ?? "") ?? 40 }
+    private var seed: UInt64 { UInt64(ProcessInfo.processInfo.environment["CHAOS_SEED"] ?? "") ?? 20_261_215 }
+
+    func test_chaosLoop_theSevenRulesHoldWhateverTheRingAndThePhoneDo() async throws {
+        let reference = try await ChaosWorld.referenceState()
+        var rng = SeededGenerator(seed)
+        var tally: [String: Int] = [:]
+        for round in 0..<rounds {
+            let world = try ChaosWorld(round: round)
+            defer { world.removeFiles() }
+            let syncs = 2 + Int(rng.next() % 5)
+            for n in 0..<syncs {
+                let trouble = ChaosTrouble.pick(&rng)
+                for t in trouble.names { tally[t, default: 0] += 1 }
+                let at = "round \(round) sync \(n) \(trouble.names)"
+                try await world.sync(with: trouble, rng: &rng, reference: reference, context: at)
+            }
+            // C7: one plain sync heals everything.
+            try world.reopen()
+            let healed = await world.plainSync()
+            XCTAssertEqual(healed.outcome, .complete, "round \(round): healing sync \(String(describing: healed.failure))")
+            try world.checkEveryRule(reference: reference, healed: true, context: "round \(round) healed")
+        }
+        print("chaos loop: \(rounds) rounds, seed \(seed), trouble used: \(tally.sorted { $0.key < $1.key })")
+    }
+
+    /// Finding 1 (docs/CHAOS.md): an activity reply whose header was lost saved calories ten times too
+    /// small, and they replaced the right ones. Now calories are left out of such a reply.
+    func test_finding1_aReplyWithoutItsHeaderNeverSavesOrReplacesCalories() throws {
+        let history = try RingHistory.inMemory()
+        let at = SyncFixture.start.minute
+        let whole = SyntheticRing.activity(day: SyncFixture.today, slots: 2)
+        _ = try history.record(label: "steps:0", packets: whole, at: at)
+        func calories() throws -> [Double] {
+            try history.database.connection.query("SELECT value FROM samples WHERE kind = 'calories' ORDER BY ts")
+                .map { $0[0].double ?? .nan }
+        }
+        XCTAssertEqual(try calories(), [15_000, 15_110])
+        _ = try history.record(label: "steps:0", packets: Array(whole.dropFirst()), at: at)
+        XCTAssertEqual(try calories(), [15_000, 15_110])
+        let fresh = try RingHistory.inMemory()
+        let rows = try fresh.record(label: "steps:0", packets: Array(whole.dropFirst()), at: at).rows
+        XCTAssertEqual(rows["steps"], 2)
+        XCTAssertEqual(try fresh.database.connection.scalar("SELECT COUNT(*) FROM samples WHERE kind = 'calories'")?.int, 0)
+        XCTAssertEqual(try fresh.database.connection.scalar("SELECT COUNT(*) FROM samples WHERE kind = 'distance'")?.int, 2)
+    }
+
+    /// An activity reply with one slot of an odd date, through the real engine: the odd packet must reach
+    /// raw storage (so the test really exercises ingest). Returns the stored steps rows of that date and
+    /// any quarantined `past_samples` steps rows of that date.
+    private func syncWithOddDate(_ date: [UInt8], prefix: String) async throws -> (raw: Bool, rows: Int, quarantined: Int, result: SyncResult) {
+        let h = try SyncHarness(build: .owner, marker: .owner, settingsWrites: false)
+        let command = RingCommand.activity(daysAgo: 0)
+        h.fake.script(command, ChaosWorld.withOddDate(date, command: command, good: ChaosWorld.healthy(command)))
+        let result = await h.run()
+        let odd = ChaosWorld.oddDatePacket(date, slots: 3)
+        let raw = try h.rawBatches(label: "steps:0").contains { $0.contains(odd) }
+        let rows = try h.history.database.connection.scalar(
+            "SELECT COUNT(*) FROM samples WHERE kind = 'steps' AND substr(ts, 1, 4) = ?", [.text(prefix)])?.int ?? -1
+        let quarantined = try h.history.database.connection.scalar(
+            "SELECT COUNT(*) FROM past_samples WHERE kind = 'steps' AND why = 'stale' AND substr(ts, 1, 4) = ?",
+            [.text(prefix)])?.int ?? -1
+        return (raw, rows, quarantined, result)
+    }
+
+    func test_futureDateSlot_reachesRawStorage_andIsNotSaved() async throws {
+        let (raw, rows, quarantined, result) = try await syncWithOddDate(ChaosWorld.futureDateBCD, prefix: "2099")
+        XCTAssertEqual(result.outcome, .complete)
+        XCTAssertTrue(raw, "the odd packet never reached raw storage")
+        XCTAssertEqual(rows, 0, "a slot dated 2099 was saved")
+        XCTAssertEqual(quarantined, 0, "a future slot is dropped, not quarantined as stale")
+    }
+
+    /// Stale-clock guard (docs/CHAOS.md, PR 136): a slot dated years back reaches raw storage, is excluded
+    /// from `samples`, and is quarantined in `past_samples` (`why = 'stale'`).
+    func test_pastDateSlot_reachesRawStorage_andIsQuarantined() async throws {
+        let (raw, rows, quarantined, result) = try await syncWithOddDate(ChaosWorld.pastDateBCD, prefix: "2001")
+        XCTAssertEqual(result.outcome, .complete)
+        XCTAssertTrue(raw, "the odd packet never reached raw storage")
+        XCTAssertEqual(rows, 0, "a slot dated 2001 was saved into samples")
+        XCTAssertEqual(quarantined, 1, "a slot dated 2001 was not quarantined in past_samples")
+    }
+
+    /// Finding 2 (docs/CHAOS.md): readings no body can give were saved. They are left out now, and the
+    /// raw reply is still kept. The ranges are written as numbers here (as tests/test_chaos_plausible.py).
+    func test_finding2_impossibleReadingsAreNotSaved() throws {
+        let p = RingIngestor.plausible
+        XCTAssertEqual(p["hr"], 25...230); XCTAssertEqual(p["hrv"], 1...300); XCTAssertEqual(p["stress"], 0...100)
+        XCTAssertEqual(p["spo2"], 50...100); XCTAssertEqual(p["temp"], 20...42)
+        XCTAssertEqual(p["steps"], 0...6000); XCTAssertEqual(p["distance"], 0...10000)
+        XCTAssertEqual(RingIngestor.maxNightMinutes, 1440)
+
+        let history = try RingHistory.inMemory()
+        let at = SyncFixture.start.minute
+        let day = SyncFixture.today
+        for command in [RingCommand.hrLog(day: day), .activity(daysAgo: 0), .v2(.spo2), .v2(.temperature), .v2(.sleep),
+                        .hrv(daysAgo: 0), .stress] {
+            let replies = ChaosWorld.nonsense(for: command, good: [])
+            let packets = replies.compactMap { reply -> [UInt8]? in
+                switch reply { case .uart(let b), .bigData(let b): return b; default: return nil }
+            }
+            let label = try XCTUnwrap(RingLabel(command: command, requestedAt: at))
+            _ = try history.record(label, packets: packets, at: at)
+        }
+        let c = history.database.connection
+        XCTAssertEqual(try c.scalar("SELECT COUNT(*) FROM samples")?.int, 0, "an impossible reading was saved")
+        XCTAssertEqual(try c.scalar("SELECT COUNT(*) FROM sleep_sessions")?.int, 0, "an impossible night was saved")
+        XCTAssertGreaterThan(try c.scalar("SELECT COUNT(*) FROM raw_packets")?.int ?? 0, 0, "the raw replies are kept")
+
+        // The edges are kept.
+        let edges = [SeriesPoint(ts: at, value: 25), SeriesPoint(ts: at, value: 230), SeriesPoint(ts: at, value: 24.9),
+                     SeriesPoint(ts: at, value: 230.5)]
+        XCTAssertEqual(RingIngestor.plausible("hr", edges).map(\.value), [25, 230])
+    }
+}
+
+// MARK: - Trouble
+
+/// What can go wrong around one sync.
+struct ChaosTrouble {
+    enum RingFault: CaseIterable {
+        case dropMidReply, stallMidReply, badChecksum, randomBytes, repeatReply, errorReply, strayPacket,
+             slowButFine, brokenV2Frame
+        // Round 2: packets that pass every check but carry nonsense (a ring firmware glitch).
+        case impossibleValues, futureDate
+        /// A slot dated 2001-01-01: quarantined into `past_samples` (`why = 'stale'`) by the 30-day
+        /// past-date limit (`RingIngestor.pastLimitMinutes`), never written to `samples`.
+        case pastDate
+    }
+
+    /// The faults the loop picks from: all of them.
+    static let activeFaults = RingFault.allCases
+
+    /// Faults on chosen requests (history requests and the battery read).
+    var faults: [(match: RingCommand, fault: RingFault)] = []
+    /// The app goes to the background: the sync is cancelled at this request (counted from 1).
+    var cancelAtWrite: Int?
+    /// The app is killed at this request: the files are copied as they are and checked.
+    var killAtWrite: Int?
+    /// The app is closed and opened again before the sync.
+    var restartFirst = false
+    /// The ring cannot be reached at all.
+    var unreachable = false
+
+    var names: [String] {
+        var out = faults.map { "\($0.fault)" }
+        if cancelAtWrite != nil { out.append("background") }
+        if killAtWrite != nil { out.append("killed") }
+        if restartFirst { out.append("restart") }
+        if unreachable { out.append("unreachable") }
+        return out.isEmpty ? ["none"] : out
+    }
+
+    static let historyRequests: [RingCommand] = {
+        var list: [RingCommand] = [.battery]
+        list += (0...6).map { RingCommand.activity(daysAgo: $0) }
+        list += (0...6).map { RingCommand.hrLog(day: SyncFixture.day($0)) }
+        list += (0...6).map { RingCommand.hrv(daysAgo: $0) }
+        list += [.stress, .v2(.sleep), .v2(.spo2), .v2(.temperature)]
+        return list
+    }()
+
+    static func pick(_ rng: inout SeededGenerator) -> ChaosTrouble {
+        var t = ChaosTrouble()
+        let roll = rng.next() % 10
+        if roll == 0 { return t }                   // a quiet sync now and then
+        if roll == 1 { t.unreachable = true; return t }
+        let count = 1 + Int(rng.next() % 4)
+        for _ in 0..<count {
+            let command = historyRequests[Int(rng.next() % UInt64(historyRequests.count))]
+            let fault = activeFaults[Int(rng.next() % UInt64(activeFaults.count))]
+            t.faults.append((command, fault))
+        }
+        if rng.next() % 5 == 0 { t.cancelAtWrite = 1 + Int(rng.next() % 30) }
+        if rng.next() % 4 == 0 { t.killAtWrite = 1 + Int(rng.next() % 30) }
+        if rng.next() % 3 == 0 { t.restartFirst = true }
+        return t
+    }
+}
+
+// MARK: - The world: one phone, one ring, one database file
+
+final class ChaosWorld {
+    let dir: URL
+    let path: String
+    let fake: FakeRing
+    private(set) var history: RingHistory
+
+    init(round: Int) throws {
+        dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chaos-\(ProcessInfo.processInfo.processIdentifier)-\(round)-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        path = dir.appendingPathComponent("ring.db").path
+        fake = FakeRing(today: SyncFixture.today)
+        history = try RingHistory(path: path)
+        try history.database.enableWAL()
+    }
+
+    func removeFiles() { try? FileManager.default.removeItem(at: dir) }
+
+    /// The app is closed and opened again, as PhoneRingStore.open does.
+    func reopen() throws {
+        history = try RingHistory(path: path)
+        try history.database.enableWAL()
+    }
+
+    func engine() -> SyncEngine {
+        let clock = fake.clock
+        return SyncEngine(link: fake, history: history, buildMode: .owner, settingsWrites: false,
+                          markerMode: { .owner }, wallNow: { SyncFixture.wall(after: clock.elapsed) },
+                          clock: clock, timeouts: SyncFixture.timeouts)
+    }
+
+    func plainSync() async -> SyncResult {
+        fake.connectError = nil
+        fake.onWrite = nil
+        fake.clearScripts()
+        return await engine().run()
+    }
+
+    // MARK: one troubled sync
+
+    func sync(with trouble: ChaosTrouble, rng: inout SeededGenerator, reference: ChaosState,
+              context: String) async throws {
+        if trouble.restartFirst { try reopen() }
+        let before = try ChaosState.read(history.database)
+        let writesBefore = fake.writes.count
+        let connectsBefore = fake.connectCount
+        let disconnectsBefore = fake.disconnectCount
+
+        fake.connectError = trouble.unreachable ? .connectFailed("chaos: out of range") : nil
+        for (command, fault) in trouble.faults {
+            fake.script(command, ChaosWorld.replies(for: command, fault: fault, rng: &rng))
+        }
+        let engine = self.engine()
+        let kills = KillBox()
+        let fakeRef = fake
+        let dbPath = path
+        let killDir = dir
+        fake.onWrite = { _ in
+            let n = fakeRef.writes.count - writesBefore
+            if n == trouble.cancelAtWrite { engine.cancel() }
+            if n == trouble.killAtWrite { kills.copy(dbPath: dbPath, into: killDir) }
+        }
+        let started = fake.clock.elapsed
+        let result = await engine.run()
+        fake.onWrite = nil
+        // Scripts the sync never reached stay with the fake; a later sync meets them (more trouble).
+
+        // C4: the sync ended in bounded time and let go of the ring.
+        XCTAssertLessThan(fake.clock.elapsed - started, .seconds(20 * 60), "\(context): sync ran too long")
+        if fake.connectCount > connectsBefore {
+            XCTAssertGreaterThan(fake.disconnectCount, disconnectsBefore, "\(context): ring not let go")
+        }
+        // C5: ring safety.
+        let written = Array(fake.writes[writesBefore...]).map(\.command)
+        XCTAssertFalse(written.contains { if case .settingsWrite = $0 { return true }; return false },
+                       "\(context): a setting was written")
+        let historyFailed = result.steps.contains { isHistory($0.command) && !$0.status.isSuccess }
+        if historyFailed {
+            XCTAssertFalse(written.contains(where: isSetTime), "\(context): clock set after an incomplete pull")
+        }
+        // C1, C2, C3, C6 on the live file.
+        try checkEveryRule(reference: reference, healed: false, context: context, before: before)
+        // C1, C3 on what a killed app leaves behind: the next launch opens it.
+        if let copy = kills.path {
+            let reopened = try RingHistory(path: copy)
+            try ChaosWorld.checkIntegrity(reopened.database, context: "\(context) killed copy")
+            let killed = try ChaosState.read(reopened.database)
+            ChaosState.assertNothingLost(before: before, after: killed, context: "\(context) killed copy")
+            ChaosState.assertNothingMadeUp(killed, reference: reference, context: "\(context) killed copy")
+            kills.remove()
+        }
+    }
+
+    func checkEveryRule(reference: ChaosState, healed: Bool, context: String, before: ChaosState? = nil) throws {
+        try ChaosWorld.checkIntegrity(history.database, context: context)
+        let now = try ChaosState.read(history.database)
+        if let before { ChaosState.assertNothingLost(before: before, after: now, context: context) }
+        ChaosState.assertNothingMadeUp(now, reference: reference, context: context)
+        if healed {
+            let missing = reference.samples.subtracting(now.samples)
+            XCTAssertTrue(missing.isEmpty, "\(context): healing sync left \(missing.count) readings out, e.g. \(missing.sorted().prefix(3))")
+            XCTAssertEqual(now.nights, reference.nights, "\(context): healing sync did not restore the night")
+        }
+        // C6: the Today screen.
+        do {
+            let days = try history.dashboardDays(through: SyncFixture.today)
+            for day in days {
+                for score in [day.scores.sleep.score, day.scores.activity.score, day.scores.readiness.score] {
+                    if let score { XCTAssertTrue((0...100).contains(score), "\(context): score \(score)") }
+                }
+            }
+        } catch {
+            XCTFail("\(context): Today could not be worked out: \(error)")
+        }
+    }
+
+    static func checkIntegrity(_ db: RingDatabase, context: String) throws {
+        let check = try db.connection.scalar("PRAGMA integrity_check")?.string
+        XCTAssertEqual(check, "ok", "\(context): database damaged")
+    }
+
+    // MARK: the ring's misbehaviour
+
+    /// The healthy answer FakeRing gives (copied from its `healthyAnswer`, which is private).
+    static func healthy(_ command: RingCommand) -> [FakeRing.Reply] {
+        let today = SyncFixture.today
+        switch command {
+        case .battery: return [.uart(SyntheticRing.battery(BatteryStatus(percent: 76, charging: false)))]
+        case .activity(let d): return SyntheticRing.activity(day: today.adding(days: -d)).map { .uart($0) }
+        case .hrLog(let day): return SyntheticRing.heartRateLog(day: day).map { .uart($0) }
+        case .hrv: return SyntheticRing.halfHourSeries(RingCommandID.hrv, base: 30).map { .uart($0) }
+        case .stress: return SyntheticRing.halfHourSeries(RingCommandID.stress, base: 20).map { .uart($0) }
+        case .v2(.sleep): return SyntheticRing.chunks(SyntheticRing.sleepFrame()).map { .bigData($0) }
+        case .v2(.spo2): return SyntheticRing.chunks(SyntheticRing.spo2Frame()).map { .bigData($0) }
+        case .v2(.temperature): return SyntheticRing.temperatureFrames().map { .bigData($0) }
+        default: return []
+        }
+    }
+
+    static func replies(for command: RingCommand, fault: ChaosTrouble.RingFault,
+                        rng: inout SeededGenerator) -> [FakeRing.Reply] {
+        let good = healthy(command)
+        let cut = good.isEmpty ? 0 : Int(rng.next() % UInt64(good.count))
+        switch fault {
+        case .dropMidReply:
+            return Array(good.prefix(cut)) + [.disconnect("chaos: link lost")]
+        case .stallMidReply:
+            return Array(good.prefix(cut))
+        case .badChecksum:
+            var out = good
+            if !out.isEmpty {
+                switch out[cut] {
+                case .uart(var bytes): bytes[bytes.count - 1] &+= 1; out[cut] = .uart(bytes)
+                case .bigData(let bytes): out[cut] = .bigData(SyntheticRing.corrupted(bytes))
+                default: break
+                }
+            }
+            return out
+        case .randomBytes:
+            var junk = (0..<(1 + Int(rng.next() % 30))).map { _ in UInt8(truncatingIfNeeded: rng.next()) }
+            if junk.count == RingPacket.length {
+                // Never a packet whose checksum happens to be right: that is a different test.
+                junk[junk.count - 1] = RingChecksum.uart(Array(junk.dropLast())) &+ 1
+            }
+            var out = good
+            let isV2: Bool = { if case .v2 = command { return true }; return false }()
+            out.insert(isV2 ? .bigData(junk) : .uart(junk), at: cut)
+            return out
+        case .repeatReply:
+            return good + good
+        case .errorReply:
+            return [.uart(SyntheticRing.errorReply(command.id))]
+        case .strayPacket:
+            var out = good
+            out.insert(.uart(SyntheticRing.packetSize()), at: cut)
+            out.insert(.uart(SyntheticRing.battery(BatteryStatus(percent: 12, charging: true))), at: cut)
+            return out
+        case .slowButFine:
+            var out: [FakeRing.Reply] = []
+            for reply in good { out += [.pause(.milliseconds(Int64(rng.next() % 2_500))), reply] }
+            return out
+        case .impossibleValues:
+            return nonsense(for: command, good: good)
+        case .futureDate, .pastDate:
+            return withOddDate(fault == .futureDate ? futureDateBCD : pastDateBCD, command: command, good: good)
+        case .brokenV2Frame:
+            guard case .v2 = command else { return Array(good.prefix(cut)) + [.disconnect("chaos")] }
+            // Chunks out of order: the frame cannot be put back together.
+            var out = good
+            if out.count > 1 { out.swapAt(0, out.count - 1) }
+            return out
+        }
+    }
+
+    static let futureDateBCD: [UInt8] = [0x99, 0x12, 0x31]   // 2099-12-31
+    static let pastDateBCD: [UInt8] = [0x01, 0x01, 0x01]     // 2001-01-01
+
+    /// The packet with an odd date that `withOddDate` puts in an activity reply: slot 40 (10:00), 32 steps.
+    /// Its index is 0 and its total is the reply's own, so it never ends the reply early.
+    static func oddDatePacket(_ date: [UInt8], slots: Int) -> [UInt8] {
+        SyntheticRing.packet(RingCommandID.activity, date + [40, 0, UInt8(slots), 0x10, 0, 0x20, 0, 0x30, 0])
+    }
+
+    /// The healthy activity reply with one slot of another date right after its header (right checksum).
+    static func withOddDate(_ date: [UInt8], command: RingCommand, good: [FakeRing.Reply]) -> [FakeRing.Reply] {
+        guard case .activity = command, good.count > 1 else { return good }
+        var out = good
+        out.insert(.uart(oddDatePacket(date, slots: good.count - 1)), at: 1)
+        return out
+    }
+
+    /// The healthy reply with impossible values in it (right checksums and CRCs).
+    static func nonsense(for command: RingCommand, good: [FakeRing.Reply]) -> [FakeRing.Reply] {
+        switch command {
+        case .hrLog(let day):
+            let values: [UInt8] = [255, 0, 250, 1, 240, 2, 245, 3, 251]
+            return [.uart(SyntheticRing.packet(RingCommandID.heartRateLog, [0x00, 3, 5])),
+                    .uart(SyntheticRing.packet(RingCommandID.heartRateLog, [0x01] + SyntheticRing.le32(day.timegm) + values)),
+                    .uart(SyntheticRing.packet(RingCommandID.heartRateLog, [0x02] + [UInt8](repeating: 255, count: 13)))]
+        case .activity(let d):
+            guard let date = SyncFixture.today.adding(days: -d)?.bcdBytes else { return good }
+            // 65,535 steps and 655 km in one quarter hour.
+            return [.uart(SyntheticRing.packet(RingCommandID.activity, [0xF0, 1, 0x01])),
+                    .uart(SyntheticRing.packet(RingCommandID.activity, date + [28, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]))]
+        case .hrv, .stress:
+            let id = command == .stress ? RingCommandID.stress : RingCommandID.hrv
+            return [.uart(SyntheticRing.packet(id, [0x00, 4])),
+                    .uart(SyntheticRing.packet(id, [0x01, 0x1E] + [UInt8](repeating: 255, count: 12))),
+                    .uart(SyntheticRing.packet(id, [0xFF]))]
+        case .v2(.spo2):
+            var payload: [UInt8] = []
+            for daysAgo: UInt8 in [1, 0] { payload.append(daysAgo); for _ in 0..<24 { payload += [255, 255] } }
+            return SyntheticRing.chunks(SyntheticRing.frame(type: BigDataType.spo2.rawValue, payload: payload)).map { .bigData($0) }
+        case .v2(.temperature):
+            return [.bigData(SyntheticRing.frame(type: BigDataType.temperature.rawValue,
+                                                 payload: [0, 0x1E] + [UInt8](repeating: 255, count: 48)))]
+        case .v2(.sleep):
+            // A "night" of 255 + 255 + ... minutes that starts after it ends.
+            let stages: [UInt8] = [0x02, 255, 0x03, 255, 0x04, 255, 0x05, 255]
+            let record: [UInt8] = [0, UInt8(4 + stages.count)] + SyntheticRing.le16(23 * 60) + SyntheticRing.le16(1) + stages
+            return SyntheticRing.chunks(SyntheticRing.frame(type: BigDataType.sleep.rawValue, payload: [1] + record)).map { .bigData($0) }
+        default:
+            return good
+        }
+    }
+
+    /// What a never-troubled phone holds after syncs with this ring.
+    static func referenceState() async throws -> ChaosState {
+        let h = try SyncHarness(build: .owner, marker: .owner, settingsWrites: false)
+        let result = await h.run()
+        XCTAssertEqual(result.outcome, .complete)
+        return try ChaosState.read(h.history.database)
+    }
+}
+
+extension RingCommand {
+    /// The request id of a history or battery request (for an error reply).
+    var id: UInt8 {
+        switch self {
+        case .battery: return RingCommandID.battery
+        case .activity: return RingCommandID.activity
+        case .hrLog: return RingCommandID.heartRateLog
+        case .hrv: return RingCommandID.hrv
+        case .stress: return RingCommandID.stress
+        default: return 0x7F
+        }
+    }
+}
+
+/// A copy of the database files, taken at the moment the app is "killed".
+final class KillBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _path: String?
+
+    var path: String? { lock.lock(); defer { lock.unlock() }; return _path }
+
+    func copy(dbPath: String, into dir: URL) {
+        lock.lock(); defer { lock.unlock() }
+        guard _path == nil else { return }
+        let fm = FileManager.default
+        let target = dir.appendingPathComponent("killed-\(UUID().uuidString).db").path
+        for suffix in ["", "-wal"] where fm.fileExists(atPath: dbPath + suffix) {
+            try? fm.copyItem(atPath: dbPath + suffix, toPath: target + suffix)
+        }
+        _path = target
+    }
+
+    func remove() {
+        guard let p = path else { return }
+        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: p + suffix) }
+        lock.lock(); _path = nil; lock.unlock()
+    }
+}
+
+// MARK: - What the database holds
+
+struct ChaosState: Equatable {
+    struct Sample: Hashable, Comparable {
+        var kind: String, ts: String, value: Double
+        static func < (a: Sample, b: Sample) -> Bool { (a.kind, a.ts, a.value) < (b.kind, b.ts, b.value) }
+    }
+    struct Night: Hashable { var start: String, end: String, stages: String }
+
+    var samples: Set<Sample>
+    var past: Set<Sample>
+    var nights: Set<Night>
+    var pastNights: Set<Night>
+
+    static func read(_ db: RingDatabase) throws -> ChaosState {
+        let c = db.connection
+        func samples(_ sql: SQL) throws -> Set<Sample> {
+            Set(try c.query(sql).map {
+                Sample(kind: $0[0].string ?? "", ts: $0[1].string ?? "", value: $0[2].double ?? .nan)
+            })
+        }
+        let nights = Set(try c.query("""
+            SELECT s.start, s.end, COALESCE((SELECT group_concat(ts || '|' || stage || '|' || minutes, ';')
+                   FROM (SELECT * FROM sleep_stages st WHERE st.session = s.start ORDER BY ts)), '')
+            FROM sleep_sessions s
+            """).map { Night(start: $0[0].string ?? "", end: $0[1].string ?? "", stages: $0[2].string ?? "") })
+        let pastNights = Set(try c.query("SELECT start, end, stages FROM past_sleep").map {
+            Night(start: $0[0].string ?? "", end: $0[1].string ?? "", stages: $0[2].string ?? "")
+        })
+        return ChaosState(samples: try samples("SELECT kind, ts, value FROM samples"), past: try samples("SELECT kind, ts, value FROM past_samples"), nights: nights,
+                          pastNights: pastNights)
+    }
+
+    /// C1: every reading and night saved before is still there, or kept in the past tables.
+    static func assertNothingLost(before: ChaosState, after: ChaosState, context: String) {
+        let kept = after.samples.union(after.past)
+        let lost = before.samples.subtracting(kept)
+        XCTAssertTrue(lost.isEmpty, "\(context): \(lost.count) saved readings lost, e.g. \(lost.sorted().prefix(3))")
+        let starts = Set(after.nights.map(\.start))
+        for night in before.nights where !starts.contains(night.start) && !after.pastNights.contains(night) {
+            XCTFail("\(context): saved night \(night.start) lost")
+        }
+    }
+
+    /// C2: every reading is one the ring really holds.
+    static func assertNothingMadeUp(_ state: ChaosState, reference: ChaosState, context: String) {
+        let madeUp = state.samples.subtracting(reference.samples)
+        XCTAssertTrue(madeUp.isEmpty, "\(context): \(madeUp.count) readings the ring never sent, e.g. \(madeUp.sorted().prefix(3))")
+        let extraNights = state.nights.subtracting(reference.nights)
+        XCTAssertTrue(extraNights.isEmpty, "\(context): nights the ring never sent: \(extraNights)")
+    }
+}
