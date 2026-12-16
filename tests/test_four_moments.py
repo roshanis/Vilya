@@ -55,6 +55,10 @@ def test_screenshots_and_docs():
     # The afternoon and evening pictures have their own sample sync, the same in the app and the data.
     sync = _code(APP / "RingSyncModel.swift")
     assert 'screen == "moment-day" ? (14, 2) : screen == "moment-evening" ? (20, 18) : (7, 42)' in sync
+    # The evening picture's 06:30 wake-up is set for that launch only: nothing is written to the settings.
+    demo = _body(sync, "private func loadDemo(")
+    assert 'if screen == "moment-evening" { wakeMinute = 6 * 60 + 30 }' in demo
+    assert "defaults.set" not in demo
     model = _code(APP / "SummaryModel.swift")
     for line in ['case "moment-day": (14, 10)', 'case "moment-evening": (20, 30)', 'case "moment-night": (3, 0)']:
         assert line in model, line
