@@ -68,7 +68,7 @@ if [ "$(git rev-parse HEAD)" != "$MAIN" ]; then
   echo "HEAD is not origin's main ($MAIN). Check out main and pull first; only merged code goes to TestFlight." >&2
   exit 1
 fi
-SHA="$(git rev-parse --short "$MAIN")"
+SHA="$MAIN"   # the full sha, recorded with the build number
 
 BUILD="$(date -u +%Y%m%d%H%M)"
 TMP="${TMPDIR:-/tmp}"

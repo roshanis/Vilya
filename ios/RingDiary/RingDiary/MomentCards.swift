@@ -1,0 +1,457 @@
+import RingDiaryCore
+import Charts
+import RingKit
+import SwiftUI
+
+// The short cards the four moments put first on today's page (TodayMoment): steps against the person's own
+// pace in the day, the day's recap, tonight's bedtime and the ring's battery in the evening, and the dim
+// night page. They show numbers the page already has; nothing here is stored or scored.
+
+/// Today's steps against the same hours of the 14 days before (`StepPaceComparison`), through the last
+/// whole hour before the steps were read, as the Activity card counts it. Nil on a past day, before 07:00's
+/// read, after 22:00, or with fewer than 3 days to compare with.
+func stepPace(page: DayPage, stepsReadAt: Date?) -> StepPaceSummary? {
+    guard let hourly = page.hourly, let history = page.stepHistory, let read = stepsReadAt,
+          let readAt = WallMinute(instant: read, timeZone: .current), readAt.ringDay.iso == page.iso
+    else { return nil }
+    return StepPaceComparison.compute(todayISO: page.iso, todayHourly: hourly, throughHour: readAt.hour - 1,
+                                      history: history)
+}
+
+/// The big number at the top of a moment card, with its small capital label above it.
+private struct MomentNumber: View {
+    let label: String
+    let value: String
+    var ink: Color = Ink.primary
+
+    var body: some View {
+        VStack(spacing: Space.xs) {
+            Text(label.uppercased())
+                .font(DashFont.caption)
+                .tracking(1.5)
+                .foregroundStyle(Ink.secondary)
+            Text(value)
+                .font(DashFont.leadNumber)
+                .foregroundStyle(ink)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Two small figures side by side under a moment card's number.
+private struct MomentPair: View {
+    let left: (value: String, label: String)
+    let right: (value: String, label: String)?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(Surface.hairline)
+            HStack(spacing: 0) {
+                figure(left)
+                if let right {
+                    Divider().overlay(Surface.hairline)
+                    figure(right)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Space.m)
+        }
+    }
+
+    private func figure(_ f: (value: String, label: String)) -> some View {
+        VStack(spacing: 2) {
+            Text(f.value).font(DashFont.statNumber).foregroundStyle(Ink.primary)
+            Text(f.label).font(DashFont.caption).foregroundStyle(Ink.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The pill under a moment number: "Compared with you: 600 ahead of your usual by 14:00".
+private struct MomentPill: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(DashFont.body)
+            .foregroundStyle(Ink.primary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Space.m)
+            .padding(.vertical, Space.s)
+            .background(Surface.band, in: Capsule())
+    }
+}
+
+/// Day: "Steps so far", the person's own usual by this hour beside it, where the day is heading. Before
+/// today's first read of the steps there is no number at all, only when they will appear.
+struct StepsNowCard: View {
+    let page: DayPage
+    let stepsReadAt: Date?
+    /// The clock the page's moment was read at, for how old the read is.
+    let minuteOfDay: Int
+
+    var body: some View {
+        let pace = stepPace(page: page, stepsReadAt: stepsReadAt)
+        VStack(spacing: Space.m) {
+            MomentNumber(label: TodayMoment.stepsNowTitle,
+                         value: TodayMoment.stepsValue(steps: page.steps, read: stepsReadAt != nil),
+                         ink: Metric.activityInk)
+            if stepsReadAt == nil {
+                Text(TodayMoment.noStepsYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                    .multilineTextAlignment(.center)
+            } else if let pace {
+                if let usual = TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour) {
+                    MomentPill(text: usual)
+                }
+                if let hourly = page.hourly, let history = page.stepHistory,
+                   let usual = TodayMoment.usualCumulative(todayISO: page.iso, history: history) {
+                    PaceChart(today: TodayMoment.cumulative(hourly, throughHour: pace.throughHour), usual: usual,
+                              caption: TodayMoment.trackLine(projected: pace.projectedTotal))
+                } else {
+                    Text(TodayMoment.trackLine(projected: pace.projectedTotal))
+                        .font(DashFont.caption).foregroundStyle(Ink.secondary)
+                }
+            } else {
+                Text(TodayMoment.noPaceYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            if let read = stepsReadAt {
+                Text(TodayMoment.readLine(readMinute: DashboardDates.nowMinute(read), now: minuteOfDay))
+                    .font(DashFont.caption).foregroundStyle(Ink.secondary)
+            }
+            if let hours = page.activeHours, stepsReadAt != nil {
+                MomentPair(left: ("\(hours)", "hours with movement"), right: nil)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .dashCard()
+        .id("stepsNow")
+    }
+}
+
+/// Today's running step total (a line, up to the last hour read) over the person's usual day (a soft area
+/// with a dotted edge), 06:00 to 22:00, with the line under it that says where the day is heading.
+struct PaceChart: View {
+    let today: [Int]
+    let usual: [Int]
+    let caption: String
+
+    var body: some View {
+        VStack(spacing: Space.s) {
+        Chart {
+            // Each total sits at the end of its hour (TodayMoment.chartPoints): the steps through 13:59 at 14.
+            ForEach(TodayMoment.chartPoints(usual), id: \.hour) { point in
+                AreaMark(x: .value("Hour", point.hour), y: .value("Usual", point.total))
+                    .foregroundStyle(Ink.secondary.opacity(0.12))
+                LineMark(x: .value("Hour", point.hour), y: .value("Usual", point.total), series: .value("Kind", "usual line"))
+                    .foregroundStyle(Ink.secondary)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            }
+            let mine = TodayMoment.chartPoints(today)
+            ForEach(mine, id: \.hour) { point in
+                LineMark(x: .value("Hour", point.hour), y: .value("Today", point.total), series: .value("Kind", "today"))
+                    .foregroundStyle(Metric.activity)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            }
+            if let last = mine.last {
+                PointMark(x: .value("Hour", last.hour), y: .value("Today", last.total))
+                    .foregroundStyle(Metric.activity)
+            }
+        }
+        .chartXScale(domain: TodayMoment.chartHours.lowerBound...TodayMoment.chartHours.upperBound)
+        .chartXAxis {
+            AxisMarks(values: [6, 10, 14, 18, 22]) { v in
+                AxisValueLabel { if let h = v.as(Int.self) { Text(String(format: "%02d", h)) } }
+            }
+        }
+        .chartYAxis(.hidden)
+        .frame(height: 120)
+        .accessibilityLabel("Steps today against your usual day")
+        .accessibilityValue(TodayMoment.chartSummary(today: today, usual: usual))
+        ChartCaption(caption)
+        }
+    }
+}
+
+/// Evening: the day's steps, hours with movement and Activity.
+struct YourDayCard: View {
+    let page: DayPage
+    let stepsReadAt: Date?
+    /// "In progress" while today's steps were last read before 21:00 (`DashboardWording.activityInProgress`).
+    let activityInProgress: Bool
+
+    var body: some View {
+        let pace = stepPace(page: page, stepsReadAt: stepsReadAt)
+        VStack(spacing: Space.m) {
+            MomentNumber(label: TodayMoment.yourDayTitle,
+                         value: TodayMoment.stepsValue(steps: page.steps, read: stepsReadAt != nil))
+            if stepsReadAt == nil {
+                // Never "0 steps" for a day whose steps were not read: the same line as the afternoon card.
+                Text(TodayMoment.noStepsYet).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                Text(page.steps == 1 ? "step" : "steps").font(DashFont.body).foregroundStyle(Ink.secondary)
+                    .padding(.top, -Space.s)
+            }
+            if let pace {
+                if let usual = TodayMoment.paceLine(usualByNow: pace.usualByNow, throughHour: pace.throughHour) {
+                    MomentPill(text: usual)
+                }
+            }
+            let activity: (value: String, label: String)? = {
+                if activityInProgress { return ("…", "Activity, in progress") }
+                return page.activity.score.map { ("\($0)", "Activity") }
+            }()
+            MomentPair(left: (page.activeHours.map { "\($0)" } ?? "–", "hours with movement"), right: activity)
+        }
+        .frame(maxWidth: .infinity)
+        .dashCard()
+        .id("yourDay")
+    }
+}
+
+/// Evening: tonight as a window, "23:00 – 06:30", from the Last night card's own "Tonight's bedtime" line
+/// to the wake-up time. A window, not a deadline, and no countdown. Not shown when that line is not (too few
+/// nights, or another line on the page already speaks of bedtime).
+struct TonightCard: View {
+    let line: TonightBedtime.Line
+    let wakeMinute: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text(TodayMoment.tonightTitle).font(DashFont.moduleTitle).foregroundStyle(Ink.primary)
+            Text(TodayMoment.bedWindow(bedMinute: line.minute, wakeMinute: wakeMinute))
+                .font(DashFont.heroNumber)
+                .foregroundStyle(Ink.primary)
+            Text(line.caption).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dashCard()
+        .accessibilityElement(children: .combine)
+        .id("lightsOut")
+    }
+}
+
+/// Evening: one line on the ring's battery for tonight.
+struct TonightBatteryRow: View {
+    let line: String
+
+    var body: some View {
+        HStack {
+            Text(TodayMoment.batteryTitle).font(DashFont.body).foregroundStyle(Ink.primary)
+            Spacer(minLength: Space.s)
+            Text(line).font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.secondary)
+        }
+        .dashCard()
+        .accessibilityElement(children: .combine)
+        .id("battery")
+    }
+}
+
+/// Day and evening: the morning's scores as one line that opens the score card in place ("Show less" under
+/// the opened card folds it again, `MorningFoldButton`).
+struct MorningScoresRow: View {
+    let line: String?
+    @Binding var open: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            if reduceMotion { open = true } else { withAnimation(.easeInOut(duration: 0.25)) { open = true } }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Text(TodayMoment.morningTitle).font(DashFont.body.weight(.semibold)).foregroundStyle(Ink.primary)
+                Spacer(minLength: Space.s)
+                if let line {
+                    Text(line).font(DashFont.body.monospacedDigit()).foregroundStyle(Ink.secondary).lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(Ink.secondary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .dashCard()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([TodayMoment.morningTitle, line, "folded"].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint(CardFolding.openHint)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Under the opened morning scores in the day and the evening: folds them back to one line.
+struct MorningFoldButton: View {
+    @Binding var open: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            if reduceMotion { open = false } else { withAnimation(.easeInOut(duration: 0.25)) { open = false } }
+        } label: {
+            HStack(spacing: 4) {
+                Text(CardFolding.showLess)
+                Image(systemName: "chevron.up").imageScale(.small).accessibilityHidden(true)
+            }
+            .font(DashFont.caption)
+            .foregroundStyle(Ink.secondary)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(CardFolding.showLess), \(TodayMoment.morningTitle)")
+    }
+}
+
+/// At night with today's numbers shown: one quiet pill at the top that goes back to the night page.
+struct BackToNightButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(TodayMoment.backToNight, systemImage: "moon")
+                .font(DashFont.body)
+                // The numbers page is back in the phone's own appearance: ink that follows it, not the night
+                // page's amber (about 1.8:1 on the light pill).
+                .foregroundStyle(Ink.primary)
+                .padding(.horizontal, Space.l)
+                .frame(minHeight: 44)
+                .background(Surface.band, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Night: a dim amber page with no scores and no charts. "Show today's numbers" opens the page.
+struct NightPageCard: View {
+    let wakeMinute: Int
+    let batteryLine: String?
+    let onShow: () -> Void
+
+    static let amber = Color(red: 0.85, green: 0.63, blue: 0.40)
+    static let amberDim = Color(red: 0.60, green: 0.48, blue: 0.33)
+    static let ground = Color(red: 0.02, green: 0.03, blue: 0.024)
+
+    var body: some View {
+        VStack(spacing: Space.l) {
+            Image(systemName: "moon")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(Self.amber)
+                .padding(.top, Space.xxl)
+                .accessibilityHidden(true)
+            Text(TodayMoment.nightTitle)
+                .font(.system(.largeTitle, design: .rounded, weight: .semibold))
+                .foregroundStyle(Self.amber)
+            Text(TodayMoment.nightLine)
+                .font(DashFont.body)
+                .foregroundStyle(Self.amberDim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                row(TodayMoment.wakeTitle, TodayMoment.wakeLine(wakeMinute: wakeMinute))
+                if let batteryLine { row(TodayMoment.batteryTitle, batteryLine) }
+            }
+            .padding(.top, Space.l)
+            Button(action: onShow) {
+                Text(TodayMoment.showNumbers)
+                    .font(DashFont.body)
+                    .foregroundStyle(Self.amberDim)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, Space.xxl)
+        }
+        .padding(Space.xl)
+        .padding(.top, 60)
+        .frame(maxWidth: .infinity)
+        .environment(\.colorScheme, .dark)
+        .id("nightPage")
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 0) {
+            Divider().overlay(Self.amberDim.opacity(0.3))
+            HStack {
+                Text(title).foregroundStyle(Self.amberDim)
+                Spacer()
+                Text(value).fontWeight(.semibold).foregroundStyle(Self.amber).monospacedDigit()
+            }
+            .font(DashFont.body)
+            .padding(.vertical, Space.m)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// The colour of the moment of the day behind the top of today's page (Ambient look): a warm amber morning,
+/// a fresh green day, a dusk violet evening, fading out down the page; at night the whole page is near-black
+/// (the night page). It sits behind every card, takes no taps, is hidden from VoiceOver, never moves, and is
+/// left out with Increase Contrast on. The opacities keep the page's grey text at 4.5:1 or more over the
+/// strongest point in light and dark, so the tint is stronger in dark mode than in light
+/// (tests/test_four_moments.py does the sum). Plain, Privacy mode and the check-in wait have none.
+struct MomentWash: View {
+    let moment: TodayMoment.Moment
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    static func tint(_ moment: TodayMoment.Moment) -> Color {
+        switch moment {
+        case .morning: return Color(light: 0xE9A23B, dark: 0xF0B45A, lightAlpha: 0.10, darkAlpha: 0.20)
+        case .day: return Color(light: 0x2FA36F, dark: 0x3FC6A0, lightAlpha: 0.06, darkAlpha: 0.20)
+        case .evening: return Color(light: 0x6C63C7, dark: 0x8C84E0, lightAlpha: 0.05, darkAlpha: 0.26)
+        case .night: return NightPageCard.ground
+        }
+    }
+
+    /// A stronger band of the same colour at the very top, behind the status bar and the navigation bar,
+    /// where no grey text sits: in light mode `tint` has to stay faint under the date line (V3), and the
+    /// four moments looked alike. It has faded to `tint` by `crownEnd` of the wash's height, above the
+    /// date line; once the page scrolls, the navigation bar draws its own background over it.
+    static func crown(_ moment: TodayMoment.Moment) -> Color {
+        switch moment {
+        case .morning: return Color(light: 0xE9A23B, dark: 0xF0B45A, lightAlpha: 0.38, darkAlpha: 0.30)
+        case .day: return Color(light: 0x2FA36F, dark: 0x3FC6A0, lightAlpha: 0.30, darkAlpha: 0.28)
+        case .evening: return Color(light: 0x6C63C7, dark: 0x8C84E0, lightAlpha: 0.34, darkAlpha: 0.36)
+        case .night: return NightPageCard.ground
+        }
+    }
+    static let crownEnd = 0.18
+
+    /// The moment's colour for the small symbol beside the title: dark enough on the light page to be seen.
+    static func accent(_ moment: TodayMoment.Moment) -> Color {
+        switch moment {
+        case .morning: return Color(light: 0xB86E00, dark: 0xF0B45A)
+        case .day: return Color(light: 0x1F8A5B, dark: 0x3FC6A0)
+        case .evening: return Color(light: 0x5A50C0, dark: 0xA39CF0)
+        case .night: return NightPageCard.amber
+        }
+    }
+
+    var body: some View {
+        if moment == .night {
+            // The night page is dark whatever the contrast setting: dark is the point of it.
+            NightPageCard.ground
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else if contrast != .increased {
+            let tint = Self.tint(moment)
+            LinearGradient(stops: [.init(color: Self.crown(moment), location: 0),
+                                   .init(color: tint, location: Self.crownEnd),
+                                   .init(color: tint.opacity(0.55), location: 0.45),
+                                   .init(color: tint.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 620)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}

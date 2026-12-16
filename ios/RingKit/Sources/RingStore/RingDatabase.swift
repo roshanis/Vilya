@@ -150,7 +150,9 @@ public final class RingDatabase {
     public func upsertSteps(_ rows: [StepRow]) throws -> Int {
         try connection.transaction {
             try upsertSeries(kind: "steps", rows: rows.map { SeriesPoint(ts: $0.start, value: Double($0.steps)) })
-            try upsertSeries(kind: "calories", rows: rows.map { SeriesPoint(ts: $0.start, value: Double($0.calories)) })
+            try upsertSeries(kind: "calories", rows: rows.compactMap { row in
+                row.calories.map { SeriesPoint(ts: row.start, value: Double($0)) }
+            })
             try upsertSeries(kind: "distance", rows: rows.map { SeriesPoint(ts: $0.start, value: Double($0.distance)) })
         }
         return rows.count

@@ -318,6 +318,9 @@ struct BatteryPage: Sendable, Equatable {
     let levels: [ChartPoint]
     let label: String
     let lastPercent: Int?
+    /// The latest battery reading's own wall-clock minute, for its age (`WallMinute.age`). Never worked
+    /// out from `levels`: their `time` is a chart coordinate, the wall clock read as UTC.
+    let lastReading: WallMinute?
     let rate: Double?
     let hoursLeft: Double?
     let daysLeft: Double?
@@ -330,12 +333,19 @@ struct BatteryPage: Sendable, Equatable {
     let nights: [BatteryNightItem]
     static let nightsShown = 7
 
+    /// How old the latest battery reading is at `now`, in minutes, with both read on the ring's wall
+    /// clock in the phone's time zone (`WallMinute.age`); nil without a reading.
+    func minutesSinceLastReading(now: Date) -> Int? {
+        lastReading.flatMap { $0.age(at: now, timeZone: .current) }
+    }
+
     init(_ b: BatteryOverview) {
         levels = b.levels.enumerated().compactMap { k, l in
             DashboardDates.date(l.time).map { ChartPoint(id: k, time: $0, value: l.percent, iso: l.time.iso) }
         }
         label = b.label
         lastPercent = b.lastPercent
+        lastReading = b.levels.map(\.time).max()
         rate = b.projection.ratePercentPerHour
         hoursLeft = b.projection.hoursLeft
         daysLeft = b.projection.daysLeft
@@ -353,6 +363,23 @@ struct BatteryPage: Sendable, Equatable {
         let times = (levels + drain).map(\.time)
         let first = times.min() ?? Date(timeIntervalSince1970: 0)
         span = first...max(times.max() ?? first, first.addingTimeInterval(3600))
+    }
+}
+
+extension DayPage {
+    /// The Ring tab's wake-up time minus the sleep need Sleep debt uses (`TonightBedtime.line`), for the Last
+    /// night card and the evening's "Lights out by" card. Nil without Sleep debt's nights, and nil for a
+    /// `wakeMinute` of nil (any page but today's).
+    func tonightBedtime(wakeMinute: Int?) -> TonightBedtime.Line? {
+        guard let b = balance else { return nil }
+        let advice: TonightBedtime.Advice
+        switch bedtimeHint {
+        case .none: advice = .none
+        case .earlier: advice = .earlier
+        case .usualTime: advice = .usualTime
+        }
+        return TonightBedtime.line(wakeMinute: wakeMinute, needMinutes: b.needMinutes, debtMinutes: b.debtMinutes,
+                                   bodySignals: bodySignals, advice: advice, lastBedISO: night?.startISO)
     }
 }
 
