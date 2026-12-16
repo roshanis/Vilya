@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Added
+
+- Ingest 30-day stale-clock quarantine, macOS Swift 6 concurrency cleanup, and versioned sync telemetry in Raavu: `RingIngestor` (`ios/RingKit/Sources/RingIngest/RingIngestor.swift`) and `reference/ingest.py` now quarantine physiological-range decoded readings or nights ending more than 30 days before the reply arrived (`pastLimitMinutes` / `PAST_LIMIT`) into `past_samples` and `past_sleep` (`why = 'stale'`), keeping delayed multi-week ring syncs and overnight V2 sleep crossing the 30-day boundary intact while keeping dead-battery clock resets (`2000-01-01` / `2001-01-01`) and corrupt 255-day (`0xFF`) offsets off screen and preserving verbatim raw replies in `raw_packets` (Promise D1), and enabling `.pastDate` in `ChaosLoopTests`. Cleared all 15 macOS Swift 6 strict-concurrency warnings across `CoreBluetoothLink.swift`, `LinkWaits.swift`, and `SyncEngine.swift` (documenting `#isolation` actor-bound `RunState`), and cancelled `LinkWaits` `OneShot` `DispatchWorkItem` timeout timers when waits complete early. Wired `SyncTrigger` (`.manual`, `.appOpen` / `"open"`, `.background`) end-to-end from `RingSyncModel` through `PhoneRingStore.sync` into `SyncOptions`, and recorded versioned `SyncRunTelemetry` (`"v": 1`, `duration_ms`, `trigger`, `scope`, `packets`) in `sync_runs.notes` JSON with zero timezone or location fields, no SQLite schema changes, and no ring command changes.
+
 ## 0.4.1 - 2026-12-16
 
 The fifth tagged release: the Four moments Today screen, which merged after the 0.4.0 tag. App version 0.4.1 (`MARKETING_VERSION`).
