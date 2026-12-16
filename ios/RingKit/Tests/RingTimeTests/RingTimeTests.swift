@@ -281,4 +281,21 @@ final class CalendarRuleTests: XCTestCase {
         XCTAssertEqual(RingCalendar.floorMod(0, 7), 0)
         XCTAssertEqual(RingCalendar.floorDiv(-1440, 1440), -1)
     }
+
+    /// PR 162, Codex: the age of a battery reading must not include the phone's UTC offset. A reading at
+    /// 10:00 on the wall clock, looked at when the wall clock says 22:00, is 720 minutes old everywhere.
+    func testAgeOfAWallMinuteIsTheSameInEveryTimeZone() throws {
+        let reading = try XCTUnwrap(WallMinute(iso: "2026-12-15T10:00"))
+        var gmt = Calendar(identifier: .gregorian)
+        for name in ["UTC", "Australia/Brisbane", "America/Chicago"] {
+            let zone = try XCTUnwrap(TimeZone(identifier: name))
+            gmt.timeZone = zone
+            // The instant at which this zone's wall clock reads 2026-12-15 22:00.
+            let now = try XCTUnwrap(gmt.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 22)))
+            XCTAssertEqual(reading.age(at: now, timeZone: zone), 720, name)
+            // A reading later than now is negative, for the caller to refuse.
+            let early = try XCTUnwrap(gmt.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 9, minute: 30)))
+            XCTAssertEqual(reading.age(at: early, timeZone: zone), -30, name)
+        }
+    }
 }

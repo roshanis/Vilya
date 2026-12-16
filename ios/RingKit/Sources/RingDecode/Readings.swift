@@ -6,11 +6,12 @@ import RingTime
 public struct StepsSlot: Hashable, Sendable {
     public let start: WallMinute
     public let steps: Int
-    /// Already multiplied by 10 when the reply's header sets the calorie-scale flag.
-    public let calories: Int
+    /// Already multiplied by 10 when the reply's header sets the calorie-scale flag. Nil when no header came
+    /// with the data (a lost or damaged first packet): the scale is unknown, so calories are left out.
+    public let calories: Int?
     public let distanceMeters: Int
 
-    public init(start: WallMinute, steps: Int, calories: Int, distanceMeters: Int) {
+    public init(start: WallMinute, steps: Int, calories: Int?, distanceMeters: Int) {
         self.start = start
         self.steps = steps
         self.calories = calories

@@ -49,6 +49,18 @@ final class PromiseDisplayTests: XCTestCase {
         }
     }
 
+    func test_V5_noMomentOfTheDayRemovesACard() {
+        // The four moments on Today only change the order: every folding card, the scores, the check-in, the
+        // reminders and the early-warning card are in every moment's order, once.
+        let keys = Set(CardFolding.cards.map(\.key))
+        for moment in [nil] + TodayMoment.Moment.allCases.map(Optional.some) {
+            let order = TodayMoment.order(moment)
+            XCTAssertEqual(order.count, Set(order).count)
+            XCTAssertTrue(keys.isSubset(of: Set(order.map(\.rawValue))))
+            XCTAssertTrue(Set(TodayMoment.fixedOrder).isSubset(of: Set(order)))
+        }
+    }
+
     func test_S8_unknownStageLeavesAGapInTheChart() {
         for stage in ["", "unreadable", "0x05", "254"] {
             let spans = ["light", stage, "deep", "rem", "awake"]

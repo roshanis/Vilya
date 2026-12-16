@@ -4,17 +4,43 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Added
+
+- **Four moments on Today.** What comes first on today's page now follows the time of day. Morning (wake-up time to noon, "Good morning"): Readiness, the check-in and Last night, opened. Day (noon to 18:00, "This afternoon"): "Steps so far" with "Usually 4,600 by 14:00" and a chart of today against your usual day, then the morning's scores as one line ("This morning · Readiness 84 · Sleep 91") that opens and folds again, then Through the day. Evening (18:00 to 30 minutes after bedtime, "This evening"): "Your day", "Tonight 23:00 – 06:30", Daily tags and the ring's battery. Night: the whole page turns near-black and amber with no scores or charts, the wake-up time and the battery, "Show today's numbers" and "Back to Good night". The early-warning card stays near the top in every moment. In the Ambient look the top of the page takes the moment's colour (amber, green, violet): a strong band behind the status bar and the navigation bar, then faint enough down the page that grey text keeps 4.5:1, with a small symbol in the same colour beside the title. The "Usually" line is left out while the usual by that hour is 0. The page never rearranges while it is open: the moment is read when Today opens or the app comes back. Calm wording only: no ahead/behind, no countdowns, no claim of live recording, no "0" before the first sync (from Codex's and Antigravity's design notes). With Privacy mode on there are no moments at all: one neutral page, since the title, the colour and the night page follow your bedtime. The battery line says "enough through morning" only when the estimate, counted from its last reading, still lasts to the wake-up time; steps that were never read show "–", not 0; the chart draws each total at the end of its hour (from Codex's review). Bedtime is the wake-up time minus your sleep need (8 h until it is known). Every card stays on the page in every moment, only further down; past days keep the one fixed order. Ring tab > Display > "Same order all day" turns it off. Display only: no score, sync or stored reading changes. Rules: `TodayMoment` in RingDiaryCore and docs/SCORES.md "Four moments on Today"; tests `TodayMomentTests`, `PromiseDisplayTests.test_V5_noMomentOfTheDayRemovesACard`, `tests/test_four_moments.py`. Screenshots: `15-moment-*` in `tools/ios_screenshots.sh` (`MOMENTS=1` takes only those).
+
 ### Changed
 
 - Morning check-in now uses the same `<70`, `70 to 84`, and `85+` bands as Readiness (so a 70 to 84 morning no longer counts as matching both Okay and Good) and checks the 14-morning match count against chance in plain wellness words: distinguishing clear alignment, overlap that could be chance, mornings where how you felt often went the other way from the score, and check-ins or scores that stayed in one band (`MorningCheckIn.swift`, `docs/SCORES.md`).
 - Personal experiments on Trends now check for weekday/weekend wake-day skew before calling a difference a "Clear sample": separating non-overlapping parts of the week ("too few similar days to compare yet") from overlapping days where the difference shrinks on similar days, avoiding "Most" when half or fewer of tagged nights fell on that part of the week, and naming resting heart rate explicitly when only resting heart rate is affected (`PersonalExperiments.swift`, `docs/SCORES.md`).
 - Today's overnight change sentence now keeps HRV in its own sentence when it moves outside its usual range in the same numeric direction as resting heart rate or skin temperature, so opposite body signals are not combined into one clause (`OvernightChange.swift`). No score formulas, ring commands, or Promises changed.
 
+## 0.4.0 - 2026-12-15
+
+The fourth tagged release (the owner chose 0.4.0 over a 0.3.1). App version 0.4.0 (`MARKETING_VERSION`).
+
+### Fixed
+
+- Calories are no longer saved ten times too small when the first packet of the ring's activity reply is lost or damaged. That packet holds the calorie scale; a reply without it now saves steps and distance only and leaves the stored calories as they were. Found by the new chaos loop (docs/CHAOS.md).
+- Readings no body can give are no longer saved when the ring sends them: heart rate outside 25 to 230 bpm, HRV outside 1 to 300 ms, stress over 100, SpO2 outside 50 to 100 %, skin temperature outside 20 to 42 °C, more than 6,000 steps or 10 km in 15 minutes, and nights whose stages run more than 24 hours or more than twice their own length plus an hour. Before, a heart rate of 1 could become the night's resting heart rate. The raw reply is still kept. Found by the chaos loop's second round.
+- **D3, backups:** a file in the backups folder is never overwritten unless it is still the file this app wrote. Before, a file with today's name and the same size counted as the app's own copy and was replaced, whether it was a different file or the app's copy after damage. Now the file is replaced only when it has the exact digest the app recorded for it, and that is checked again in the same step as the swap, so a file that changes while the new copy is being written is kept too. Without that proof (a different digest, or a record from a build that kept no digest) that file is kept under `ring-phone-YYYY-MM-DD.set-aside-1.db.gz` (up to `-9`) and the fresh backup takes today's name; a file that cannot be read is left alone and nothing is written. Set-aside files are not listed as backups and are never touched again. Tests: `PhoneBackupSaveTests.test_D3_aDifferentFileOfTheSameNameAndSizeIsKeptNotReplaced`, `test_D3_anUnreadableFileOfTodayIsLeftAlone`, `test_D3_withEverySetAsideNameTakenNothingIsWritten`, `test_D3_aFileThatChangesDuringTheSaveIsKeptNotReplaced`, `test_D3_aFileThatChangesDuringTheSaveStaysWhenNoSetAsideNameIsFree`, `test_D3_aRecordWithoutADigestNeverAuthorizesAReplacement`.
+- **About text (Ring tab):** it said the only thing the app changes on the ring is its clock. The app can also write the ring's logging settings (how often it records heart rate, whether it records blood oxygen and stress), so the text now names both. No change to what is sent to the ring. Test: `tests/test_about_ring_writes.py`.
+
+### Added
+
+- The chaos loop (`ChaosLoopTests`, docs/CHAOS.md): a seeded test that runs the real sync engine against a misbehaving made-up ring (dropped links, stalls, bad checksums, random bytes, repeats, error replies, stray packets, slow replies, broken frames, an unreachable ring) while the app is sent to the background, killed or restarted, and checks seven rules after every sync: no saved reading lost, nothing made up, no damaged database, every sync ends and lets go of the ring, ring safety (R2), Today always works, and one plain sync heals. `FakeRing.clearScripts()` added for it.
+
+### Changed
+
+- App version 0.4.0 (`MARKETING_VERSION` in all four build configurations), with this heading and the README's current release line.
+- `tools/testflight_upload.sh` prints the full commit sha (not the short one) beside the build number, so an upload can be matched to its exact commit.
+- `docs/IPHONE.md` "TestFlight": before an upload, Codex and Antigravity both check the exact commit to be built; after it, the build number and commit are checked in App Store Connect before the upload is called done.
+
 ## 0.3.0 - 2026-12-15
 
 The third tagged release, and the first sent to TestFlight from the script below. App version 0.3.0 (`MARKETING_VERSION`).
 
 ### Fixed
+
 
 - Add regression coverage for disabling Steps while the phone checks unlock status, retrying the interrupted export and ensuring Remove cannot send data.
 

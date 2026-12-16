@@ -72,7 +72,7 @@ final class IngestTests: XCTestCase {
         let decoder = StandInDecoder()
         let rows = try RingIngestor(store: store, decoder: decoder).ingest(label: "big:all", packets: [
             [0xBC, 0x2A, 0x00, 0x01, 0x60],          // SpO2
-            [0xBC, 0x25, 0x00, 0x02, 0x10],          // temperature
+            [0xBC, 0x25, 0x00, 0x02, 0x21],          // temperature (33.5, inside RingIngestor.plausible)
             [0xBC, 0x27, 0x01, 0x8A, 0x1E, 0x3C],    // sleep
             [0xBC, 0x31, 0x00, 0x00, 0x00],          // another type: ignored
             [0xBC],                                  // too short to be a frame: dropped by reassembly
@@ -82,7 +82,7 @@ final class IngestTests: XCTestCase {
         // Days count back from `at`'s day.
         XCTAssertEqual(try store.connection.query("SELECT kind, ts, value FROM samples ORDER BY kind"), [
             [.text("spo2"), .text("2026-11-10T01:00"), .real(96)],
-            [.text("temp"), .text("2026-11-10T01:00"), .real(16.5)],
+            [.text("temp"), .text("2026-11-10T01:00"), .real(33.5)],
         ])
         XCTAssertEqual(try store.sleepForDay(day)?.start.iso, "2026-11-09T23:00")
     }
