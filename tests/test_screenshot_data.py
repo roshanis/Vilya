@@ -232,3 +232,17 @@ def test_the_tool_says_why_it_refuses_a_night_end(tmp_path):
     assert r.returncode == 2
     assert "the sample's sync is at 07:42" in r.stderr and "07:42 or earlier" in r.stderr
     assert not out.exists()
+
+
+def test_a_later_sample_sync_carries_todays_steps_to_that_time(tmp_path):
+    """--sync, for the afternoon and evening pictures of Today's four moments: today's readings run to
+    that time, steps included (demo_data ends them at 15:00), and nothing is later."""
+    last = {}
+    for name, sync in [("sample-a.db", None), ("sample-b.db", time(14, 2)), ("sample-c.db", time(20, 18))]:
+        M.phone_db(DAY, tmp_path / name, sync=sync)
+        db = sqlite3.connect(tmp_path / name)
+        last[name] = db.execute("SELECT max(ts) FROM samples WHERE kind = 'steps'").fetchone()[0]
+        latest = db.execute("SELECT max(ts) FROM samples").fetchone()[0]
+        db.close()
+        assert latest[11:16] <= (sync or M.SYNC_TIME).strftime("%H:%M")
+    assert [v[11:16] for v in last.values()] == ["07:30", "14:00", "20:15"]

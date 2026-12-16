@@ -51,7 +51,7 @@ def test_the_day_sentence_keeps_one_slot_and_plain_is_one_choice_away():
     # The clock is read again every minute, so 17:59 becomes 18:00 with the page open; a past day has none.
     cards = _body(today, "func dayCards(")
     clock = _body(cards, "TimelineView(.everyMinute) {")
-    assert "ScoreHero(heading: screenTitle," in clock
+    assert "ScoreHero(heading: TodayMoment.heroFolds(moment) ? TodayMoment.morningTitle : screenTitle," in clock
     assert "minuteOfDay: isToday ? DashboardDates.nowMinute(DashboardDates.fixedNow ?? context.date) : nil" in clock
     assert "nowMinute(DashboardDates.fixedNow ?? Date()) : nil" not in cards
 

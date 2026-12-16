@@ -17,10 +17,11 @@ public struct SeriesPoint: Hashable, Sendable {
 public struct StepRow: Hashable, Sendable {
     public var start: WallMinute
     public var steps: Int
-    public var calories: Int
+    /// Nil when the reply's header was lost (the calorie scale is unknown): the stored calories stay as they are.
+    public var calories: Int?
     public var distance: Int
 
-    public init(start: WallMinute, steps: Int, calories: Int, distance: Int) {
+    public init(start: WallMinute, steps: Int, calories: Int?, distance: Int) {
         self.start = start
         self.steps = steps
         self.calories = calories

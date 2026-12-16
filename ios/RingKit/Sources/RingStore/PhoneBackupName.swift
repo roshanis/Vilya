@@ -83,6 +83,11 @@ public struct PhoneBackupName: Hashable, Comparable, Sendable {
     /// takes the first one that is not listed, so a leftover from a cut-off try never blocks a later one.
     public var tempNames: [String] { (0...Self.moreTempNames).map { numberedTempName($0) } }
 
+    /// The names a file of this day is kept under when it is in the way and is not (or no longer) the
+    /// copy this install wrote: "ring-phone-YYYY-MM-DD.set-aside-1.db.gz" to "-9". Not a backup name,
+    /// so it is never listed, replaced or counted as this install's copy; the file itself is untouched.
+    public var setAsideNames: [String] { (1...9).map { "ring-phone-\(day.iso).set-aside-\($0)\(ext)" } }
+
     /// iCloud Drive's stand-in name for this day's file, ".ring-phone-YYYY-MM-DD.db.gz.icloud" (or ".db.icloud").
     public var placeholderName: String { ".ring-phone-\(day.iso)\(ext).icloud" }
 

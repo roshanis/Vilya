@@ -28,12 +28,15 @@ extension View {
 
     /// A tab's scrolling page: the warm page colour, 16 at the sides, and a navigation bar that stays
     /// on the page colour once cards scroll under it.
-    func dashPage() -> some View {
+    /// `barAlwaysShown` false (Today's moment colour behind the top of the page): the bar is clear at the
+    /// top of the page, so the colour shows behind the title, and takes the page colour once cards scroll
+    /// under it.
+    func dashPage(barAlwaysShown: Bool = true) -> some View {
         self
             .contentMargins(.horizontal, Space.l, for: .scrollContent)
             .background(Surface.page)
             .toolbarBackground(Surface.page, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(barAlwaysShown ? .visible : .automatic, for: .navigationBar)
     }
 }
 

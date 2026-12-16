@@ -63,6 +63,37 @@ public struct RingIngestor {
     /// ring clock: it is not stored (the raw reply still is). As ingest.FUTURE_LIMIT.
     public static let futureLimitMinutes = WallMinute.perDay
 
+    /// The lowest and highest value a body can give, per kind (inclusive), as ingest.PLAUSIBLE. Far wider
+    /// than any real reading, so only firmware nonsense is left out (found by the chaos loop,
+    /// docs/CHAOS.md). Steps and distance are per 15-minute slot. The raw reply is still kept.
+    public static let plausible: [String: ClosedRange<Double>] = [
+        "hr": 25...230, "hrv": 1...300, "stress": 0...100, "spo2": 50...100, "temp": 20...42,
+        "steps": 0...6000, "distance": 0...10000,
+    ]
+    /// A night is left out when its stages add up to more than this, or to more than twice its length
+    /// plus an hour (ingest.MAX_NIGHT_MINUTES).
+    public static let maxNightMinutes = WallMinute.perDay
+
+    /// `rows` without the readings outside `plausible[kind]`.
+    public static func plausible(_ kind: String, _ rows: [SeriesPoint]) -> [SeriesPoint] {
+        guard let range = plausible[kind] else { return rows }
+        return rows.filter { range.contains($0.value) }
+    }
+
+    /// Step slots whose steps and distance a body can give (the whole slot goes otherwise).
+    public static func plausibleSteps(_ rows: [StepRow]) -> [StepRow] {
+        rows.filter { (plausible["steps"]!).contains(Double($0.steps)) && (plausible["distance"]!).contains(Double($0.distance)) }
+    }
+
+    /// Nights whose stages fit (ingest.plausible_nights).
+    public static func plausibleNights(_ nights: [SleepSession]) -> [SleepSession] {
+        nights.filter { night in
+            let length = max(0, night.end.minutes(since: night.start))
+            let staged = night.stages.reduce(0) { $0 + $1.minutes }
+            return staged <= maxNightMinutes && staged <= 2 * length + 60
+        }
+    }
+
     /// `rows` without the ones dated more than `futureLimitMinutes` after `at`.
     public static func notFuture<Row>(_ rows: [Row], at: WallMinute, when: (Row) -> WallMinute) -> [Row] {
         rows.filter { when($0).minutes(since: at) <= futureLimitMinutes }
@@ -88,19 +119,19 @@ public struct RingIngestor {
                        keepFrame: ([UInt8]) -> Bool = { _ in true }) throws -> [String: Int] {
         switch RingLabel.kind(of: label) {
         case "steps":
-            return ["steps": try store.upsertSteps(Self.notFuture(decoder.steps(packets), at: at) { $0.start })]
+            return ["steps": try store.upsertSteps(Self.plausibleSteps(Self.notFuture(decoder.steps(packets), at: at) { $0.start }))]
         case "hr":
             let d = try day(label)
             let rows = Self.notFuture(decoder.heartRateLog(packets, day: d), at: at) { $0.ts }
-            return ["hr": try store.upsertSeries(kind: "hr", rows: rows)]
+            return ["hr": try store.upsertSeries(kind: "hr", rows: Self.plausible("hr", rows))]
         case "hrv":
             let d = try day(label)
             let rows = Self.notFuture(decoder.hrv(packets, day: d), at: at) { $0.ts }
-            return ["hrv": try store.upsertSeries(kind: "hrv", rows: rows)]
+            return ["hrv": try store.upsertSeries(kind: "hrv", rows: Self.plausible("hrv", rows))]
         case "stress":
             let d = try day(label)
             let rows = Self.notFuture(decoder.stress(packets, day: d), at: at) { $0.ts }
-            return ["stress": try store.upsertSeries(kind: "stress", rows: rows)]
+            return ["stress": try store.upsertSeries(kind: "stress", rows: Self.plausible("stress", rows))]
         case "big":
             var out: [String: Int] = [:]
             let now = at.ringDay
@@ -112,14 +143,15 @@ public struct RingIngestor {
                 switch frame[1] {   // route by the frame's own type byte
                 case Self.frameSpO2:
                     let rows = Self.notFuture(decoder.spo2(frame: frame, now: now), at: at) { $0.ts }
-                    let n = try store.upsertSeries(kind: "spo2", rows: rows)
+                    let n = try store.upsertSeries(kind: "spo2", rows: Self.plausible("spo2", rows))
                     out["spo2", default: 0] += n
                 case Self.frameTemperature:
                     let rows = Self.notFuture(decoder.temperature(frame: frame, now: now), at: at) { $0.ts }
-                    let n = try store.upsertSeries(kind: "temp", rows: rows)
+                    let n = try store.upsertSeries(kind: "temp", rows: Self.plausible("temp", rows))
                     out["temp", default: 0] += n
                 case Self.frameSleep:
-                    let n = try store.upsertSleep(Self.notFuture(decoder.sleep(frame: frame, now: now), at: at) { $0.start })
+                    let nights = Self.notFuture(decoder.sleep(frame: frame, now: now), at: at) { $0.start }
+                    let n = try store.upsertSleep(Self.plausibleNights(nights))
                     out["sleep_sessions", default: 0] += n
                 default:
                     break

@@ -62,7 +62,9 @@ def test_steps_fuzz(pkts):
     rows = p.parse_steps(gen(pkts))
     check_rows(rows)
     for r in rows:
-        assert len(r) == 4 and all(type(x) is int for x in r[1:])
+        assert len(r) == 4 and type(r[1]) is int and type(r[3]) is int
+        has_header = any(len(pk) > 1 and pk[1] == 0xF0 for pk in pkts)
+        assert (type(r[2]) is int) if has_header else (r[2] is None)
         assert r[0].minute % 15 == 0
     assert len({r[0] for r in rows}) == len(rows)
     assert p.parse_steps(pkts) == rows  # no state

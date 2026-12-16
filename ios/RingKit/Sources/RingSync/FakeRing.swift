@@ -304,6 +304,11 @@ public final class FakeRing: RingSignalReading, @unchecked Sendable {
         locked { scripts.append((match, replies)) }
     }
 
+    /// Drops every script no request has met yet, so the next requests get the healthy answer.
+    public func clearScripts() {
+        locked { scripts.removeAll() }
+    }
+
     /// `connect` fails with this error.
     public var connectError: RingLinkError? {
         get { locked { _connectError } }
