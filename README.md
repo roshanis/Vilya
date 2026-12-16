@@ -8,7 +8,7 @@
 No Ads. No account. No cloud server. No subscription. Raw Bluetooth replies stored before decoding in SQLite.
 
 [![Tests](https://github.com/roshanis/raavu/actions/workflows/ci.yml/badge.svg)](https://github.com/roshanis/raavu/actions/workflows/ci.yml)
-![iOS · Swift 6](https://img.shields.io/badge/iOS-Swift%206%20%2F%20SwiftUI-0A84FF?logo=swift&logoColor=white)
+![iOS · Swift 5 mode / SwiftUI](https://img.shields.io/badge/iOS-Swift%205%20mode%20%2F%20SwiftUI-0A84FF?logo=swift&logoColor=white)
 ![macOS · Python 3.11–3.12](https://img.shields.io/badge/macOS-Python%203.11--3.12-3776AB?logo=python&logoColor=white)
 ![Storage · SQLite](https://img.shields.io/badge/storage-SQLite%20(local--first)-003B57?logo=sqlite&logoColor=white)
 [![License · MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
