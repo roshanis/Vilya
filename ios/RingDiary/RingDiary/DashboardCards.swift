@@ -22,8 +22,12 @@ struct DayHeader: View {
     var momentTitle: String? = nil
     /// The moment's small symbol beside that title (TodayMoment.symbol), so it shows without colour too.
     var momentSymbol: String? = nil
-    /// That symbol's colour (MomentWash.accent) when the page is tinted for the moment; grey otherwise.
-    var momentAccent: Color? = nil
+    /// The moment whose strong colour sits behind this header (`MomentGlow`), or nil for none. On it the
+    /// symbol, the chevron and the date line are in `Ink.primary`: grey is too weak there (V3).
+    var momentGlow: TodayMoment.Moment? = nil
+
+    /// Grey on the plain page, `Ink.primary` on the moment's colour.
+    private var quietInk: Color { momentGlow == nil ? Ink.secondary : Ink.primary }
 
     func title(_ iso: String) -> String {
         DashboardWording.dayTitle(iso, today: dash.today ?? iso)
@@ -54,7 +58,7 @@ struct DayHeader: View {
                         if let momentSymbol {
                             Image(systemName: momentSymbol)
                                 .font(.title2.weight(.semibold))
-                                .foregroundStyle(momentAccent ?? Ink.secondary)
+                                .foregroundStyle(quietInk)
                                 .accessibilityHidden(true)
                         }
                         Text(momentTitle ?? dash.selected.map(title) ?? "Today")
@@ -64,7 +68,7 @@ struct DayHeader: View {
                             .minimumScaleFactor(0.7)
                         Image(systemName: "chevron.down")
                             .font(.title3.weight(.semibold))
-                            .foregroundStyle(Ink.secondary)
+                            .foregroundStyle(quietInk)
                             .accessibilityHidden(true)
                     }
                 }
@@ -91,10 +95,13 @@ struct DayHeader: View {
                         .accessibilityLabel("Return to today")
                 }
             }
-            SubtitleLine(text: subtitle, updating: updating)
+            SubtitleLine(text: subtitle, updating: updating, ink: quietInk)
         }
         .padding(.leading, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if let momentGlow { MomentGlow(moment: momentGlow) }
+        }
     }
 }
 
@@ -121,12 +128,14 @@ struct PageHeader: View {
 struct SubtitleLine: View {
     let text: String?
     var updating = false
+    /// Grey, or `Ink.primary` when the line sits on the moment's colour (DayHeader.momentGlow).
+    var ink: Color = Ink.secondary
 
     var body: some View {
         if text != nil || updating {
             HStack(spacing: 6) {
                 if let text {
-                    Text(text).font(.footnote).foregroundStyle(Ink.secondary)
+                    Text(text).font(.footnote).foregroundStyle(ink)
                 }
                 if updating {
                     ProgressView().controlSize(.mini)
