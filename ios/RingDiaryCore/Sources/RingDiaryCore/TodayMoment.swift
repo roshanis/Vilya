@@ -151,9 +151,9 @@ public enum TodayMoment {
         /// The usual steps in each hour, 24 values.
         public let usual: [Int]
         public let throughHour: Int
-        /// The hour today moved most, when it beat the usual for that hour; it gets a label.
+        /// Today's busiest hour so far, when it is on the ribbon and beat the usual for that hour; it gets a label.
         public let todayPeak: Int?
-        /// The hour the usual day moves most, when it is still to come; it gets a label.
+        /// The usual day's busiest hour of the whole day, when it is on the ribbon and still to come; it gets a label.
         public let usualPeakAhead: Int?
         /// The largest hour on either side, so both halves share one scale.
         public var scale: Int { (ribbonHours.map { usual[$0] } + today.indices.filter(ribbonHours.contains).map { today[$0] }).max() ?? 0 }
@@ -165,13 +165,17 @@ public enum TodayMoment {
         guard todayHourly.count == 24, usualHourly.count == 24, ribbonHours.contains(throughHour) else { return nil }
         let today = todayHourly[0...throughHour].map { max(0, $0) }
         let usual = usualHourly.map { max(0, $0) }
-        let past = ribbonHours.lowerBound...throughHour
-        let peak = past.max { (today[$0], -$0) < (today[$1], -$1) }
-        let todayPeak = peak.flatMap { today[$0] > 0 && today[$0] > usual[$0] ? $0 : nil }
-        // Hours still to come; none once the last drawn hour has been read (a closed range would trap there).
-        let ahead = (throughHour + 1)..<(ribbonHours.upperBound + 1)
-        let usualPeak = ahead.max { (usual[$0], -$0) < (usual[$1], -$1) }
-        let usualPeakAhead = usualPeak.flatMap { usual[$0] > 0 ? $0 : nil }
+        // Both peaks are the busiest hour of the whole span they speak of (all of today read so far, the whole
+        // usual day), so a label or the spoken sentence never calls an hour "busiest" when another one was
+        // bigger. Each gets a label only when it is on the ribbon (06:00 to 21:59).
+        let peak = (0...throughHour).max { (today[$0], -$0) < (today[$1], -$1) }
+        let todayPeak = peak.flatMap {
+            ribbonHours.contains($0) && today[$0] > 0 && today[$0] > usual[$0] ? $0 : nil
+        }
+        let usualPeak = (0..<24).max { (usual[$0], -$0) < (usual[$1], -$1) }
+        let usualPeakAhead = usualPeak.flatMap {
+            $0 > throughHour && ribbonHours.contains($0) && usual[$0] > 0 ? $0 : nil
+        }
         return Ribbon(today: today, usual: usual, throughHour: throughHour,
                       todayPeak: todayPeak, usualPeakAhead: usualPeakAhead)
     }
@@ -206,7 +210,9 @@ public enum TodayMoment {
         var text = "\(Wording.steps(total) ?? "\(total)") steps by \(AutoSyncPolicy.clock((r.throughHour + 1) % 24 * 60))."
         if let h = r.todayPeak {
             text += " Busiest hour today \(AutoSyncPolicy.clock(h * 60)) to \(AutoSyncPolicy.clock((h + 1) * 60)), "
-                + "\(Wording.steps(r.today[h]) ?? "\(r.today[h])") steps, more than your usual \(Wording.steps(r.usual[h]) ?? "\(r.usual[h])")."
+                + "\(Wording.steps(r.today[h]) ?? "\(r.today[h])") steps"
+            // "more than your usual 0" says nothing: the usual for that hour is only named when it is above 0.
+            text += r.usual[h] > 0 ? ", more than your usual \(Wording.steps(r.usual[h]) ?? "\(r.usual[h])")." : "."
         }
         if let h = r.usualPeakAhead {
             text += " You usually move most from \(AutoSyncPolicy.clock(h * 60)) to \(AutoSyncPolicy.clock((h + 1) * 60))."

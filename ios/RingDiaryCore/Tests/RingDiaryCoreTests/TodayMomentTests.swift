@@ -185,11 +185,36 @@ final class TodayMomentTests: XCTestCase {
         // An empty day: no peak, and no "0 at 06:00".
         let empty = TodayMoment.ribbon(todayHourly: Array(repeating: 0, count: 24), usualHourly: usual, throughHour: 13)!
         XCTAssertNil(empty.todayPeak)
-        // Ties go to the earlier hour; the usual's busiest hour is labelled only while it is still to come.
-        XCTAssertEqual(r.usualPeakAhead, 14)
-        let late = TodayMoment.ribbon(todayHourly: quiet, usualHourly: usual, throughHour: 21)!
+        // Ties go to the earlier hour: a flat usual day's busiest hour is 06:00, already past, so no label.
+        XCTAssertNil(r.usualPeakAhead)
+        var bump = usual
+        bump[15] = 900
+        XCTAssertEqual(TodayMoment.ribbon(todayHourly: quiet, usualHourly: bump, throughHour: 13)!.usualPeakAhead, 15)
+        // The usual's busiest hour is labelled only while it is still to come.
+        let late = TodayMoment.ribbon(todayHourly: quiet, usualHourly: bump, throughHour: 21)!
         XCTAssertNil(late.usualPeakAhead)
         XCTAssertNil(TodayMoment.ribbonAheadLabel(late))
+    }
+
+    func testRibbonNeverCallsAnHourBusiestWhenAnotherWasBigger() {
+        // Codex's review: the usual peaks at 08:00 (already past), so 17:00 is not "usually busiest".
+        var usual = Array(repeating: 0, count: 24)
+        usual[8] = 2_100
+        usual[17] = 450
+        var today = Array(repeating: 0, count: 24)
+        today[10] = 310
+        let r = TodayMoment.ribbon(todayHourly: today, usualHourly: usual, throughHour: 13)!
+        XCTAssertNil(r.usualPeakAhead)
+        XCTAssertNil(TodayMoment.ribbonAheadLabel(r))
+        XCTAssertEqual(r.todayPeak, 10)
+        XCTAssertEqual(TodayMoment.ribbonSummary(r),
+                       "310 steps by 14:00. Busiest hour today 10:00 to 11:00, 310 steps.")
+        // Today's busiest hour was 05:00, before the ribbon starts: 10:00 is not called busiest.
+        today[5] = 1_600
+        let early = TodayMoment.ribbon(todayHourly: today, usualHourly: usual, throughHour: 13)!
+        XCTAssertNil(early.todayPeak)
+        XCTAssertNil(TodayMoment.ribbonPeakLabel(early))
+        XCTAssertEqual(TodayMoment.ribbonSummary(early), "1,910 steps by 14:00.")
     }
 
     func testRibbonPointsRunFromSixToNow() {
