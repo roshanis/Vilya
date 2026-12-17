@@ -83,12 +83,20 @@ final class AskCheckTests: XCTestCase {
         XCTAssertEqual(AskCheck.check("You slept 6 hours 52 minutes across 6 nights.", lines: lines),
                        .success("You slept 6 hours 52 minutes across 6 nights."))
         XCTAssertEqual(AskCheck.check("Average time asleep: 40 h across 6 nights.", lines: lines), .failure(.wrongUnit))
+        // A duration or a date's digits do not make a night count (review on c7aaf4e).
+        XCTAssertEqual(AskCheck.check("Last week you slept 6 h 52 m on average across 7 nights.", lines: lines),
+                       .failure(.wrongUnit))
+        XCTAssertEqual(AskCheck.check("Last week you recorded 52 nights.", lines: lines), .failure(.wrongUnit))
+        XCTAssertEqual(AskCheck.check("Last week you slept 6 h and 52 on average.", lines: lines), .failure(.wrongUnit))
+        XCTAssertEqual(AskCheck.check("Over 6 days you slept 6 h 52 m.", lines: lines), .failure(.wrongUnit))
     }
 
     func testQuantities() {
         let q = AskCheck.quantities("a 07:14 b 6\u{00A0}h 52m 6.52 hours 7,500 steps 60 % 2026-12-16")
         XCTAssertEqual(q.map(\.number), ["7:14", "6", "52", "6.52", "7,500", "60", "2026", "12", "16"])
         XCTAssertEqual(q.map { $0.unit ?? "-" }, ["-", "h", "m", "h", "-", "%", "-", "-", "-"])
+        XCTAssertEqual(AskCheck.quantities("6 nights, 1 night, 3 days, 1 day").map { $0.unit ?? "-" },
+                       ["night", "night", "day", "day"])
     }
 
     func testEmptyLongAndNumberlessFail() {

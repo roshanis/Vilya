@@ -65,8 +65,8 @@ public enum AskCheck {
 
     /// The quantities of `text`: runs of ASCII digits, joined across a ".", "," or ":" that sits between two
     /// digits ("6.52", "23:05", "7,500"), each digit group without its leading zeros ("07:14" -> "7:14"),
-    /// with the unit right after it when there is one ("h", "m", "bpm", "%"; "hours" and "minutes" count as
-    /// "h" and "m").
+    /// with the unit right after it when there is one ("h", "m", "bpm", "%", "night", "day"; "hours",
+    /// "minutes", "nights" and "days" count as "h", "m", "night" and "day").
     public static func quantities(_ text: String) -> [(number: String, unit: String?)] {
         let chars = Array(text)
         var out: [(String, String?)] = []
@@ -99,6 +99,7 @@ public enum AskCheck {
         "h": "h", "hr": "h", "hrs": "h", "hour": "h", "hours": "h",
         "m": "m", "min": "m", "mins": "m", "minute": "m", "minutes": "m",
         "bpm": "bpm", "%": "%",
+        "night": "night", "nights": "night", "day": "day", "days": "day",
     ]
 
     /// `text` lowercased, every run of white space one space, for finding a fact sentence copied whole.
@@ -108,7 +109,7 @@ public enum AskCheck {
 
     /// The worded answer, trimmed, when it may be shown: not empty, not too long, every number one of the
     /// facts' own quantities ("07" and "7" count as the same; "6.52" is not "6" and "52"; no digits from
-    /// other scripts), each with a unit the facts give it, at least one number when the facts have one,
+    /// other scripts), each with the same unit, or none, as somewhere in the facts, at least one number when the facts have one,
     /// every word from the facts (`lines`) or `allowedWords`, and no negation outside a fact sentence copied
     /// whole. The question's words are not allowed: "Does
     /// travel change my sleep?" must not let "travel changed your sleep" through.
@@ -123,10 +124,12 @@ public enum AskCheck {
         let factNumbers = Set(facts.map(\.number))
         guard found.allSatisfy({ factNumbers.contains($0.number) }) else { return .failure(.newNumber) }
         if !facts.isEmpty && found.isEmpty { return .failure(.noNumber) }
-        // A number with a unit must carry that unit somewhere in the facts: "52 h" fails where the facts
-        // say "52 m".
-        let pairs = Set(facts.compactMap { q in q.unit.map { q.number + " " + $0 } })
-        for q in found { if let u = q.unit, !pairs.contains(q.number + " " + u) { return .failure(.wrongUnit) } }
+        // Every number with the unit after it (or none) exactly as somewhere in the facts: "52 h" and
+        // "52 nights" fail where the facts say "52 m", "7 nights" fails where 7 is only "7 h", and a bare
+        // "52" fails where 52 only ever has a unit.
+        func key(_ q: (number: String, unit: String?)) -> String { q.number + " " + (q.unit ?? "-") }
+        let pairs = Set(facts.map(key))
+        if found.contains(where: { !pairs.contains(key($0)) }) { return .failure(.wrongUnit) }
         let known = allowedWords.union(lines.flatMap(words))
         if words(text).contains(where: { !known.contains($0) }) { return .failure(.newWord) }
         // Negations only inside a fact sentence copied whole.
