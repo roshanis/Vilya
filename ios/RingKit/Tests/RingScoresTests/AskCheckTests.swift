@@ -89,6 +89,17 @@ final class AskCheckTests: XCTestCase {
         XCTAssertEqual(AskCheck.check("Last week you recorded 52 nights.", lines: lines), .failure(.wrongUnit))
         XCTAssertEqual(AskCheck.check("Last week you slept 6 h and 52 on average.", lines: lines), .failure(.wrongUnit))
         XCTAssertEqual(AskCheck.check("Over 6 days you slept 6 h 52 m.", lines: lines), .failure(.wrongUnit))
+        // A qualified count keeps its unit, and a date stays a date (review on 2a00095).
+        XCTAssertEqual(AskCheck.check("Last week you slept 6 h 52 m on average across 6 recorded nights.", lines: lines),
+                       .success("Last week you slept 6 h 52 m on average across 6 recorded nights."))
+        for n in ["7", "13"] {
+            let reply = "Last week you slept 6 h 52 m on average across \(n) recorded nights."
+            XCTAssertEqual(AskCheck.check(reply, lines: lines), .failure(.wrongUnit), reply)
+        }
+        let few = ["There are 3 recorded nights in the last 30 days. Ideas start once there are 7."]
+        XCTAssertEqual(AskCheck.check("There are 7 recorded nights.", lines: few), .failure(.wrongUnit))
+        XCTAssertEqual(AskCheck.check("There are 3 recorded nights; ideas start once there are 7.", lines: few),
+                       .success("There are 3 recorded nights; ideas start once there are 7."))
     }
 
     func testQuantities() {
@@ -97,6 +108,8 @@ final class AskCheckTests: XCTestCase {
         XCTAssertEqual(q.map { $0.unit ?? "-" }, ["-", "h", "m", "h", "-", "%", "-", "-", "-"])
         XCTAssertEqual(AskCheck.quantities("6 nights, 1 night, 3 days, 1 day").map { $0.unit ?? "-" },
                        ["night", "night", "day", "day"])
+        XCTAssertEqual(AskCheck.quantities("7 recorded nights, Mon, 7 Dec, 20 of your 30 nights, 20 other nights")
+                        .map { $0.unit ?? "-" }, ["night", "date", "-", "night", "night"])
     }
 
     func testEmptyLongAndNumberlessFail() {
@@ -116,5 +129,20 @@ final class AskCheckTests: XCTestCase {
         XCTAssertEqual(AskCheck.numbers("a 07:14 b 6\u{00A0}h 52m 2026-12-16"), ["07", "14", "6", "52", "2026", "12", "16"])
         XCTAssertEqual(AskCheck.numbers("none"), [])
         XCTAssertEqual(AskCheck.words("You're 6\u{00A0}h in-bed."), ["you", "re", "h", "in", "bed"])
+    }
+
+    /// Answers the Mac trial passed on 5ce5278 (made-up sample nights) still pass the stricter check.
+    func testTrialAnswersStillPass() {
+        let travel = ["Time in bed was shorter on the 8 nights after: 6 h 48 m, against 7 h 46 m on 22 other nights.",
+                      "Resting heart rate was about the same on the 8 nights after: 58 bpm, against 59 bpm on 22 other nights.",
+                      "These compare your own nights of the last 30 days.",
+                      "Days differ for many reasons, so this does not show what a tag does."]
+        let reply = travel.joined(separator: " ")
+        XCTAssertEqual(AskCheck.check(reply, lines: travel), .success(reply))
+        let improve = ["Your average was 6 h 39 m, and 20 of your 30 nights had under 7 h asleep.",
+                       "Try winding down 30 minutes earlier for a week, and see whether your time asleep goes up."]
+        let worded = "Your average was 6 h 39 m, and 20 of your 30 nights had under 7 h asleep. "
+            + "Try winding down 30 minutes earlier for a week, and see whether your time asleep goes up."
+        XCTAssertEqual(AskCheck.check(worded, lines: improve), .success(worded))
     }
 }

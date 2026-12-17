@@ -65,8 +65,9 @@ public enum AskCheck {
 
     /// The quantities of `text`: runs of ASCII digits, joined across a ".", "," or ":" that sits between two
     /// digits ("6.52", "23:05", "7,500"), each digit group without its leading zeros ("07:14" -> "7:14"),
-    /// with the unit right after it when there is one ("h", "m", "bpm", "%", "night", "day"; "hours",
-    /// "minutes", "nights" and "days" count as "h", "m", "night" and "day").
+    /// with its unit: the first unit word among the next three words, before any digit or punctuation ("h",
+    /// "m", "bpm", "%", "night", "day"; "hours", "minutes", "nights" and "days" count as "h", "m", "night" and
+    /// "day"), or "date" for a month name, so "7 recorded nights" is a night count and "7 Dec" a date.
     public static func quantities(_ text: String) -> [(number: String, unit: String?)] {
         let chars = Array(text)
         var out: [(String, String?)] = []
@@ -85,16 +86,29 @@ public enum AskCheck {
             groups.append(plain(run))
             var number = groups[0]
             for (k, sep) in seps.enumerated() { number.append(sep); number += groups[k + 1] }
-            var j = i
+            // The unit: the first unit word or month among the next few words, before any digit or mark
+            // ("7 recorded nights" is a night count, "7 Dec" a date, "20 of your 30 nights" neither).
+            var j = i, unit: String? = nil, seen = 0
             while j < chars.count, chars[j].isWhitespace { j += 1 }
-            var word = ""
-            if j < chars.count, chars[j] == "%" { word = "%" } else {
+            if j < chars.count, chars[j] == "%" { unit = "%" }
+            while unit == nil, seen < unitLookahead, j < chars.count, chars[j].isASCII, chars[j].isLetter {
+                var word = ""
                 while j < chars.count, chars[j].isASCII, chars[j].isLetter { word.append(chars[j]); j += 1 }
+                seen += 1
+                let w = word.lowercased()
+                if let u = unitNames[w] { unit = u } else if months.contains(w) { unit = "date" }
+                while j < chars.count, chars[j] == " " || chars[j] == "\u{00A0}" || chars[j] == "\u{202F}" { j += 1 }
             }
-            out.append((number, unitNames[word.lowercased()]))
+            out.append((number, unit))
         }
         return out
     }
+    /// How many words after a number may hold its unit ("7 recorded nights", "20 other nights").
+    static let unitLookahead = 3
+    static let months: Set<String> = [
+        "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "january",
+        "february", "march", "april", "june", "july", "august", "september", "october", "november", "december",
+    ]
     static let unitNames: [String: String] = [
         "h": "h", "hr": "h", "hrs": "h", "hour": "h", "hours": "h",
         "m": "m", "min": "m", "mins": "m", "minute": "m", "minutes": "m",
