@@ -165,7 +165,7 @@ final class AskRaavuTests: XCTestCase {
 
     // MARK: keywords
 
-    func testRoshansQuestionsMatch() {
+    func testReadyQuestionsMatch() {
         XCTAssertEqual(AskRaavu.match("How was my average sleep last week?"), .sleep(.lastWeek))
         XCTAssertEqual(AskRaavu.match("Does travel affect my sleep?"), .tag(.travel))
         XCTAssertEqual(AskRaavu.match("And if I drink alcohol, how does it affect my sleep?"), .tag(.alcohol))

@@ -94,7 +94,7 @@ public struct AskFacts: Equatable, Sendable {
 public enum AskRaavu {
     // MARK: the ready questions
 
-    /// The questions on the screen, in order: Roshan's first four (2026-12-16).
+    /// The questions on the screen, in order: the owner's first four (2026-12-16).
     public static let readyQuestions: [(question: String, query: AskQuery)] = [
         ("How was my sleep last week?", .sleep(.lastWeek)),
         ("Does travel change my sleep?", .tag(.travel)),

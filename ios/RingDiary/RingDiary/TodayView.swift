@@ -142,6 +142,8 @@ struct TodayView: View {
         /// "Good morning", "This afternoon", "This evening" in place of "Today", with its small symbol.
         var title: String? = nil
         var symbol: String? = nil
+        /// "Check in before the score" is still covering today's numbers.
+        var waiting = false
     }
 
     func shownMoment(now: Date) -> ShownMoment {
@@ -153,7 +155,13 @@ struct TodayView: View {
         let nightPage = moment == .night && nightNumbersDay != page.iso
         let ambient = AmbientLook.look(stored: lookRaw) == .ambient && !privacyMode && moment != .night
         return ShownMoment(moment: moment, nightPage: nightPage, tinted: ambient ? moment : nil,
-                           title: TodayMoment.title(moment), symbol: TodayMoment.symbol(moment))
+                           title: TodayMoment.title(moment), symbol: TodayMoment.symbol(moment), waiting: waiting)
+    }
+
+    /// Ask Raavu is offered only on this phone's own data, and never while its numbers are hidden: Privacy
+    /// mode, the check-in wait, or the night page.
+    func askOffered(_ shown: ShownMoment) -> Bool {
+        source == .ring && dash.index != nil && !privacyMode && !shown.waiting && !shown.nightPage
     }
 
     /// The check-in card's report for `day`. An answer cleared after it was given counts as a skip, so
@@ -257,8 +265,8 @@ struct TodayView: View {
                                 menu: source == .ring && !dash.days.isEmpty,
                                 dash: dash, store: ring.dashboardStore)
                 }
-                // Ask Raavu: only on this phone's own data, and never while Privacy mode hides the numbers.
-                if source == .ring, dash.index != nil, !privacyMode {
+                // Ask Raavu: only on this phone's own data, and never while the numbers are hidden.
+                if askOffered(shownMoment(now: DashboardDates.fixedNow ?? momentClock)) {
                     ToolbarItem(placement: .primaryAction) {
                         Button { asking = true } label: {
                             Image(systemName: "sparkles")
@@ -268,6 +276,7 @@ struct TodayView: View {
                 }
             }
             .sheet(isPresented: $asking) { askSheet() }
+            .onChange(of: privacyMode) { _, hidden in if hidden { asking = false } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result {
                     model.usePickedFolder(url)
