@@ -23,8 +23,8 @@ struct AmbientBackdrop: View {
     }
 
     /// The gradient's strongest point (the card's top edge) and the opacity of each shape drawn over it.
-    static let gradientTop = 0.06
-    static let shape = 0.04
+    static let gradientTop = 0.09
+    static let shape = 0.06
 
     var body: some View {
         if contrast != .increased {

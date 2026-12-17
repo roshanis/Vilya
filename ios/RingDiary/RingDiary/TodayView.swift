@@ -99,6 +99,8 @@ struct TodayView: View {
     @EnvironmentObject var ring: RingSyncModel
     @ObservedObject var dash: DashboardModel
     @State var picking = false
+    /// Ask Raavu's sheet, from the toolbar.
+    @State var asking = false
     @State var scrolled = false
     @State var scrubClock = ScrubClock()
     /// Score revision detail sheet when the user taps a "score changed" notice.
@@ -128,6 +130,8 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     @Environment(\.colorScheme) private var colorScheme
+    /// Increase Contrast: no colour behind the header, as for the wash behind the cards.
+    @Environment(\.colorSchemeContrast) private var contrast
 
     /// The moment of the page on screen now (TodayMoment): nil unless today's page from this phone is shown.
     struct ShownMoment {
@@ -140,6 +144,8 @@ struct TodayView: View {
         /// "Good morning", "This afternoon", "This evening" in place of "Today", with its small symbol.
         var title: String? = nil
         var symbol: String? = nil
+        /// "Check in before the score" is still covering today's numbers.
+        var waiting = false
     }
 
     func shownMoment(now: Date) -> ShownMoment {
@@ -151,7 +157,17 @@ struct TodayView: View {
         let nightPage = moment == .night && nightNumbersDay != page.iso
         let ambient = AmbientLook.look(stored: lookRaw) == .ambient && !privacyMode && moment != .night
         return ShownMoment(moment: moment, nightPage: nightPage, tinted: ambient ? moment : nil,
-                           title: TodayMoment.title(moment), symbol: TodayMoment.symbol(moment))
+                           title: TodayMoment.title(moment), symbol: TodayMoment.symbol(moment), waiting: waiting)
+    }
+
+    /// Ask Raavu is offered only on this phone's own data, and never while its numbers are hidden: Privacy
+    /// mode, the night page, a page still loading, or today's check-in wait. Ask reads every night through
+    /// today whichever day is shown, so the wait is today's own, not the shown page's.
+    func askOffered(_ shown: ShownMoment) -> Bool {
+        guard source == .ring, let index = dash.index, dash.shownPage != nil, !privacyMode, !shown.nightPage
+        else { return false }
+        return !checkInWaits(day: index.today, isToday: true,
+                             demoCheckIn: ring.isDemo && model.demoScreen == "checkin-first")
     }
 
     /// The check-in card's report for `day`. An answer cleared after it was given counts as a skip, so
@@ -255,13 +271,39 @@ struct TodayView: View {
                                 menu: source == .ring && !dash.days.isEmpty,
                                 dash: dash, store: ring.dashboardStore)
                 }
+                // Ask Raavu: only on this phone's own data, and never while the numbers are hidden.
+                if askOffered(shownMoment(now: DashboardDates.fixedNow ?? momentClock)) {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { asking = true } label: {
+                            Image(systemName: "sparkles")
+                        }
+                        .accessibilityLabel("Ask Raavu")
+                    }
+                }
             }
+            .sheet(isPresented: $asking) { askSheet() }
+            .onChange(of: privacyMode) { _, hidden in if hidden { asking = false } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result {
                     model.usePickedFolder(url)
                 }
             }
         }
+    }
+
+    /// Ask Raavu with the trend days (the last 30 days) and the Daily tags. In sample mode the tags are
+    /// made up (`AskRaavu.sampleTags`) and never saved, as the trend days are.
+    @ViewBuilder func askSheet() -> some View {
+        let trends = dash.index?.trends ?? []
+        let now = Date()
+        let tags = ring.isDemo ? AskRaavu.sampleTags(days: trends.map(\.iso))
+            : (DayTagStore.read().shownLog ?? DayTagLog())
+        AskSheet(nights: trends.map {
+                    AskNight(day: $0.iso, asleepMinutes: $0.asleepMinutes, inBedMinutes: $0.nightMinutes,
+                             bedtimeMinute: $0.bedtimeMinute, wakeMinute: $0.wakeMinute, restingHR: $0.restingHR)
+                 },
+                 tags: tags, today: DashboardDates.wallDay(now) ?? dash.index?.today ?? "",
+                 lastNightIn: ring.lastNightIn(at: now))
     }
 
     // MARK: this phone
@@ -283,7 +325,7 @@ struct TodayView: View {
                           subtitle: daySub,
                           updating: ring.isSyncing && shownDay == index.today,
                           momentTitle: shown.title, momentSymbol: shown.symbol,
-                          momentAccent: shown.tinted.map(MomentWash.accent))
+                          momentGlow: contrast == .increased ? nil : shown.tinted)
             }
             banners
             if let page = dash.shownPage {
@@ -520,7 +562,8 @@ struct TodayView: View {
                         nowMinute: minute,
                         wakeMinute: ring.wakeMinute,
                         batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery,
-                        isCharging: dash.index?.battery.label.lowercased().contains("charg") == true,
+                        // From the latest reading's own charging state, never the label's text (issue 146).
+                        isCharging: dash.index?.battery.chargingConfirmed(now: now) == true,
                         hoursLeft: dash.index?.battery.hoursLeft,
                         daysSinceLastSync: daysSinceSync
                     )
@@ -648,9 +691,10 @@ struct TodayView: View {
                     Image(systemName: source == .mac ? "desktopcomputer" : "iphone")
                         .accessibilityHidden(true)
                     Text(source == .mac ? "Your Mac" : "This phone")
+                    // Ink.primary like the words (from the HStack): the moment colour can lie under the
+                    // bar, and a grey arrow fell to about 2:1 on it in dark mode.
                     Image(systemName: "chevron.down")
                         .imageScale(.small)
-                        .foregroundStyle(Ink.secondary)
                         .accessibilityHidden(true)
                 }
                 .font(.subheadline.weight(.semibold))

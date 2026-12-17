@@ -119,4 +119,21 @@ final class DisplayPolishTests: XCTestCase {
         XCTAssertEqual(SyncStageKind.sleep.label, "Reading sleep…")
         XCTAssertEqual(SyncStageKind.updating.label, "Updating scores…")
     }
+
+    func testProgressLabelCountsTheRequestBeingRead() {
+        // Eleven requests done of 33: the twelfth is being read.
+        XCTAssertEqual(SyncStageKind.progressLabel(.hrv, done: 11, of: 33), "Reading HRV… 12 of 33")
+        XCTAssertEqual(SyncStageKind.progressLabel(.sleep, done: 0, of: 33), "Reading sleep… 1 of 33")
+        // The last request: never "34 of 33".
+        XCTAssertEqual(SyncStageKind.progressLabel(.battery, done: 33, of: 33), "Reading battery… 33 of 33")
+    }
+
+    func testProgressLabelKeepsThePlainLabelWhereACountMeansNothing() {
+        for kind in [SyncStageKind.connecting, .discovering, .updating] {
+            XCTAssertEqual(SyncStageKind.progressLabel(kind, done: 5, of: 33), kind.label)
+        }
+        XCTAssertEqual(SyncStageKind.progressLabel(.steps, done: 0, of: 0), "Reading steps…")
+        XCTAssertEqual(SyncStageKind.progressLabel(.steps, done: 40, of: 33), "Reading steps…")
+        XCTAssertEqual(SyncStageKind.progressLabel(.steps, done: -1, of: 33), "Reading steps…")
+    }
 }

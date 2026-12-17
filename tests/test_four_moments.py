@@ -76,15 +76,8 @@ def test_V3_grey_text_keeps_its_contrast_over_the_moment_tint_in_both_modes():
                r"lightAlpha: ([\d.]+), darkAlpha: ([\d.]+)\)")
     tints = re.findall(pattern, _body(wash, "static func tint("))
     assert [t[0] for t in tints] == ["morning", "day", "evening"]
-    # The stronger band at the top: the same colours, stronger than the tint, and back to the tint within
-    # the first 18% of the wash's 620 points (about 112), which is above the grey date line under the title.
-    crowns = re.findall(pattern, _body(wash, "static func crown("))
-    assert [(c[0], c[1], c[2]) for c in crowns] == [(t[0], t[1], t[2]) for t in tints]
-    for crown, tint in zip(crowns, tints):
-        assert float(crown[3]) >= 0.25 and float(crown[3]) > float(tint[3]) and float(crown[4]) > float(tint[4])
-    assert "static let crownEnd = 0.18" in wash and ".frame(height: 620)" in wash
-    assert (".init(color: Self.crown(moment), location: 0),\n"
-            "                                   .init(color: tint, location: Self.crownEnd),") in wash
+    # No stronger band in the wash itself any more: the strong colour is the header's own (MomentGlow).
+    assert "crown" not in wash and ".frame(height: 620)" in wash
     assert "case .night: return NightPageCard.ground" in wash
     palette = (HERE / "ios" / "RingDiary" / "Shared" / "Palette.swift").read_text()
     page = re.search(r"static let page = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
@@ -142,11 +135,10 @@ def test_codex_review_fixes_on_pr_162():
     assert "page.steps ?? 0" not in cards
     day = _body(cards, "struct YourDayCard")
     assert "if stepsReadAt == nil {" in day and "TodayMoment.noStepsYet" in day
-    # 4. The chart draws each total at the end of its hour and VoiceOver reads the same cutoff.
-    chart = _body(cards, "struct PaceChart")
-    assert "TodayMoment.chartPoints(usual)" in chart and "TodayMoment.chartPoints(today)" in chart
-    assert ".accessibilityValue(TodayMoment.chartSummary(today: today, usual: usual))" in chart
-    assert "usual[h]" not in chart and "item.offset" not in chart
+    # 4. The chart (now the day ribbon) ends at the last hour read and VoiceOver reads the same cutoff.
+    chart = _body(cards, "struct DayRibbon")
+    assert "TodayMoment.ribbonPoints(ribbon.today, throughHour: ribbon.throughHour)" in chart
+    assert ".accessibilityValue(TodayMoment.ribbonSummary(ribbon))" in chart
     # 5. "Back to Good night" sits on the numbers page, in the phone's own appearance: adaptive ink over the
     #    band, 4.5:1 or more in light and in dark, and never the night page's fixed amber.
     back = _body(cards, "struct BackToNightButton")
@@ -161,3 +153,86 @@ def test_codex_review_fixes_on_pr_162():
     for mode in (0, 1):
         ground = _over(band[mode], float(band[2 + mode]), page[mode])
         assert contrast(ink[mode], ground) >= 4.5, mode
+
+
+def test_the_strong_moment_colour_belongs_to_the_header_and_its_text_stays_readable():
+    """The owner, on 0.4.1: "the color are too subtle. can you make it more expressive". The strong colour
+    sits behind the day header only and scrolls away with it; everything written on it is Ink.primary."""
+    from test_ambient_look import _over
+    from test_app_colours import contrast
+    cards = _code(APP / "MomentCards.swift")
+    wash = _body(cards, "struct MomentWash")
+    pattern = (r"case \.(\w+): return Color\(light: 0x(\w{6}), dark: 0x(\w{6}), "
+               r"lightAlpha: ([\d.]+), darkAlpha: ([\d.]+)\)")
+    tints = re.findall(pattern, _body(wash, "static func tint("))
+    glows = re.findall(pattern, _body(wash, "static func glow("))
+    assert [g[:3] for g in glows] == [t[:3] for t in tints] and len(glows) == 3
+    palette = (HERE / "ios" / "RingDiary" / "Shared" / "Palette.swift").read_text()
+    page = re.search(r"static let page = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    ink = re.search(r"static let primary = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    grey = re.search(r"static let secondary = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)", palette).groups()
+    for glow, tint in zip(glows, tints):
+        # Expressive: at least 0.4 in light, several times the faint tint.
+        assert float(glow[3]) >= 0.4 and float(glow[3]) >= 4 * float(tint[3]), glow[0]
+        assert float(glow[4]) > float(tint[4]), glow[0]
+        for mode in (0, 1):
+            # The glow lies over the wash's tint, over the page.
+            under = _over(tint[1 + mode], float(tint[3 + mode]), page[mode])
+            ground = _over(glow[1 + mode], float(glow[3 + mode]), under)
+            assert contrast(ink[mode], ground) >= 4.5, (glow[0], mode, round(contrast(ink[mode], ground), 2))
+            # Grey would fail there, which is why the header switches ink.
+            assert contrast(grey[mode], ground) < 4.5, (glow[0], mode)
+    glow_view = _body(cards, "struct MomentGlow")
+    for line in ["LinearGradient(colors: [glow, glow.opacity(0)], startPoint: .top, endPoint: .bottom)",
+                 ".padding(.top, -Self.reach)", ".allowsHitTesting(false)", ".accessibilityHidden(true)"]:
+        assert line in glow_view, line
+    # It never reaches below the header, where grey text may sit.
+    assert ".padding(.bottom" not in glow_view
+    header = _body(_code(APP / "DashboardCards.swift"), "struct DayHeader")
+    assert "private var quietInk: Color { momentGlow == nil ? Ink.secondary : Ink.primary }" in header
+    assert header.count(".foregroundStyle(quietInk)") == 2
+    assert "SubtitleLine(text: subtitle, updating: updating, ink: quietInk)" in header
+    assert "if let momentGlow { MomentGlow(moment: momentGlow) }" in header
+    # Only on a tinted page (Ambient look, not Privacy mode, not the check-in wait, not at night), and
+    # never with Increase Contrast.
+    assert "momentGlow: contrast == .increased ? nil : shown.tinted)" in TODAY
+    # The glow also lies under the toolbar, so the source menu ("This phone" and its arrow) is all
+    # Ink.primary: no grey part in its label (a grey arrow measured about 2:1 on the glow in dark mode).
+    label = TODAY[TODAY.index('Picker("Show scores from"'):TODAY.index('.accessibilityLabel("Show scores from")')]
+    assert 'Image(systemName: "chevron.down")' in label and "Ink.secondary" not in label
+    assert label.count(".foregroundStyle(Ink.primary)") == 1 and ".tint(Ink.primary)" in label
+
+
+def test_the_afternoon_starts_at_eleven_in_the_rule_and_in_the_docs():
+    """The owner saw "Good morning" at 11:15 and asked for 11:00: one constant, and the docs say the same."""
+    rule = (CORE / "TodayMoment.swift").read_text()
+    assert "public static let dayMinute = 11 * 60" in rule
+    assert "now < dayMinute { return .morning }" in rule
+    scores = (HERE / "docs/SCORES.md").read_text()
+    assert "- **Morning**: from the wake-up time to 11:00" in scores
+    assert "- **Day**: from 11:00 to 18:00." in scores
+    assert "wake-up time to 11:00" in (HERE / "docs/IPHONE.md").read_text()
+    assert "Morning ends at 11:00 on Today" in (HERE / "CHANGELOG.md").read_text().split("## 0.4.1")[0]
+
+
+def test_the_afternoon_steps_card_draws_the_day_ribbon():
+    """The owner picked "option 6", the day ribbon (after Minard), over a copy of another app's chart:
+    today's steps hour by hour above a middle line, the person's own usual day below it."""
+    cards = _code(APP / "MomentCards.swift")
+    steps = _body(cards, "struct StepsNowCard")
+    assert "TodayMoment.usualHourly(todayISO: page.iso, history: history)" in steps
+    assert "DayRibbon(ribbon: ribbon, caption: TodayMoment.trackLine(projected: pace.projectedTotal))" in steps
+    assert "PaceChart" not in cards
+    ribbon = _body(cards, "struct DayRibbon")
+    # Today above the line, the usual below it, on one shared scale.
+    assert 'yStart: .value("Steps", 0.0), yEnd: .value("Steps", Double(p.steps))' in ribbon
+    assert 'yStart: .value("Steps", -Double(p.steps)), yEnd: .value("Steps", 0.0)' in ribbon
+    assert ".chartYScale(domain: -top...top)" in ribbon
+    # Never colour alone: each half has an edge line and a word in the key.
+    assert ".foregroundStyle(Metric.activityInk)" in ribbon and '"Today, above"' in ribbon
+    assert '"Your usual, below"' in ribbon
+    # One VoiceOver element with the whole sentence.
+    assert ".accessibilityElement(children: .ignore)" in ribbon
+    core = (HERE / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore" / "TodayMoment.swift").read_text()
+    for gone in ("chartPoints", "chartSummary", "usualCumulative"):
+        assert gone not in core and gone not in cards

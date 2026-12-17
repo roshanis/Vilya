@@ -321,6 +321,10 @@ struct BatteryPage: Sendable, Equatable {
     /// The latest battery reading's own wall-clock minute, for its age (`WallMinute.age`). Never worked
     /// out from `levels`: their `time` is a chart coordinate, the wall clock read as UTC.
     let lastReading: WallMinute?
+    /// Whether the latest reading in the window said the ring was charging (nil: it did not say), and that
+    /// reading's minute, for the evening charge reminder (`SmartNudgePolicy.chargingConfirmed`).
+    let lastCharging: Bool?
+    let lastChargingReading: WallMinute?
     let rate: Double?
     let hoursLeft: Double?
     let daysLeft: Double?
@@ -339,6 +343,15 @@ struct BatteryPage: Sendable, Equatable {
         lastReading.flatMap { $0.age(at: now, timeZone: .current) }
     }
 
+    /// Whether the ring is known to be charging at `now` (issue 146): the latest reading said so and is
+    /// fresh. Unknown or old gives false.
+    func chargingConfirmed(now: Date) -> Bool {
+        SmartNudgePolicy.chargingConfirmed(latestCharging: lastCharging,
+                                           minutesSinceReading: lastChargingReading.flatMap {
+                                               $0.age(at: now, timeZone: .current)
+                                           })
+    }
+
     init(_ b: BatteryOverview) {
         levels = b.levels.enumerated().compactMap { k, l in
             DashboardDates.date(l.time).map { ChartPoint(id: k, time: $0, value: l.percent, iso: l.time.iso) }
@@ -346,6 +359,8 @@ struct BatteryPage: Sendable, Equatable {
         label = b.label
         lastPercent = b.lastPercent
         lastReading = b.levels.map(\.time).max()
+        lastCharging = b.lastCharging
+        lastChargingReading = b.lastReadingTime
         rate = b.projection.ratePercentPerHour
         hoursLeft = b.projection.hoursLeft
         daysLeft = b.projection.daysLeft

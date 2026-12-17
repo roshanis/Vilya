@@ -16,11 +16,11 @@ public enum TodayMoment {
     public static let switchTitle = "Same order all day"
     public static let switchNote = "keeps Today in one order all day. Off, what comes first follows the time of day: last night in the morning, your steps in the day, tonight's bedtime in the evening and a dim page at night."
 
-    /// The day starts at noon (the wake-up time is never later than 10:00, so the morning is at least two
-    /// hours long and a late sync still finds the morning), and the evening at 18:00, the same minute the
+    /// The day starts at 11:00 (the owner asked for it: at 11:15 the page still said "Good morning"; the
+    /// wake-up time is never later than 10:00, so the morning is at least an hour long), and the evening at 18:00, the same minute the
     /// Ambient look turns to dusk. The night starts `nightDelay` minutes after bedtime, so tagging the day
     /// at bedtime is never cut off.
-    public static let dayMinute = 12 * 60
+    public static let dayMinute = 11 * 60
     public static let nightDelay = 30
     public static let eveningMinute = AmbientLook.eveningMinute
 
@@ -34,8 +34,8 @@ public enum TodayMoment {
     /// The moment for today's page, or nil when the page keeps its one fixed order: a past day
     /// (`minuteOfDay` nil) or the switch turned on.
     /// - Night: from 30 minutes after bedtime to the wake-up time.
-    /// - Morning: from the wake-up time to noon.
-    /// - Day: from noon to 18:00.
+    /// - Morning: from the wake-up time to 11:00.
+    /// - Day: from 11:00 to 18:00.
     /// - Evening: from 18:00 to 30 minutes after bedtime, also after midnight when bedtime is later.
     public static func moment(minuteOfDay: Int?, wakeMinute: Int, needMinutes: Int?,
                               sameOrderAllDay: Bool = false) -> Moment? {
@@ -118,49 +118,104 @@ public enum TodayMoment {
         }
     }
 
-    /// The person's usual day as running step totals, one per hour (the total by the end of each hour), from
-    /// the same days `StepPaceComparison` compares with: the same kind of day (weekday or weekend) when there
-    /// are 3 of them, else all. Nil with fewer than 3 days with steps.
-    public static func usualCumulative(todayISO: String, history: [HourlyStepDay]) -> [Int]? {
+    /// The days the person's usual is taken from, the same days `StepPaceComparison` compares with: the same
+    /// kind of day (weekday or weekend) when there are 3 of them, else all. Nil with fewer than 3 days with steps.
+    static func usualDays(todayISO: String, history: [HourlyStepDay]) -> [HourlyStepDay]? {
         let valid = history.filter { $0.iso != todayISO && $0.hourly.count == 24 && $0.hourly.reduce(0, +) > 0 }
         guard valid.count >= StepPaceComparison.minBaselineDays else { return nil }
         let weekend = StepPaceComparison.isWeekend(todayISO)
         let same = valid.filter { StepPaceComparison.isWeekend($0.iso) == weekend }
-        let days = same.count >= StepPaceComparison.minBaselineDays ? same : valid
+        return same.count >= StepPaceComparison.minBaselineDays ? same : valid
+    }
+
+    /// The person's usual steps in each hour of the day (24 values, the mean of that hour over `usualDays`).
+    public static func usualHourly(todayISO: String, history: [HourlyStepDay]) -> [Int]? {
+        guard let days = usualDays(todayISO: todayISO, history: history) else { return nil }
         return (0..<24).map { h in
-            let totals = days.map { Double($0.hourly[0...h].reduce(0, +)) }
-            return Int((totals.reduce(0, +) / Double(totals.count)).rounded())
+            Int((Double(days.map { max(0, $0.hourly[h]) }.reduce(0, +)) / Double(days.count)).rounded())
         }
     }
 
-    /// Today's running step totals through `throughHour` (inclusive).
-    public static func cumulative(_ hourly: [Int], throughHour: Int) -> [Int] {
-        guard hourly.count == 24 else { return [] }
-        var sum = 0
-        return (0...max(0, min(23, throughHour))).map { h in sum += max(0, hourly[h]); return sum }
+    // MARK: the day ribbon
+
+    /// The hours the day ribbon draws, each as a slice from its start to the next hour: 06:00 to 21:59, so the
+    /// axis runs 06 to 22.
+    public static let ribbonHours = 6...21
+
+    /// The afternoon card's day ribbon (after Minard's band whose width is the army): a band from 06:00 to 22:00
+    /// whose thickness is the steps in each hour. Today above the middle line, up to the last whole hour read;
+    /// the person's usual day below it, all day. Only ever the person against their own days.
+    public struct Ribbon: Equatable, Sendable {
+        /// Today's steps in each hour, 0 through `throughHour`.
+        public let today: [Int]
+        /// The usual steps in each hour, 24 values.
+        public let usual: [Int]
+        public let throughHour: Int
+        /// Today's busiest hour so far, when it is on the ribbon and beat the usual for that hour; it gets a label.
+        public let todayPeak: Int?
+        /// The usual day's busiest hour of the whole day, when it is on the ribbon and still to come; it gets a label.
+        public let usualPeakAhead: Int?
+        /// The largest hour on either side, so both halves share one scale.
+        public var scale: Int { (ribbonHours.map { usual[$0] } + today.indices.filter(ribbonHours.contains).map { today[$0] }).max() ?? 0 }
     }
 
-
-    /// First and last hour on the step chart's axis.
-    public static let chartHours = 6...22
-
-    /// Running totals as chart points at the END of each hour: the total through 13:59 sits at 14, where
-    /// "by 14:00" says it is. Only the hours on the chart's axis (06 to 22).
-    public static func chartPoints(_ totals: [Int]) -> [(hour: Int, total: Int)] {
-        totals.enumerated().compactMap { h, total in
-            chartHours.contains(h + 1) ? (hour: h + 1, total: total) : nil
+    /// The ribbon from today's 24 hourly steps, the usual 24 and the last whole hour read (6...21). Nil without
+    /// 24 values on either side or with an hour outside the drawn hours.
+    public static func ribbon(todayHourly: [Int], usualHourly: [Int], throughHour: Int) -> Ribbon? {
+        guard todayHourly.count == 24, usualHourly.count == 24, ribbonHours.contains(throughHour) else { return nil }
+        let today = todayHourly[0...throughHour].map { max(0, $0) }
+        let usual = usualHourly.map { max(0, $0) }
+        // Both peaks are the busiest hour of the whole span they speak of (all of today read so far, the whole
+        // usual day), so a label or the spoken sentence never calls an hour "busiest" when another one was
+        // bigger. Each gets a label only when it is on the ribbon (06:00 to 21:59).
+        let peak = (0...throughHour).max { (today[$0], -$0) < (today[$1], -$1) }
+        let todayPeak = peak.flatMap {
+            ribbonHours.contains($0) && today[$0] > 0 && today[$0] > usual[$0] ? $0 : nil
         }
+        let usualPeak = (0..<24).max { (usual[$0], -$0) < (usual[$1], -$1) }
+        let usualPeakAhead = usualPeak.flatMap {
+            $0 > throughHour && ribbonHours.contains($0) && usual[$0] > 0 ? $0 : nil
+        }
+        return Ribbon(today: today, usual: usual, throughHour: throughHour,
+                      todayPeak: todayPeak, usualPeakAhead: usualPeakAhead)
     }
 
-    /// What VoiceOver reads for the step chart: "5,072 steps by 14:00, your usual by then 6,031". The
-    /// usual is left out at 0, as in `paceLine`; empty with no hour counted yet.
-    public static func chartSummary(today: [Int], usual: [Int]) -> String {
-        guard let steps = today.last else { return "" }
-        let by = AutoSyncPolicy.clock(today.count % 24 * 60)
-        var text = "\(Wording.steps(steps) ?? "\(steps)") steps by \(by)"
-        if usual.indices.contains(today.count - 1), usual[today.count - 1] > 0 {
-            let u = usual[today.count - 1]
-            text += ", your usual by then \(Wording.steps(u) ?? "\(u)")"
+    /// Where the ribbon's edge passes: each drawn hour at its middle (12:30 for 12:00 to 12:59), with the first
+    /// hour's steps held from 06:00 and the last one's to the end of its hour, so the band starts at 06 and ends
+    /// at "now" (or 22). Empty with no hour to draw.
+    public static func ribbonPoints(_ hourly: [Int], throughHour: Int) -> [(x: Double, steps: Int)] {
+        let last = min(throughHour, ribbonHours.upperBound, hourly.count - 1)
+        guard last >= ribbonHours.lowerBound else { return [] }
+        let hours = Array(ribbonHours.lowerBound...last)
+        let first = hourly[hours[0]]
+        return [(x: Double(hours[0]), steps: first)]
+            + hours.map { (x: Double($0) + 0.5, steps: hourly[$0]) }
+            + [(x: Double(last + 1), steps: hourly[last])]
+    }
+
+    /// "1,400 at 12:00", over today's biggest hour.
+    public static func ribbonPeakLabel(_ r: Ribbon) -> String? {
+        r.todayPeak.map { "\(Wording.steps(r.today[$0]) ?? "\(r.today[$0])") at \(AutoSyncPolicy.clock($0 * 60))" }
+    }
+
+    /// "Usually busiest at 17:00", under the usual day's biggest hour still to come.
+    public static func ribbonAheadLabel(_ r: Ribbon) -> String? {
+        r.usualPeakAhead.map { "Usually busiest at \(AutoSyncPolicy.clock($0 * 60))" }
+    }
+
+    /// What VoiceOver reads for the ribbon: "5,072 steps by 14:00. Busiest hour today 12:00 to 13:00, 1,400
+    /// steps, more than your usual 900. You usually move most from 17:00 to 18:00."
+    public static func ribbonSummary(_ r: Ribbon) -> String {
+        let total = r.today.reduce(0, +)
+        var text = "\(Wording.steps(total) ?? "\(total)") steps by \(AutoSyncPolicy.clock((r.throughHour + 1) % 24 * 60))."
+        if let h = r.todayPeak {
+            text += " Busiest hour today \(AutoSyncPolicy.clock(h * 60)) to \(AutoSyncPolicy.clock((h + 1) * 60)), "
+                + "\(Wording.steps(r.today[h]) ?? "\(r.today[h])") steps"
+            // "more than your usual 0" says nothing: the usual for that hour is only named when it is above 0.
+            text += r.usual[h] > 0 ? ", more than your usual \(Wording.steps(r.usual[h]) ?? "\(r.usual[h])")." : "."
+        }
+        if let h = r.usualPeakAhead {
+            text += " You usually move most from \(AutoSyncPolicy.clock(h * 60)) to \(AutoSyncPolicy.clock((h + 1) * 60))."
         }
         return text
     }

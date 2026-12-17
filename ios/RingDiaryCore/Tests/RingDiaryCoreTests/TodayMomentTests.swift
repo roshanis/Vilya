@@ -11,8 +11,10 @@ final class TodayMomentTests: XCTestCase {
         XCTAssertEqual(at(0, 0), .night)
         XCTAssertEqual(at(6, 29), .night)
         XCTAssertEqual(at(6, 30), .morning)
-        XCTAssertEqual(at(11, 59), .morning)
-        XCTAssertEqual(at(12, 0), .day)
+        XCTAssertEqual(at(10, 59), .morning)
+        XCTAssertEqual(at(11, 0), .day)
+        XCTAssertEqual(at(11, 15), .day)
+        XCTAssertEqual(TodayMoment.dayMinute, 11 * 60)
         XCTAssertEqual(at(17, 59), .day)
         XCTAssertEqual(at(18, 0), .evening)
         XCTAssertEqual(at(22, 59), .evening)
@@ -147,31 +149,98 @@ final class TodayMomentTests: XCTestCase {
         XCTAssertEqual(TodayMoment.stepsValue(steps: 10_390, read: true), "10,390")
     }
 
-    func testChartPointsSitAtTheEndOfTheirHour() {
-        // Steps through 13:59 (throughHour 13) are "by 14:00": the last point is at 14.
-        var hourly = Array(repeating: 0, count: 24)
-        for h in 7..<14 { hourly[h] = 100 }
-        let today = TodayMoment.cumulative(hourly, throughHour: 13)
-        let points = TodayMoment.chartPoints(today)
-        XCTAssertEqual(points.first?.hour, 6)
-        XCTAssertEqual(points.first?.total, 0)
-        XCTAssertEqual(points.last?.hour, 14)
-        XCTAssertEqual(points.last?.total, 700)
-        XCTAssertEqual(TodayMoment.paceLine(usualByNow: 650, throughHour: 13), "Usually 650 by 14:00")
-        // A whole day stays on the axis, 06 to 22.
-        let whole = TodayMoment.chartPoints(Array(0..<24))
-        XCTAssertEqual(whole.map(\.hour), Array(6...22))
-        XCTAssertEqual(whole.first?.total, 5)
-        XCTAssertTrue(TodayMoment.chartPoints([]).isEmpty)
+    /// The sample afternoon: lunch walk at 12:00, usual busy hour at 17:00, read through 13:59.
+    private func sampleRibbon() -> TodayMoment.Ribbon {
+        var today = Array(repeating: 0, count: 24)
+        for (h, v) in [6: 80, 7: 420, 8: 610, 9: 380, 10: 450, 11: 700, 12: 1_400, 13: 1_032] { today[h] = v }
+        var usual = Array(repeating: 0, count: 24)
+        for (h, v) in [6: 150, 7: 500, 8: 600, 9: 450, 10: 500, 11: 650, 12: 900, 13: 800, 14: 600, 15: 700,
+                       16: 800, 17: 1_100, 18: 900, 19: 700, 20: 500, 21: 300, 22: 150] { usual[h] = v }
+        today[15] = 9_999   // after the last hour read: never drawn
+        return TodayMoment.ribbon(todayHourly: today, usualHourly: usual, throughHour: 13)!
     }
 
-    func testChartSummaryForVoiceOver() {
-        let usual = Array(repeating: 0, count: 8) + Array(repeating: 6_031, count: 16)
-        XCTAssertEqual(TodayMoment.chartSummary(today: Array(repeating: 5_072, count: 14), usual: usual),
-                       "5,072 steps by 14:00, your usual by then 6,031")
-        // A usual of 0 is not read out, as on the pill.
-        XCTAssertEqual(TodayMoment.chartSummary(today: Array(repeating: 12, count: 7), usual: usual), "12 steps by 07:00")
-        XCTAssertEqual(TodayMoment.chartSummary(today: [], usual: usual), "")
+    func testRibbonKeepsTodayToTheHoursReadAndTheUsualAllDay() {
+        let r = sampleRibbon()
+        XCTAssertEqual(r.today.count, 14)
+        XCTAssertEqual(r.today.reduce(0, +), 5_072)
+        XCTAssertEqual(r.usual.count, 24)
+        XCTAssertEqual(r.todayPeak, 12)
+        XCTAssertEqual(r.usualPeakAhead, 17)
+        XCTAssertEqual(r.scale, 1_400)
+        XCTAssertEqual(TodayMoment.ribbonPeakLabel(r), "1,400 at 12:00")
+        XCTAssertEqual(TodayMoment.ribbonAheadLabel(r), "Usually busiest at 17:00")
+        XCTAssertNil(TodayMoment.ribbon(todayHourly: Array(repeating: 0, count: 23), usualHourly: r.usual, throughHour: 13))
+        XCTAssertNil(TodayMoment.ribbon(todayHourly: Array(repeating: 0, count: 24), usualHourly: r.usual, throughHour: 5))
+    }
+
+    func testRibbonLabelsOnlyWhenTheyHaveSomethingToSay() {
+        // Today's biggest hour is labelled only when it beat the usual for that hour; a quiet day gets no label.
+        var quiet = Array(repeating: 0, count: 24)
+        quiet[9] = 200
+        let usual = Array(repeating: 0, count: 6) + Array(repeating: 500, count: 18)
+        let r = TodayMoment.ribbon(todayHourly: quiet, usualHourly: usual, throughHour: 13)!
+        XCTAssertNil(r.todayPeak)
+        XCTAssertNil(TodayMoment.ribbonPeakLabel(r))
+        // An empty day: no peak, and no "0 at 06:00".
+        let empty = TodayMoment.ribbon(todayHourly: Array(repeating: 0, count: 24), usualHourly: usual, throughHour: 13)!
+        XCTAssertNil(empty.todayPeak)
+        // Ties go to the earlier hour: a flat usual day's busiest hour is 06:00, already past, so no label.
+        XCTAssertNil(r.usualPeakAhead)
+        var bump = usual
+        bump[15] = 900
+        XCTAssertEqual(TodayMoment.ribbon(todayHourly: quiet, usualHourly: bump, throughHour: 13)!.usualPeakAhead, 15)
+        // The usual's busiest hour is labelled only while it is still to come.
+        let late = TodayMoment.ribbon(todayHourly: quiet, usualHourly: bump, throughHour: 21)!
+        XCTAssertNil(late.usualPeakAhead)
+        XCTAssertNil(TodayMoment.ribbonAheadLabel(late))
+    }
+
+    func testRibbonNeverCallsAnHourBusiestWhenAnotherWasBigger() {
+        // Codex's review: the usual peaks at 08:00 (already past), so 17:00 is not "usually busiest".
+        var usual = Array(repeating: 0, count: 24)
+        usual[8] = 2_100
+        usual[17] = 450
+        var today = Array(repeating: 0, count: 24)
+        today[10] = 310
+        let r = TodayMoment.ribbon(todayHourly: today, usualHourly: usual, throughHour: 13)!
+        XCTAssertNil(r.usualPeakAhead)
+        XCTAssertNil(TodayMoment.ribbonAheadLabel(r))
+        XCTAssertEqual(r.todayPeak, 10)
+        XCTAssertEqual(TodayMoment.ribbonSummary(r),
+                       "310 steps by 14:00. Busiest hour today 10:00 to 11:00, 310 steps.")
+        // Today's busiest hour was 05:00, before the ribbon starts: 10:00 is not called busiest.
+        today[5] = 1_600
+        let early = TodayMoment.ribbon(todayHourly: today, usualHourly: usual, throughHour: 13)!
+        XCTAssertNil(early.todayPeak)
+        XCTAssertNil(TodayMoment.ribbonPeakLabel(early))
+        XCTAssertEqual(TodayMoment.ribbonSummary(early), "1,910 steps by 14:00.")
+    }
+
+    func testRibbonPointsRunFromSixToNow() {
+        let r = sampleRibbon()
+        let mine = TodayMoment.ribbonPoints(r.today, throughHour: r.throughHour)
+        XCTAssertEqual(mine.first?.x, 6)
+        XCTAssertEqual(mine.first?.steps, 80)
+        XCTAssertEqual(mine[1].x, 6.5)
+        XCTAssertEqual(mine.last?.x, 14)          // "now" is the end of the last hour read
+        XCTAssertEqual(mine.last?.steps, 1_032)
+        XCTAssertEqual(mine.count, 10)
+        let usual = TodayMoment.ribbonPoints(r.usual, throughHour: TodayMoment.ribbonHours.upperBound)
+        XCTAssertEqual(usual.last?.x, 22)
+        XCTAssertEqual(usual.count, 18)
+        XCTAssertTrue(TodayMoment.ribbonPoints([1, 2, 3], throughHour: 2).isEmpty)
+    }
+
+    func testRibbonSummaryForVoiceOver() {
+        XCTAssertEqual(TodayMoment.ribbonSummary(sampleRibbon()),
+                       "5,072 steps by 14:00. Busiest hour today 12:00 to 13:00, 1,400 steps, more than your usual 900. "
+                       + "You usually move most from 17:00 to 18:00.")
+        let usual = Array(repeating: 0, count: 6) + Array(repeating: 500, count: 18)
+        var quiet = Array(repeating: 0, count: 24)
+        quiet[9] = 200
+        XCTAssertEqual(TodayMoment.ribbonSummary(TodayMoment.ribbon(todayHourly: quiet, usualHourly: usual, throughHour: 21)!),
+                       "200 steps by 22:00.")
     }
 
     func testTitlesAndSymbols() {
@@ -184,22 +253,22 @@ final class TodayMomentTests: XCTestCase {
         XCTAssertNil(TodayMoment.symbol(.night))
     }
 
-    func testUsualDayAsRunningTotals() {
-        // 2026-12-15 is a Tuesday. Three weekdays with 100 steps an hour from 08:00, one weekend day with more.
-        var hourly = Array(repeating: 0, count: 24)
-        for h in 8..<20 { hourly[h] = 100 }
-        let days = ["2026-12-14", "2026-12-11", "2026-12-10"].map { HourlyStepDay(iso: $0, hourly: hourly) }
+    func testUsualDayHourByHour() {
+        // 2026-12-15 is a Tuesday. Three weekdays with 100, 200 and 300 steps an hour from 08:00, one weekend
+        // day with far more.
+        func day(_ iso: String, _ v: Int) -> HourlyStepDay {
+            HourlyStepDay(iso: iso, hourly: (0..<24).map { (8..<20).contains($0) ? v : 0 })
+        }
+        let days = [day("2026-12-14", 100), day("2026-12-11", 200), day("2026-12-10", 300)]
             + [HourlyStepDay(iso: "2026-12-13", hourly: Array(repeating: 1000, count: 24))]
-        let usual = TodayMoment.usualCumulative(todayISO: "2026-12-15", history: days)!
+        let usual = TodayMoment.usualHourly(todayISO: "2026-12-15", history: days)!
         XCTAssertEqual(usual.count, 24)
         XCTAssertEqual(usual[7], 0)
-        XCTAssertEqual(usual[8], 100)
-        XCTAssertEqual(usual[23], 1200)   // the weekend day is left out
-        XCTAssertNil(TodayMoment.usualCumulative(todayISO: "2026-12-15", history: Array(days.prefix(2))))
+        XCTAssertEqual(usual[8], 200)      // the mean of the three weekdays; the weekend day is left out
+        XCTAssertEqual(usual[19], 200)
+        XCTAssertEqual(usual[20], 0)
+        XCTAssertNil(TodayMoment.usualHourly(todayISO: "2026-12-15", history: Array(days.prefix(2))))
         // Today's own row is never part of its usual.
-        XCTAssertNil(TodayMoment.usualCumulative(todayISO: "2026-12-14",
-                                                 history: Array(days.prefix(3))))
-        XCTAssertEqual(TodayMoment.cumulative(hourly, throughHour: 9), [0, 0, 0, 0, 0, 0, 0, 0, 100, 200])
-        XCTAssertEqual(TodayMoment.cumulative([1, 2], throughHour: 1), [])
+        XCTAssertNil(TodayMoment.usualHourly(todayISO: "2026-12-14", history: Array(days.prefix(3))))
     }
 }

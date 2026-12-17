@@ -110,6 +110,8 @@ final class RingSyncModel: ObservableObject {
     /// for today came in whole): the Activity card's "as of", and the time that decides whether today's
     /// Activity is still "so far". Nil before a sync of this build recorded it.
     @Published private(set) var stepsReadAt: Date? = nil
+    /// When the running sync started (nil once it ended), for the early look at today (`show`).
+    private var syncStartedAt: Date?
     @Published private(set) var message: String? = nil
     @Published private(set) var importSummary: ImportSummary? = nil
     /// Result of the last phone-backup restore in Ring tab > Your backups.
@@ -636,6 +638,7 @@ final class RingSyncModel: ObservableObject {
         armTimer?.cancel()
         let link = makeLink()
         let startedAt = Date()
+        syncStartedAt = startedAt
         // An early read on opening the app: decided on the time the sync starts, like everything below.
         let openedEarly = onOpening && !stepsOnly && SmartWakeSync.isInEarlyWakeWindow(policy: policy, now: startedAt)
         // The same rule for Sync now, automatic syncs and syncs on opening the app; a steps-only sync
@@ -701,7 +704,20 @@ final class RingSyncModel: ObservableObject {
     private func show(_ progress: SyncProgress) {
         if syncFraction != nil {
             syncFraction = progress.fractionComplete
-            syncStageLabel = Self.stageKind(for: progress.stage).label
+            syncStageLabel = SyncStageKind.progressLabel(Self.stageKind(for: progress.stage),
+                                                         done: progress.completedRequests,
+                                                         of: progress.plannedRequests)
+        }
+        // The morning's full pull has stored today and last night: show them now, not when the older
+        // days are in too (`PhoneRingStore.showStoredSoFar`). Only when today's steps came in whole, so
+        // the steps shown and their "as of" time (this sync's start, as `finish` will record it) come from
+        // the same read; the log itself is written only in `finish`.
+        if progress.showsTodayEarly, let store, let startedAt = syncStartedAt {
+            Task {
+                guard await store.showStoredSoFar() else { return }
+                self.stepsReadAt = startedAt
+                await self.refreshPhoneSummary()
+            }
         }
     }
 
@@ -756,6 +772,7 @@ final class RingSyncModel: ObservableObject {
         syncTask = nil
         syncFraction = nil
         syncStageLabel = nil
+        syncStartedAt = nil
         defer { endBackgroundTask() }
         guard let result else {   // another sync was already running
             grace.end()
@@ -1147,6 +1164,9 @@ final class RingSyncModel: ObservableObject {
     func refreshPhoneSummary() async {
         guard let store, !isDemo || demoDatabase else { return }
         guard let snap = try? await store.snapshot(now: Date(), lastSync: lastSync?.at, battery: lastSync?.battery) else {
+            // The screens still read the data again (after a sync, the data has changed): the dashboard's
+            // own read has its own retry and failure line, so Today never stays on the numbers from before.
+            phoneDataVersion += 1
             return
         }
         phoneSummary = snap.summary
@@ -1161,7 +1181,9 @@ final class RingSyncModel: ObservableObject {
         if !isDemo { defaults.set(phoneHasData, forKey: Key.phoneHasData) }
         night = snap.night
         AppleNoteModel.shared.evaluate(today: snap.appleNoteToday, bundle: snap.todayNote, sampleMode: isDemo)
-        postDriftNoticeIfDue(snap)
+        // Never from the early look at today during the morning's full pull: the older days are not in
+        // yet, so the drift could be judged on part of the history. The read when the sync ends decides.
+        if !isSyncing { postDriftNoticeIfDue(snap) }
         lastPhoneSnapshot = snap
         phoneDataVersion += 1
         publishWidget()
