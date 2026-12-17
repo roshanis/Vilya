@@ -547,7 +547,8 @@ struct TodayView: View {
                         nowMinute: minute,
                         wakeMinute: ring.wakeMinute,
                         batteryPercent: dash.index?.battery.lastPercent ?? ring.lastSync?.battery,
-                        isCharging: dash.index?.battery.label.lowercased().contains("charg") == true,
+                        // From the latest reading's own charging state, never the label's text (issue 146).
+                        isCharging: dash.index?.battery.chargingConfirmed(now: now) == true,
                         hoursLeft: dash.index?.battery.hoursLeft,
                         daysSinceLastSync: daysSinceSync
                     )

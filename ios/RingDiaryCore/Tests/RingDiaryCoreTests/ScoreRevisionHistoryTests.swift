@@ -126,4 +126,25 @@ final class ScoreRevisionBuildTests: XCTestCase {
         // Within the new build a change is noticed again.
         XCTAssertNotNil(log.record(snap(86, build: "2")).revision)
     }
+
+    /// Issue 146: charging counts only from a fresh reading that says so, never from a label's text.
+    func testChargingIsConfirmedOnlyByAFreshChargingReading() {
+        XCTAssertTrue(SmartNudgePolicy.chargingConfirmed(latestCharging: true, minutesSinceReading: 0))
+        XCTAssertTrue(SmartNudgePolicy.chargingConfirmed(latestCharging: true, minutesSinceReading: 30))
+        XCTAssertFalse(SmartNudgePolicy.chargingConfirmed(latestCharging: true, minutesSinceReading: 31))   // may be unplugged
+        XCTAssertFalse(SmartNudgePolicy.chargingConfirmed(latestCharging: false, minutesSinceReading: 2)) // unplugged
+        XCTAssertFalse(SmartNudgePolicy.chargingConfirmed(latestCharging: nil, minutesSinceReading: 2))   // unknown
+        XCTAssertFalse(SmartNudgePolicy.chargingConfirmed(latestCharging: true, minutesSinceReading: nil))
+        XCTAssertFalse(SmartNudgePolicy.chargingConfirmed(latestCharging: true, minutesSinceReading: -5))  // clock ahead
+        // A 12% reading at 20:00: no reminder while charging is confirmed, the usual one when it is not.
+        let charging = SmartNudgePolicy.chargingConfirmed(latestCharging: true, minutesSinceReading: 4)
+        XCTAssertTrue(SmartNudgePolicy.evaluate(nowMinute: 20 * 60, wakeMinute: 450, batteryPercent: 12,
+                                                isCharging: charging).isEmpty)
+        let unplugged = SmartNudgePolicy.chargingConfirmed(latestCharging: false, minutesSinceReading: 4)
+        XCTAssertEqual(SmartNudgePolicy.evaluate(nowMinute: 20 * 60, wakeMinute: 450, batteryPercent: 12,
+                                                 isCharging: unplugged).map(\.kind), [.chargeBeforeBed])
+        // A projection that runs out before wake-up still reminds when charging is not confirmed.
+        XCTAssertEqual(SmartNudgePolicy.evaluate(nowMinute: 20 * 60, wakeMinute: 450, batteryPercent: 40,
+                                                 isCharging: false, hoursLeft: 5).map(\.kind), [.chargeBeforeBed])
+    }
 }

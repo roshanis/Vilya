@@ -105,6 +105,25 @@ final class RingScoresModuleTests: XCTestCase {
         XCTAssertEqual(MorningNote.bodySentence(b), "")
     }
 
+    /// Issue 146: the overview carries the latest reading's own charging state and minute, so the phone's
+    /// evening reminder never reads it from the label's text.
+    func testBatteryOverviewCarriesTheLatestChargingState() {
+        let t = { WallMinute(iso: $0)! }
+        let readings = [BatteryReading(time: t("2026-01-10T19:00"), percent: 14, charging: false),
+                        BatteryReading(time: t("2026-01-10T19:40"), percent: 13, charging: true),
+                        BatteryReading(time: t("2026-01-10T21:00"), percent: 60, charging: nil)]
+        let at1950 = BatteryOverview.compute(readings: readings, since: t("2026-01-09T00:00"), now: t("2026-01-10T19:50"))
+        XCTAssertEqual(at1950.lastCharging, true)
+        XCTAssertEqual(at1950.lastReadingTime, t("2026-01-10T19:40"))
+        XCTAssertEqual(at1950.label, "13%")   // the label holds no charging word to read
+        let later = BatteryOverview.compute(readings: readings, since: t("2026-01-09T00:00"), now: t("2026-01-10T22:00"))
+        XCTAssertNil(later.lastCharging)      // the latest reading did not say
+        XCTAssertEqual(later.lastReadingTime, t("2026-01-10T21:00"))
+        let none = BatteryOverview.compute(readings: [], since: t("2026-01-09T00:00"), now: t("2026-01-10T22:00"))
+        XCTAssertNil(none.lastCharging)
+        XCTAssertNil(none.lastReadingTime)
+    }
+
     func testBatteryEdgeCases() {
         XCTAssertEqual(BatteryStats.projection([], now: WallMinute(iso: "2026-01-01T08:00")!), .unavailable)
         XCTAssertTrue(BatteryStats.drainRates([]).isEmpty)

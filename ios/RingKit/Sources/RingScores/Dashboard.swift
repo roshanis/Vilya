@@ -237,15 +237,23 @@ public struct BatteryOverview: Equatable, Sendable {
     public var drainRates: [DrainRate]
     /// The nights whose evening reading is in the window, oldest first (`BatteryStats.nights`).
     public var nights: [BatteryNight]
+    /// The latest reading in the window up to now: whether the ring said it was charging (nil when the
+    /// reading did not say) and its minute. Phone only, for the evening charge reminder (issue 146): the
+    /// state comes from the reading itself, never from the label's text.
+    public var lastCharging: Bool?
+    public var lastReadingTime: WallMinute?
 
     public init(levels: [BatteryLevel], label: String, lastPercent: Int?, projection: BatteryProjection,
-                drainRates: [DrainRate], nights: [BatteryNight] = []) {
+                drainRates: [DrainRate], nights: [BatteryNight] = [], lastCharging: Bool? = nil,
+                lastReadingTime: WallMinute? = nil) {
         self.levels = levels
         self.label = label
         self.lastPercent = lastPercent
         self.projection = projection
         self.drainRates = drainRates
         self.nights = nights
+        self.lastCharging = lastCharging
+        self.lastReadingTime = lastReadingTime
     }
 
     /// `readings` is the whole battery_log in (ts, source) order; `fallback` the stored "battery"
@@ -276,6 +284,6 @@ public struct BatteryOverview: Equatable, Sendable {
         let nights = BatteryStats.nights(known).filter { $0.start >= since }
         return BatteryOverview(levels: levels, label: BatteryStats.levelLabel(last), lastPercent: last,
                                projection: BatteryStats.projection(known, now: now), drainRates: rates,
-                               nights: nights)
+                               nights: nights, lastCharging: hist.last?.charging, lastReadingTime: hist.last?.time)
     }
 }
