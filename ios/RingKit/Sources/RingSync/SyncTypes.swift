@@ -348,13 +348,24 @@ public struct SyncProgress: Sendable, Equatable {
     /// night) has been answered and stored, whatever each reply's status, and the older days are still to
     /// come. The app may show what is stored now. False in every other sync, and before that point.
     public var todayStored: Bool
+    /// With `todayStored`: whether today's activity reply (`43`, days_ago 0) came in whole in this sync, as
+    /// `SyncResult.todaysStepsRead` says at the end. False in every other report.
+    public var todaysStepsRead: Bool
 
-    public init(stage: Stage, completedRequests: Int, plannedRequests: Int, todayStored: Bool = false) {
+    public init(stage: Stage, completedRequests: Int, plannedRequests: Int, todayStored: Bool = false,
+                todaysStepsRead: Bool = false) {
         self.stage = stage
         self.completedRequests = completedRequests
         self.plannedRequests = plannedRequests
         self.todayStored = todayStored
+        self.todaysStepsRead = todayStored && todaysStepsRead
     }
+
+    /// Whether the app may show what is stored now, before the sync ends: today's block is stored and
+    /// today's steps came in whole, so the steps shown and the time they are "as of" (this sync's start)
+    /// come from the same read. When today's steps reply was cut or missing, the screens keep the data as
+    /// it was when the sync started, steps and time together, until the sync ends.
+    public var showsTodayEarly: Bool { todayStored && todaysStepsRead }
 
     /// 0...1, for a progress bar.
     public var fractionComplete: Double {

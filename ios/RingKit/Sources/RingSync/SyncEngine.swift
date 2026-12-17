@@ -465,8 +465,11 @@ public actor SyncEngine {
     }
 
     private func report(_ stage: SyncProgress.Stage, _ state: RunState, todayStored: Bool = false) {
+        let stepsRead = todayStored
+            && state.steps.contains { $0.command == .activity(daysAgo: 0) && $0.status == .complete }
         onProgress?(SyncProgress(stage: stage, completedRequests: state.steps.count,
-                                 plannedRequests: max(state.planned, state.steps.count), todayStored: todayStored))
+                                 plannedRequests: max(state.planned, state.steps.count), todayStored: todayStored,
+                                 todaysStepsRead: stepsRead))
     }
 
     private func result(_ state: RunState, options: SyncOptions, startedAt: WallMinute, started: Duration,

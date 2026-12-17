@@ -110,6 +110,8 @@ final class RingSyncModel: ObservableObject {
     /// for today came in whole): the Activity card's "as of", and the time that decides whether today's
     /// Activity is still "so far". Nil before a sync of this build recorded it.
     @Published private(set) var stepsReadAt: Date? = nil
+    /// When the running sync started (nil once it ended), for the early look at today (`show`).
+    private var syncStartedAt: Date?
     @Published private(set) var message: String? = nil
     @Published private(set) var importSummary: ImportSummary? = nil
     /// Result of the last phone-backup restore in Ring tab > Your backups.
@@ -636,6 +638,7 @@ final class RingSyncModel: ObservableObject {
         armTimer?.cancel()
         let link = makeLink()
         let startedAt = Date()
+        syncStartedAt = startedAt
         // An early read on opening the app: decided on the time the sync starts, like everything below.
         let openedEarly = onOpening && !stepsOnly && SmartWakeSync.isInEarlyWakeWindow(policy: policy, now: startedAt)
         // The same rule for Sync now, automatic syncs and syncs on opening the app; a steps-only sync
@@ -706,10 +709,13 @@ final class RingSyncModel: ObservableObject {
                                                          of: progress.plannedRequests)
         }
         // The morning's full pull has stored today and last night: show them now, not when the older
-        // days are in too (`PhoneRingStore.showStoredSoFar`).
-        if progress.todayStored, let store {
+        // days are in too (`PhoneRingStore.showStoredSoFar`). Only when today's steps came in whole, so
+        // the steps shown and their "as of" time (this sync's start, as `finish` will record it) come from
+        // the same read; the log itself is written only in `finish`.
+        if progress.showsTodayEarly, let store, let startedAt = syncStartedAt {
             Task {
                 guard await store.showStoredSoFar() else { return }
+                self.stepsReadAt = startedAt
                 await self.refreshPhoneSummary()
             }
         }
@@ -766,6 +772,7 @@ final class RingSyncModel: ObservableObject {
         syncTask = nil
         syncFraction = nil
         syncStageLabel = nil
+        syncStartedAt = nil
         defer { endBackgroundTask() }
         guard let result else {   // another sync was already running
             grace.end()

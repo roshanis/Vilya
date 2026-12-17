@@ -96,6 +96,35 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertTrue(h.progress.all[..<first].allSatisfy { !$0.todayStored })
     }
 
+    func testTheEarlyLookNeedsTodaysStepsWhole() async throws {
+        // A whole reply: the early report says today's steps are in, so the app may show them with this
+        // sync's start as their time.
+        let ok = try SyncHarness()
+        _ = await ok.run()
+        let stored = try XCTUnwrap(ok.progress.all.first(where: \.todayStored))
+        XCTAssertTrue(stored.todaysStepsRead)
+        XCTAssertTrue(stored.showsTodayEarly)
+
+        // A retry after an earlier partial pull, whose today's steps reply fails this time: the block is
+        // still stored, but the app keeps the data as it was (steps and time together) until the end.
+        let cut = try SyncHarness()
+        cut.fake.script(.activity(daysAgo: 0), [])
+        var stepsAtReport: Int?
+        cut.progress.onAppend = { [cut] progress in
+            if progress.todayStored { stepsAtReport = try? cut.count("steps") }
+        }
+        let result = await cut.run()
+        let report = try XCTUnwrap(cut.progress.all.first(where: \.todayStored))
+        XCTAssertFalse(report.todaysStepsRead)
+        XCTAssertFalse(report.showsTodayEarly)
+        XCTAssertFalse(result.todaysStepsRead)
+        XCTAssertEqual(stepsAtReport, 0)
+        // No other report ever offers the early look.
+        XCTAssertTrue(ok.progress.all.filter { !$0.todayStored }.allSatisfy { !$0.showsTodayEarly })
+        XCTAssertFalse(SyncProgress(stage: .connecting, completedRequests: 0, plannedRequests: 1,
+                                    todaysStepsRead: true).showsTodayEarly)
+    }
+
     func testOnlyAFullPullSaysTodayIsStored() async throws {
         for options in [SyncOptions(scope: .todayOnly), SyncOptions(scope: .todayOnly, rereadNight: true),
                         SyncOptions(scope: .todayAndYesterday), SyncOptions.stepsOnly(yesterday: true)] {
