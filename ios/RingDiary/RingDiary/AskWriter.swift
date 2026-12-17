@@ -36,7 +36,8 @@ enum AskWriter {
 #endif
     }
 
-    /// Wording tries: one greedy reply, then sampled ones. The first that passes the check is shown.
+    /// Wording tries: one greedy reply, then sampled ones, all within `wordSeconds`. The first that passes the
+    /// check is shown.
     static let wordTries = 3
 
     /// The worded answer, already through `AskCheck.check`, or nil.
@@ -44,14 +45,16 @@ enum AskWriter {
 #if canImport(FoundationModels)
         guard #available(iOS 26.0, *), available else { return nil }
         let prompt = AskRaavu.wordPrompt(question: question, facts: facts)
-        for attempt in 0..<wordTries {
-            guard let reply = try? await AppleNoteWriter.withTimeout(wordSeconds, {
-                try await ask(instructions: AskRaavu.wordInstructions, prompt: prompt, tokens: 220,
-                              greedy: attempt == 0)
-            }) else { return nil }
-            if let shown = try? AskCheck.check(reply, lines: facts.lines).get() { return shown }
+        let lines = facts.lines
+        // One limit for all the tries together, so the plain facts never wait longer than wordSeconds.
+        return try? await AppleNoteWriter.withTimeout(wordSeconds) { () async throws -> String? in
+            for attempt in 0..<wordTries {
+                let reply = try await ask(instructions: AskRaavu.wordInstructions, prompt: prompt, tokens: 220,
+                                          greedy: attempt == 0)
+                if let shown = try? AskCheck.check(reply, lines: lines).get() { return shown }
+            }
+            return nil
         }
-        return nil
 #else
         return nil
 #endif
