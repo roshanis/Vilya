@@ -247,6 +247,13 @@ public struct DynamicDailyTarget: Equatable, Sendable {
     public var strainHigh: Double
     public var title: String
 
+    /// How full the Activity card's steps bar is, 0 to 100: `steps` against this day's `stepGoal`, capped at
+    /// 100 so a day past its target shows a full bar while the count keeps the real number (issue 23).
+    public func barPercent(steps: Int) -> Int {
+        guard stepGoal > 0 else { return 0 }
+        return min(max(steps, 0) * 100 / stepGoal, 100)
+    }
+
     public init(tier: Tier, stepGoal: Int, strainLow: Double, strainHigh: Double, title: String) {
         self.tier = tier
         self.stepGoal = stepGoal

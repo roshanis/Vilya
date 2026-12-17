@@ -324,6 +324,17 @@ public enum SmartNudgePolicy {
     /// Days without syncing before warning ahead of the ring's ~7-day flash buffer rollover.
     public static let syncOverdueDays = 5
 
+    /// A charging reading counts only this long: after it the ring may have been taken off the charger.
+    public static let chargingFreshMinutes = 30
+
+    /// Whether the ring is known to be charging now: the latest battery reading said so and is at most
+    /// `chargingFreshMinutes` old. Unknown, old or not-charging readings give false, so the reminder still
+    /// shows unless there is evidence (issue 146). Never read from a label's text.
+    public static func chargingConfirmed(latestCharging: Bool?, minutesSinceReading: Int?) -> Bool {
+        guard latestCharging == true, let age = minutesSinceReading else { return false }
+        return age >= 0 && age <= chargingFreshMinutes
+    }
+
     public static func evaluate(
         nowMinute: Int,
         wakeMinute: Int,
