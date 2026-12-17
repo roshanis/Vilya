@@ -55,6 +55,85 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertFalse(result.systemHold)
     }
 
+    func testAFullPullReadsTodayAndLastNightBeforeTheOlderDays() throws {
+        // Today's block first, in the order a today-only sync that reads the night again uses, then days
+        // 1...6, each as before. Nothing added or dropped: the same 25 requests.
+        let full = SyncPlan.historyCommands(scope: .full, today: today)
+        let night = SyncPlan.historyCommands(scope: .todayOnly, today: today, rereadNight: true)
+        XCTAssertEqual(Array(full.prefix(night.count)), night)
+        XCTAssertEqual(night, [.activity(daysAgo: 0), .hrLog(day: today), .hrv(daysAgo: 0), .stress,
+                               .v2(.sleep), .v2(.spo2), .v2(.temperature)])
+        var older: [RingCommand] = []
+        for n in 1...6 {
+            older += [.activity(daysAgo: n), .hrLog(day: try XCTUnwrap(today.adding(days: -n))), .hrv(daysAgo: n)]
+        }
+        XCTAssertEqual(Array(full.dropFirst(night.count)), older)
+        XCTAssertEqual(SyncPlan.todayBlockCount(scope: .full, today: today), night.count)
+        for scope in [SyncScope.todayOnly, .todayAndYesterday, .steps(yesterday: true)] {
+            XCTAssertNil(SyncPlan.todayBlockCount(scope: scope, today: today), "\(scope)")
+        }
+    }
+
+    func testAFullPullSaysOnceWhenTodayAndLastNightAreStored() async throws {
+        let h = try SyncHarness()
+        let block = try XCTUnwrap(SyncPlan.todayBlockCount(scope: .full, today: today))
+        // What is stored, and what was asked, at the moment the engine says today is in.
+        var sleepStored: Bool?
+        var historyAsked: [RingCommand] = []
+        let isHistory = Set(SyncPlan.historyCommands(scope: .full, today: today))
+        h.progress.onAppend = { [h, today] progress in
+            guard progress.todayStored else { return }
+            sleepStored = (try? h.history.sleepRecord(for: today)) != nil
+            historyAsked = h.fake.commands.filter { isHistory.contains($0) }
+        }
+        let result = await h.run()
+        XCTAssertEqual(result.outcome, .complete)
+        XCTAssertEqual(h.progress.all.filter(\.todayStored).count, 1)
+        XCTAssertEqual(sleepStored, true)
+        XCTAssertEqual(historyAsked, Array(SyncPlan.historyCommands(scope: .full, today: today).prefix(block)))
+        // Not before: every report up to it says nothing is stored yet.
+        let first = try XCTUnwrap(h.progress.all.firstIndex(where: \.todayStored))
+        XCTAssertTrue(h.progress.all[..<first].allSatisfy { !$0.todayStored })
+    }
+
+    func testTheEarlyLookNeedsTodaysStepsWhole() async throws {
+        // A whole reply: the early report says today's steps are in, so the app may show them with this
+        // sync's start as their time.
+        let ok = try SyncHarness()
+        _ = await ok.run()
+        let stored = try XCTUnwrap(ok.progress.all.first(where: \.todayStored))
+        XCTAssertTrue(stored.todaysStepsRead)
+        XCTAssertTrue(stored.showsTodayEarly)
+
+        // A retry after an earlier partial pull, whose today's steps reply fails this time: the block is
+        // still stored, but the app keeps the data as it was (steps and time together) until the end.
+        let cut = try SyncHarness()
+        cut.fake.script(.activity(daysAgo: 0), [])
+        var stepsAtReport: Int?
+        cut.progress.onAppend = { [cut] progress in
+            if progress.todayStored { stepsAtReport = try? cut.count("steps") }
+        }
+        let result = await cut.run()
+        let report = try XCTUnwrap(cut.progress.all.first(where: \.todayStored))
+        XCTAssertFalse(report.todaysStepsRead)
+        XCTAssertFalse(report.showsTodayEarly)
+        XCTAssertFalse(result.todaysStepsRead)
+        XCTAssertEqual(stepsAtReport, 0)
+        // No other report ever offers the early look.
+        XCTAssertTrue(ok.progress.all.filter { !$0.todayStored }.allSatisfy { !$0.showsTodayEarly })
+        XCTAssertFalse(SyncProgress(stage: .connecting, completedRequests: 0, plannedRequests: 1,
+                                    todaysStepsRead: true).showsTodayEarly)
+    }
+
+    func testOnlyAFullPullSaysTodayIsStored() async throws {
+        for options in [SyncOptions(scope: .todayOnly), SyncOptions(scope: .todayOnly, rereadNight: true),
+                        SyncOptions(scope: .todayAndYesterday), SyncOptions.stepsOnly(yesterday: true)] {
+            let h = try SyncHarness()
+            _ = await h.run(options)
+            XCTAssertFalse(h.progress.all.contains(where: \.todayStored), "\(options.scope)")
+        }
+    }
+
     func testReadOnlyModeAsksTheGuardForTheClockSetAndWritesNothing() async throws {
         let h = try SyncHarness(build: .readOnly, marker: .owner)
         let result = await h.run(SyncOptions(setClock: true))

@@ -151,6 +151,10 @@ final class DashboardModel: ObservableObject {
 
     private func recordRevision(for page: DayPage) {
         guard !RingSyncModel.shared.isDemo else { return }
+        // A page read while a sync runs may be the morning's early look at today (`todayStored`): the
+        // older days are still coming in, so its scores are not the sync's last word. The page read when
+        // the sync ends is the one that counts.
+        guard !RingSyncModel.shared.isSyncing else { return }
         if revisionContents == nil {
             if let url = try? Self.revisionFileURL() {
                 revisionContents = ScoreRevisionFile.read(url)
