@@ -1174,7 +1174,9 @@ final class RingSyncModel: ObservableObject {
         if !isDemo { defaults.set(phoneHasData, forKey: Key.phoneHasData) }
         night = snap.night
         AppleNoteModel.shared.evaluate(today: snap.appleNoteToday, bundle: snap.todayNote, sampleMode: isDemo)
-        postDriftNoticeIfDue(snap)
+        // Never from the early look at today during the morning's full pull: the older days are not in
+        // yet, so the drift could be judged on part of the history. The read when the sync ends decides.
+        if !isSyncing { postDriftNoticeIfDue(snap) }
         lastPhoneSnapshot = snap
         phoneDataVersion += 1
         publishWidget()
