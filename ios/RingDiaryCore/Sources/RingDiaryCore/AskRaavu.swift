@@ -491,3 +491,19 @@ public enum AskTips {
         "Idea: try a week with fewer \(tag.label.lowercased()) days, keep tagging, and compare your nights after."
     }
 }
+
+/// Which Ask request may still show its answer. Each question starts a new request; switching to or from
+/// sample nights, or Apple Intelligence on or off, ends the running one, so an answer worked out from the
+/// other nights can never land on screen after the switch.
+public struct AskRequests: Equatable, Sendable {
+    public private(set) var current = 0
+    public init() {}
+    /// A new request; the one before it can no longer show its answer.
+    public mutating func start() -> Int {
+        current += 1
+        return current
+    }
+    /// Ends the running request without starting another.
+    public mutating func invalidate() { current += 1 }
+    public func isCurrent(_ id: Int) -> Bool { id == current }
+}

@@ -20,6 +20,7 @@ struct AskSheet: View {
     @State private var answer: Answer?
     @State private var showNumbers = false
     @State private var job: Task<Void, Never>?
+    @State private var requests = AskRequests()
     /// "Try with sample nights": made-up nights and tags instead of this phone's, for showing Ask. Never kept.
     @State private var sample = false
     @FocusState private var typing: Bool
@@ -84,7 +85,7 @@ struct AskSheet: View {
                         .tint(Status.good)
                         .padding(Space.m)
                         .background(Surface.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-                        .onChange(of: sample) { _, _ in answer = nil }
+                        .onChange(of: sample) { _, _ in stopAsking() }
                     ChartCaption(AskTexts.footer)
                 }
                 .padding(Space.xl)
@@ -142,10 +143,20 @@ struct AskSheet: View {
             Toggle(AskTexts.toggle, isOn: $useApple)
                 .tint(Status.good)
                 .disabled(!useApple && !appleReady)
+                .onChange(of: useApple) { _, _ in stopAsking() }
             ChartCaption(appleReady ? AskTexts.toggleFooter : AskTexts.notAvailable)
         }
         .padding(Space.m)
         .background(Surface.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+
+    /// Ends the running question, if any, and clears the answer: after a switch nothing worked out before it
+    /// may show.
+    private func stopAsking() {
+        job?.cancel()
+        requests.invalidate()
+        busy = false
+        answer = nil
     }
 
     private func ask(_ question: String, query: AskQuery?) {
@@ -160,13 +171,16 @@ struct AskSheet: View {
         let tags = sample ? AskRaavu.sampleTags(days: AskRaavu.sampleDays(today: today)) : tags
         let today = today, lastNightIn = sample ? true : lastNightIn
         job?.cancel()
+        let id = requests.start()
         job = Task { @MainActor in
             var found = query
             if found == nil, apple {
                 found = await AskWriter.sort(q).query
             }
+            // A switch or a newer question since: this answer must not show, and the newer one owns `busy`.
+            guard requests.isCurrent(id), !Task.isCancelled else { return }
             if found == nil { found = AskRaavu.match(q) }
-            guard let found, !Task.isCancelled else {
+            guard let found else {
                 answer = Answer(question: q, facts: nil, worded: nil, note: nil, sample: sample)
                 busy = false
                 return
@@ -174,7 +188,7 @@ struct AskSheet: View {
             let facts = AskRaavu.facts(for: found, nights: nights, tags: tags, today: today, lastNightIn: lastNightIn)
             var worded: String? = nil
             if apple { worded = await AskWriter.word(question: q, facts: facts) }
-            guard !Task.isCancelled else { busy = false; return }
+            guard requests.isCurrent(id), !Task.isCancelled else { return }
             let note: String? = worded != nil ? AskTexts.byApple : (apple ? AskTexts.plainFallback : nil)
             answer = Answer(question: q, facts: facts, worded: worded, note: note, sample: sample)
             busy = false

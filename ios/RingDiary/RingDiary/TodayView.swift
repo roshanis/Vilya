@@ -161,9 +161,13 @@ struct TodayView: View {
     }
 
     /// Ask Raavu is offered only on this phone's own data, and never while its numbers are hidden: Privacy
-    /// mode, the check-in wait, or the night page.
+    /// mode, the night page, a page still loading, or today's check-in wait. Ask reads every night through
+    /// today whichever day is shown, so the wait is today's own, not the shown page's.
     func askOffered(_ shown: ShownMoment) -> Bool {
-        source == .ring && dash.index != nil && !privacyMode && !shown.waiting && !shown.nightPage
+        guard source == .ring, let index = dash.index, dash.shownPage != nil, !privacyMode, !shown.nightPage
+        else { return false }
+        return !checkInWaits(day: index.today, isToday: true,
+                             demoCheckIn: ring.isDemo && model.demoScreen == "checkin-first")
     }
 
     /// The check-in card's report for `day`. An answer cleared after it was given counts as a skip, so

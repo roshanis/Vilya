@@ -62,6 +62,35 @@ final class AskCheckTests: XCTestCase {
                        .failure(.newWord))
     }
 
+    /// A negation passes only inside a fact sentence copied whole (review on 19f381b).
+    func testANegationOutsideACopiedFactFails() {
+        let facts = ["Time in bed was shorter on the 10 nights after: 6 h 54 m, against 7 h 49 m on 20 other nights.",
+                     "Days differ for many reasons, so this does not show what a tag does."]
+        XCTAssertEqual(AskCheck.check("Time in bed was not shorter on the 10 nights after.", lines: facts),
+                       .failure(.negation))
+        XCTAssertEqual(AskCheck.check("Time in bed can't be shorter on the 10 nights after.", lines: facts),
+                       .failure(.negation))
+        let copy = "Time in bed was shorter on the 10 nights after. Days differ for many reasons, so this does not show what a tag does."
+        XCTAssertEqual(AskCheck.check(copy, lines: facts), .success(copy))
+    }
+
+    /// "6.52" is a new quantity, not "6" and "52"; a digit from another script is a new number; a number
+    /// must keep a unit the facts give it.
+    func testNewQuantitiesAndUnitsFail() {
+        XCTAssertEqual(AskCheck.check("You slept 6.52 hours on average.", lines: lines), .failure(.newNumber))
+        XCTAssertEqual(AskCheck.check("You slept \u{FF19} hours across 6 nights.", lines: lines), .failure(.newNumber))
+        XCTAssertEqual(AskCheck.check("You slept 52 h across 6 nights.", lines: lines), .failure(.wrongUnit))
+        XCTAssertEqual(AskCheck.check("You slept 6 hours 52 minutes across 6 nights.", lines: lines),
+                       .success("You slept 6 hours 52 minutes across 6 nights."))
+        XCTAssertEqual(AskCheck.check("Average time asleep: 40 h across 6 nights.", lines: lines), .failure(.wrongUnit))
+    }
+
+    func testQuantities() {
+        let q = AskCheck.quantities("a 07:14 b 6\u{00A0}h 52m 6.52 hours 7,500 steps 60 % 2026-12-16")
+        XCTAssertEqual(q.map(\.number), ["7:14", "6", "52", "6.52", "7,500", "60", "2026", "12", "16"])
+        XCTAssertEqual(q.map { $0.unit ?? "-" }, ["-", "h", "m", "h", "-", "%", "-", "-", "-"])
+    }
+
     func testEmptyLongAndNumberlessFail() {
         XCTAssertEqual(AskCheck.check(" \n", lines: lines), .failure(.empty))
         XCTAssertEqual(AskCheck.check(String(repeating: "6 ", count: 400), lines: lines), .failure(.tooLong))

@@ -5,7 +5,8 @@ import Foundation
 
 public enum AskCheck {
     public enum Failure: String, Error, Equatable, Sendable {
-        case empty, tooLong = "too_long", newNumber = "new_number", newWord = "new_word", noNumber = "no_number"
+        case empty, tooLong = "too_long", newNumber = "new_number", newWord = "new_word", noNumber = "no_number",
+            negation, wrongUnit = "wrong_unit"
     }
     /// The longest worded answer shown.
     public static let maxCharacters = 700
@@ -16,7 +17,8 @@ public enum AskCheck {
     /// "more" with a word of its own. A word outside both fails the check, as the morning note's own check
     /// does (`NoteWording.allowedWords`), so the model cannot bring in a word about health either.
     /// Not caught: an answer that keeps the facts' own words and numbers but puts two numbers in each
-    /// other's places; "Show the numbers" sits under every worded answer for that reason.
+    /// other's places, or uses "more" and "less" the wrong way round where the facts hold both; "Show the
+    /// numbers" sits under every worded answer for that reason.
     public static let allowedWords: Set<String> = [
         "a", "about", "across", "again", "against", "all", "also", "am", "an", "and", "any", "are", "around", "as",
         "at", "asleep", "average", "averaged", "bed", "bedtime", "be", "been", "being", "between", "both", "by",
@@ -55,20 +57,86 @@ public enum AskCheck {
         if !run.isEmpty { out.append(run) }
         return out
     }
-    /// The worded answer, trimmed, when it may be shown: not empty, not too long, every word from the facts
-    /// (`lines`) or `allowedWords`, at least one number when the facts have one, and every number one of the
-    /// facts' own numbers ("07" and "7" count as the same). The question's words are not allowed: "Does
+    /// Words that turn a sentence round. They pass only inside a sentence copied whole from the facts, so
+    /// "Time in bed was not shorter" fails even when a fact's footer says "does not show".
+    public static let negations: Set<String> = [
+        "not", "no", "never", "nor", "none", "nothing", "neither", "nobody", "nowhere", "cannot", "t", "without",
+    ]
+
+    /// The quantities of `text`: runs of ASCII digits, joined across a ".", "," or ":" that sits between two
+    /// digits ("6.52", "23:05", "7,500"), each digit group without its leading zeros ("07:14" -> "7:14"),
+    /// with the unit right after it when there is one ("h", "m", "bpm", "%"; "hours" and "minutes" count as
+    /// "h" and "m").
+    public static func quantities(_ text: String) -> [(number: String, unit: String?)] {
+        let chars = Array(text)
+        var out: [(String, String?)] = []
+        var i = 0
+        while i < chars.count {
+            guard chars[i].isASCII, chars[i].isNumber else { i += 1; continue }
+            var groups: [String] = [], seps: [Character] = [], run = ""
+            while i < chars.count {
+                let c = chars[i]
+                if c.isASCII, c.isNumber { run.append(c); i += 1; continue }
+                if ".,:".contains(c), i + 1 < chars.count, chars[i + 1].isASCII, chars[i + 1].isNumber, !run.isEmpty {
+                    groups.append(plain(run)); seps.append(c); run = ""; i += 1; continue
+                }
+                break
+            }
+            groups.append(plain(run))
+            var number = groups[0]
+            for (k, sep) in seps.enumerated() { number.append(sep); number += groups[k + 1] }
+            var j = i
+            while j < chars.count, chars[j].isWhitespace { j += 1 }
+            var word = ""
+            if j < chars.count, chars[j] == "%" { word = "%" } else {
+                while j < chars.count, chars[j].isASCII, chars[j].isLetter { word.append(chars[j]); j += 1 }
+            }
+            out.append((number, unitNames[word.lowercased()]))
+        }
+        return out
+    }
+    static let unitNames: [String: String] = [
+        "h": "h", "hr": "h", "hrs": "h", "hour": "h", "hours": "h",
+        "m": "m", "min": "m", "mins": "m", "minute": "m", "minutes": "m",
+        "bpm": "bpm", "%": "%",
+    ]
+
+    /// `text` lowercased, every run of white space one space, for finding a fact sentence copied whole.
+    static func flat(_ text: String) -> String {
+        text.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// The worded answer, trimmed, when it may be shown: not empty, not too long, every number one of the
+    /// facts' own quantities ("07" and "7" count as the same; "6.52" is not "6" and "52"; no digits from
+    /// other scripts), each with a unit the facts give it, at least one number when the facts have one,
+    /// every word from the facts (`lines`) or `allowedWords`, and no negation outside a fact sentence copied
+    /// whole. The question's words are not allowed: "Does
     /// travel change my sleep?" must not let "travel changed your sleep" through.
     public static func check(_ reply: String, lines: [String]) -> Result<String, Failure> {
         let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .failure(.empty) }
         guard text.count <= maxCharacters else { return .failure(.tooLong) }
-        let allowed = Set(lines.flatMap(numbers).map(plain))
-        let found = numbers(text)
-        guard found.allSatisfy({ allowed.contains(plain($0)) }) else { return .failure(.newNumber) }
-        if !allowed.isEmpty && found.isEmpty { return .failure(.noNumber) }
+        // A digit from another script ("９") is a number the facts do not hold.
+        if text.contains(where: { $0.isNumber && !$0.isASCII }) { return .failure(.newNumber) }
+        let facts = lines.flatMap(quantities)
+        let found = quantities(text)
+        let factNumbers = Set(facts.map(\.number))
+        guard found.allSatisfy({ factNumbers.contains($0.number) }) else { return .failure(.newNumber) }
+        if !facts.isEmpty && found.isEmpty { return .failure(.noNumber) }
+        // A number with a unit must carry that unit somewhere in the facts: "52 h" fails where the facts
+        // say "52 m".
+        let pairs = Set(facts.compactMap { q in q.unit.map { q.number + " " + $0 } })
+        for q in found { if let u = q.unit, !pairs.contains(q.number + " " + u) { return .failure(.wrongUnit) } }
         let known = allowedWords.union(lines.flatMap(words))
         if words(text).contains(where: { !known.contains($0) }) { return .failure(.newWord) }
+        // Negations only inside a fact sentence copied whole.
+        var rest = flat(text)
+        let sentences = lines.flatMap { $0.split(separator: ".", omittingEmptySubsequences: true) }
+            .map { flat(String($0)) }.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+        for s in sentences where words(s).contains(where: negations.contains) {
+            rest = rest.replacingOccurrences(of: s, with: " ")
+        }
+        if words(rest).contains(where: negations.contains) { return .failure(.negation) }
         return .success(text)
     }
     /// A run of digits without its leading zeros ("07" -> "7", "0" stays "0").

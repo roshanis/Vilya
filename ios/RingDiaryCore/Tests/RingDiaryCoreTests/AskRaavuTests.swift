@@ -246,4 +246,21 @@ final class AskRaavuTests: XCTestCase {
             XCTAssertFalse(f.lines.isEmpty, q.label)
         }
     }
+
+    /// A request started before a switch to sample nights cannot show its answer afterwards (review on
+    /// 19f381b): a slow job, run here with a delay, finds itself no longer current.
+    func testASwitchEndsTheRunningRequest() async {
+        var requests = AskRequests()
+        let real = requests.start()
+        XCTAssertTrue(requests.isCurrent(real))
+        let slow = Task { () -> Int in try? await Task.sleep(nanoseconds: 20_000_000); return real }
+        requests.invalidate()                       // the sample switch turned on during the spinner
+        let finished = await slow.value
+        XCTAssertFalse(requests.isCurrent(finished))
+        let sample = requests.start()
+        XCTAssertTrue(requests.isCurrent(sample))
+        requests.invalidate()                       // and back off again
+        XCTAssertFalse(requests.isCurrent(sample))
+        XCTAssertNotEqual(real, sample)
+    }
 }
