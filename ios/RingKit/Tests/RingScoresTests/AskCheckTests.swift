@@ -1,0 +1,66 @@
+// RingScoresTests: Ask Raavu's check on an answer Apple Intelligence words. All data here is made up.
+import RingScores
+import XCTest
+
+final class AskCheckTests: XCTestCase {
+    /// Facts as RingDiaryCore's AskRaavu words them (no-break spaces before units).
+    let lines = [
+        "Last week (Mon, 7 Dec to Sun, 13 Dec): 6 nights recorded.",
+        "Average time asleep: 6\u{00A0}h\u{00A0}52\u{00A0}m, out of 7\u{00A0}h\u{00A0}40\u{00A0}m in bed.",
+        "Average bedtime 23:05, average wake-up 07:14.",
+    ]
+
+    func testACopiedAnswerPasses() {
+        let reply = "  Last week you slept 6 h 52 m on average over 6 nights, from Mon 7 Dec to Sun 13 Dec.\n"
+        // "average", "time", "asleep" and the days come from the facts; "slept" and "on" from the list.
+        XCTAssertEqual(AskCheck.check(reply, lines: lines), .success(reply.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
+    func testLeadingZerosCountAsTheSameNumber() {
+        XCTAssertEqual(AskCheck.check("You woke at 7:14 and went to bed at 23:05.", lines: lines),
+                       .success("You woke at 7:14 and went to bed at 23:05."))
+    }
+
+    func testAnInventedNumberFails() {
+        XCTAssertEqual(AskCheck.check("You slept 7 h 10 m on average.", lines: lines), .failure(.newNumber))
+        XCTAssertEqual(AskCheck.check("That is 8 m less.", lines: lines), .failure(.newNumber))
+    }
+
+    func testWordsOutsideTheFactsQuestionAndListFail() {
+        // Made-up replies that bring in a worry, a cause or a person to see.
+        for reply in ["6 nights may point to a problem.", "Travel brings 6 h 52 m nights.",
+                      "Talk to someone about 6 nights.", "6 nights is an alarming sign."] {
+            XCTAssertEqual(AskCheck.check(reply, lines: lines), .failure(.newWord), reply)
+        }
+    }
+
+    func testWordsFromTheFactsAndTheQuestionMayBeUsed() {
+        let facts = ["Days differ for many reasons, so 7 nights do not show what a tag does."]
+        XCTAssertEqual(AskCheck.check("Days differ for many reasons, so 7 nights do not show what a tag does.",
+                                      lines: facts), .success("Days differ for many reasons, so 7 nights do not show what a tag does."))
+        XCTAssertEqual(AskCheck.check("After travel, 7 nights look similar.", lines: facts),
+                       .failure(.newWord))
+        XCTAssertEqual(AskCheck.check("After travel, 7 nights look similar.", lines: facts,
+                                      question: "Does travel change my sleep?"),
+                       .success("After travel, 7 nights look similar."))
+    }
+
+    func testEmptyLongAndNumberlessFail() {
+        XCTAssertEqual(AskCheck.check(" \n", lines: lines), .failure(.empty))
+        XCTAssertEqual(AskCheck.check(String(repeating: "6 ", count: 400), lines: lines), .failure(.tooLong))
+        XCTAssertEqual(AskCheck.check("You slept well.", lines: lines), .failure(.noNumber))
+        XCTAssertEqual(AskCheck.check("You slept well.", lines: ["No nights were recorded."]),
+                       .success("You slept well."))
+    }
+
+    func testThePlainFactsAlwaysPass() {
+        let plain = lines.joined(separator: " ")
+        XCTAssertEqual(AskCheck.check(plain, lines: lines), .success(plain))
+    }
+
+    func testNumbers() {
+        XCTAssertEqual(AskCheck.numbers("a 07:14 b 6\u{00A0}h 52m 2026-12-16"), ["07", "14", "6", "52", "2026", "12", "16"])
+        XCTAssertEqual(AskCheck.numbers("none"), [])
+        XCTAssertEqual(AskCheck.words("You're 6\u{00A0}h in-bed."), ["you", "re", "h", "in", "bed"])
+    }
+}

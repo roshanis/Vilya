@@ -99,6 +99,8 @@ struct TodayView: View {
     @EnvironmentObject var ring: RingSyncModel
     @ObservedObject var dash: DashboardModel
     @State var picking = false
+    /// Ask Raavu's sheet, from the toolbar.
+    @State var asking = false
     @State var scrolled = false
     @State var scrubClock = ScrubClock()
     /// Score revision detail sheet when the user taps a "score changed" notice.
@@ -255,13 +257,38 @@ struct TodayView: View {
                                 menu: source == .ring && !dash.days.isEmpty,
                                 dash: dash, store: ring.dashboardStore)
                 }
+                // Ask Raavu: only on this phone's own data, and never while Privacy mode hides the numbers.
+                if source == .ring, dash.index != nil, !privacyMode {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { asking = true } label: {
+                            Image(systemName: "sparkles")
+                        }
+                        .accessibilityLabel("Ask Raavu")
+                    }
+                }
             }
+            .sheet(isPresented: $asking) { askSheet() }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result {
                     model.usePickedFolder(url)
                 }
             }
         }
+    }
+
+    /// Ask Raavu with the trend days (the last 30 days) and the Daily tags. In sample mode the tags are
+    /// made up (`AskRaavu.sampleTags`) and never saved, as the trend days are.
+    @ViewBuilder func askSheet() -> some View {
+        let trends = dash.index?.trends ?? []
+        let now = Date()
+        let tags = ring.isDemo ? AskRaavu.sampleTags(days: trends.map(\.iso))
+            : (DayTagStore.read().shownLog ?? DayTagLog())
+        AskSheet(nights: trends.map {
+                    AskNight(day: $0.iso, asleepMinutes: $0.asleepMinutes, inBedMinutes: $0.nightMinutes,
+                             bedtimeMinute: $0.bedtimeMinute, wakeMinute: $0.wakeMinute, restingHR: $0.restingHR)
+                 },
+                 tags: tags, today: DashboardDates.wallDay(now) ?? dash.index?.today ?? "",
+                 lastNightIn: ring.lastNightIn(at: now))
     }
 
     // MARK: this phone

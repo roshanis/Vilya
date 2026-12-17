@@ -70,6 +70,10 @@ Simulator screenshots (the `screenshots` job): `tools/make_screenshot_data.py --
 
 `today.json` has `"schema": 1` and `"kind": "ring-diary-today"`. The app refuses a file with a higher schema and asks for an app refresh instead. `tools/make_today_fixture.py` writes a synthetic copy (demo data) that the Swift tests decode; a Python test fails when it no longer matches what `build_dashboard.py` writes.
 
+## Ask Raavu
+
+The sparkles button in Today's top bar opens Ask Raavu (`AskSheet`), on this phone's own data only and never in Privacy mode. Ready questions: last week's sleep, travel, alcohol, how to sleep better. A typed question is sorted by Apple Intelligence when "Answer with Apple Intelligence" is on (`AskWriter`, one fresh session per job, plain text, greedy, 12 s and 20 s limits), and by fixed keywords otherwise (`AskRaavu.match`). The facts come from `AskRaavu.facts` (RingDiaryCore) over the trend days and Daily tags; the model may only word them, and its answer is shown only if RingKit's `AskCheck.check` passes (every number one of the facts', every word from the facts, the question or a fixed list, under 700 characters). "Try with sample nights" uses `AskRaavu.sampleNights` and `sampleTags`. Before switching it on for others, run the Mac trial: `swift run --package-path tools/ask-trial -c release AskTrial` (macOS 26 with Apple Intelligence; made-up data only).
+
 ## Report for your doctor
 
 Ring tab > Your doctor > **Report for your doctor** makes a report of the last 30, 60 or 90 days (ending today) to bring to an appointment. It is made on the phone from the same day metrics the dashboard reads (`PhoneRingStore.reportMetrics`, refused while a sync runs, then asked again), and the app sends it nowhere: **Share report** writes two files and opens the iOS share sheet, and the person chooses where they go (AirDrop, Mail, Files, Messages, a printer). The files sit in the app's temporary folder with complete file protection, and are removed when the share sheet closes and whenever the page opens or closes.

@@ -81,10 +81,10 @@ enum AppleNoteWriter {
 
     struct TimedOut: Error {}
 
-    /// `work`, or `TimedOut` after `seconds`, whichever comes first. Not a task group, which would wait
+    /// `work`, or `TimedOut` after `seconds`, whichever comes first (also used by AskWriter). Not a task group, which would wait
     /// for `work` to finish even after the time ran out if the model ignores cancellation: here the caller
     /// gets `TimedOut` on time, `work` is cancelled, and whatever it returns later is dropped.
-    private static func withTimeout<T: Sendable>(_ seconds: Double,
+    static func withTimeout<T: Sendable>(_ seconds: Double,
                                                  _ work: @escaping @Sendable () async throws -> T) async throws -> T {
         let once = Once()
         return try await withCheckedThrowingContinuation { (done: CheckedContinuation<T, Error>) in

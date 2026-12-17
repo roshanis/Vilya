@@ -1,0 +1,489 @@
+import Foundation
+
+// AskRaavu: "Ask Raavu", questions about your own nights. The person taps a ready question or types one.
+// Everything that decides the answer is here, in plain Swift: which question it is (`AskQuery`) and the facts
+// for it from the last 30 days on this phone (`facts`). Apple Intelligence, when the person turns it on, does
+// two small jobs in the app: it sorts a typed question into one of the fixed labels (`label(of:)` reads its
+// reply), and it words the facts as a short answer, shown only when it passes RingKit's `AskCheck` (every
+// number one of the facts' own, every word from the facts, the question or a fixed list). Without it, or when it declines, is slow
+// or fails the check, typed questions go through `match` (fixed keywords) and the answer is the facts
+// themselves. Nothing leaves the phone. It changes no score and no data.
+
+/// What a question asks.
+public enum AskTopic: String, CaseIterable, Sendable {
+    /// Average sleep over a period.
+    case sleep
+    /// The nights after days with one Daily tag, next to the other nights.
+    case tag
+    /// What stands out in the person's own nights, each with one fixed tip.
+    case improveSleep = "improve_sleep"
+}
+
+/// The nights a sleep question covers. Weeks start on Monday, and the answer always names its dates.
+public enum AskPeriod: String, CaseIterable, Sendable {
+    case lastNight = "last_night"
+    case thisWeek = "this_week"
+    case lastWeek = "last_week"
+    case last7Days = "last_7_days"
+    case last30Days = "last_30_days"
+}
+
+/// One question the app can answer.
+public struct AskQuery: Equatable, Sendable {
+    public var topic: AskTopic
+    public var period: AskPeriod?
+    public var tag: TagKind?
+
+    public init(topic: AskTopic, period: AskPeriod? = nil, tag: TagKind? = nil) {
+        self.topic = topic
+        self.period = period
+        self.tag = tag
+    }
+
+    public static func sleep(_ period: AskPeriod) -> AskQuery { AskQuery(topic: .sleep, period: period) }
+    public static func tag(_ tag: TagKind) -> AskQuery { AskQuery(topic: .tag, tag: tag) }
+    public static let improveSleep = AskQuery(topic: .improveSleep)
+
+    /// The fixed label for this question ("sleep last_week", "tag alcohol", "improve_sleep").
+    public var label: String {
+        switch topic {
+        case .sleep: return "sleep " + (period ?? .last7Days).rawValue
+        case .tag: return "tag " + (tag ?? .travel).rawValue
+        case .improveSleep: return topic.rawValue
+        }
+    }
+}
+
+/// One night as Ask reads it: the night that ended on `day`.
+public struct AskNight: Equatable, Sendable {
+    public var day: String
+    /// Light + deep + REM minutes.
+    public var asleepMinutes: Int?
+    /// Start to end of the sleep record.
+    public var inBedMinutes: Int?
+    /// Minute of day (0..<1440) the sleep record started and ended.
+    public var bedtimeMinute: Int?
+    public var wakeMinute: Int?
+    public var restingHR: Double?
+
+    public init(day: String, asleepMinutes: Int?, inBedMinutes: Int?, bedtimeMinute: Int?, wakeMinute: Int?,
+                restingHR: Double?) {
+        self.day = day
+        self.asleepMinutes = asleepMinutes
+        self.inBedMinutes = inBedMinutes
+        self.bedtimeMinute = bedtimeMinute
+        self.wakeMinute = wakeMinute
+        self.restingHR = restingHR
+    }
+}
+
+/// The answer's facts: a short title and the lines, each a whole sentence. Shown as they are when no worded
+/// answer passes, and always under "Show the numbers".
+public struct AskFacts: Equatable, Sendable {
+    public var title: String
+    public var lines: [String]
+
+    public init(title: String, lines: [String]) {
+        self.title = title
+        self.lines = lines
+    }
+
+    public var plain: String { lines.joined(separator: " ") }
+}
+
+public enum AskRaavu {
+    // MARK: the ready questions
+
+    /// The questions on the screen, in order: Roshan's first four (2026-12-16).
+    public static let readyQuestions: [(question: String, query: AskQuery)] = [
+        ("How was my sleep last week?", .sleep(.lastWeek)),
+        ("Does travel change my sleep?", .tag(.travel)),
+        ("Does alcohol change my sleep?", .tag(.alcohol)),
+        ("How can I sleep better?", .improveSleep),
+    ]
+
+    // MARK: the nights
+
+    /// Nights shorter or longer than this are left out, as Daily tags and Sleep debt leave them out.
+    public static let nightMinutes = TagComparison.nightMinutes
+    /// Days the answers look back over, today included.
+    public static let windowDays = TagComparison.windowDays
+
+    /// The usable nights of the last `windowDays` days up to `today` (the one ending today only once last
+    /// night is in), by day number.
+    static func usable(_ nights: [AskNight], today: String, lastNightIn: Bool) -> [Int: AskNight] {
+        guard let t = IsoDay.days(today) else { return [:] }
+        let window = (t - windowDays + 1)...(lastNightIn ? t : t - 1)
+        var out: [Int: AskNight] = [:]
+        for n in nights {
+            guard let d = IsoDay.days(n.day), window.contains(d), let a = n.asleepMinutes, a > 0,
+                  let b = n.inBedMinutes, nightMinutes.contains(b) else { continue }
+            out[d] = n
+        }
+        return out
+    }
+
+    /// The day numbers a period covers, and its name with dates.
+    static func range(_ period: AskPeriod, today: String, lastNightIn: Bool,
+                      locale: Locale) -> (days: ClosedRange<Int>, name: String)? {
+        guard let t = IsoDay.days(today) else { return nil }
+        let last = lastNightIn ? t : t - 1
+        let monday = t - IsoDay.weekday(days: t)
+        func span(_ a: Int, _ b: Int) -> String {
+            guard let x = IsoDay.iso(a), let y = IsoDay.iso(b) else { return "" }
+            return DashboardWording.longDay(x, locale: locale) + " to " + DashboardWording.longDay(y, locale: locale)
+        }
+        switch period {
+        case .lastNight:
+            guard let x = IsoDay.iso(t) else { return nil }
+            return (t...t, "Last night (ending " + DashboardWording.longDay(x, locale: locale) + ")")
+        case .thisWeek:
+            return (monday...max(monday, last), "This week (" + span(monday, max(monday, last)) + ")")
+        case .lastWeek:
+            return ((monday - 7)...(monday - 1), "Last week (" + span(monday - 7, monday - 1) + ")")
+        case .last7Days:
+            return ((last - 6)...last, "The last 7 nights (" + span(last - 6, last) + ")")
+        case .last30Days:
+            return ((t - windowDays + 1)...last, "The last 30 days (" + span(t - windowDays + 1, last) + ")")
+        }
+    }
+
+    /// The mean of minutes of day around midnight: an evening 23:30 and a 00:30 average to 00:00, not noon.
+    /// Minutes before noon count as the next day. Nil for none.
+    static func meanClock(_ minutes: [Int]) -> Int? {
+        guard !minutes.isEmpty else { return nil }
+        let shifted = minutes.map { Double($0 < 720 ? $0 + 1440 : $0) }
+        let m = Int(WeekReview.mean(shifted).rounded())
+        return ((m % 1440) + 1440) % 1440
+    }
+
+    /// The sample standard deviation of bedtimes around midnight, in whole minutes.
+    static func clockSpread(_ minutes: [Int]) -> Int {
+        let shifted = minutes.map { Double($0 < 720 ? $0 + 1440 : $0) }
+        return WeekReview.wholeNumber(WeekReview.sampleSD(shifted).rounded())
+    }
+
+    static func clock(_ minute: Int) -> String {
+        String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    static func average(_ values: [Int]) -> Int {
+        WeekReview.wholeNumber(WeekReview.mean(values.map(Double.init)).rounded())
+    }
+
+    // MARK: facts
+
+    /// The facts that answer `query` from `nights` (the trend days) and `tags`.
+    public static func facts(for query: AskQuery, nights: [AskNight], tags: DayTagLog, today: String,
+                             lastNightIn: Bool, locale: Locale = .current) -> AskFacts {
+        switch query.topic {
+        case .sleep:
+            return sleepFacts(query.period ?? .last7Days, nights: nights, today: today, lastNightIn: lastNightIn,
+                              locale: locale)
+        case .tag:
+            return tagFacts(query.tag ?? .travel, nights: nights, tags: tags, today: today, lastNightIn: lastNightIn)
+        case .improveSleep:
+            return improveFacts(nights: nights, tags: tags, today: today, lastNightIn: lastNightIn)
+        }
+    }
+
+    static func sleepFacts(_ period: AskPeriod, nights: [AskNight], today: String, lastNightIn: Bool,
+                           locale: Locale) -> AskFacts {
+        let title = "Your sleep"
+        let all = usable(nights, today: today, lastNightIn: lastNightIn)
+        guard let r = range(period, today: today, lastNightIn: lastNightIn, locale: locale) else {
+            return AskFacts(title: title, lines: ["There are no nights recorded on this iPhone yet."])
+        }
+        let these = all.filter { r.days.contains($0.key) }.sorted { $0.key < $1.key }.map(\.value)
+        guard !these.isEmpty else {
+            return AskFacts(title: title, lines: ["\(r.name): no nights were recorded."])
+        }
+        let asleep = average(these.compactMap(\.asleepMinutes))
+        let inBed = average(these.compactMap(\.inBedMinutes))
+        var lines: [String] = []
+        let count = these.count == 1 ? "1 night recorded" : "\(these.count) nights recorded"
+        lines.append("\(r.name): \(count).")
+        lines.append((these.count == 1 ? "Time asleep: " : "Average time asleep: ")
+                     + DashboardWording.shortDuration(asleep) + ", out of "
+                     + DashboardWording.shortDuration(inBed) + " in bed.")
+        if let bed = meanClock(these.compactMap(\.bedtimeMinute)),
+           let wake = meanClock(these.compactMap(\.wakeMinute)) {
+            lines.append((these.count == 1 ? "Bedtime " : "Average bedtime ") + clock(bed)
+                         + (these.count == 1 ? ", wake-up " : ", average wake-up ") + clock(wake) + ".")
+        }
+        // The usual: every other usable night of the last 30 days.
+        let others = all.filter { !r.days.contains($0.key) }.map(\.value)
+        if period != .last30Days, others.count >= 7 {
+            let usual = average(others.compactMap(\.asleepMinutes))
+            let gap = asleep - usual
+            let line = "Your usual over your other \(others.count) nights of the last 30 days: "
+                + DashboardWording.shortDuration(usual) + " asleep"
+            if abs(gap) < 10 {
+                lines.append(line + ", so about the same.")
+            } else {
+                lines.append(line + ", so " + DashboardWording.shortDuration(abs(gap))
+                             + (gap > 0 ? " more" : " less") + " sleep than usual.")
+            }
+        }
+        return AskFacts(title: title, lines: lines)
+    }
+
+    static func tagFacts(_ tag: TagKind, nights: [AskNight], tags: DayTagLog, today: String,
+                         lastNightIn: Bool) -> AskFacts {
+        let title = tag.label + " and your nights"
+        let tagNights = nights.map { TagComparison.Night(day: $0.day, inBedMinutes: $0.inBedMinutes,
+                                                         restingHR: $0.restingHR) }
+        let rows = TagComparison.rows(log: tags, nights: tagNights, today: today, lastNightIn: lastNightIn)
+        if let row = rows.first(where: { $0.tag == tag }) {
+            var lines = ["Comparing the nights after days you tagged \(tag.label) with your other tagged days, "
+                         + "over the last \(windowDays) days."]
+            lines += row.comparisons.map(TagComparison.sentence)
+            lines.append(TagComparison.footer)
+            return AskFacts(title: title, lines: lines)
+        }
+        let progress = TagComparison.progress(log: tags, nights: tagNights, today: today, lastNightIn: lastNightIn)
+        let have = progress.tags.first(where: { $0.0 == tag })?.1 ?? 0
+        let other = progress.days - have
+        var lines: [String] = []
+        lines.append(have == 0
+                     ? "You have not tagged \(tag.label) on any day of the last \(windowDays) days yet."
+                     : "You have tagged \(tag.label) on \(have) \(have == 1 ? "day" : "days") with a night after "
+                        + "it in the last \(windowDays) days.")
+        lines.append("A comparison starts once \(tag.label) has \(TagComparison.minTagged) such days and there are "
+                     + "\(TagComparison.minOther) other days with a tap; there \(other == 1 ? "is" : "are") \(other) now.")
+        lines.append("Tap Daily tags on Today each evening, including Nothing to tag, and this answer fills in.")
+        return AskFacts(title: title, lines: lines)
+    }
+
+    /// The tags that may line up with shorter nights, checked for "How can I sleep better?".
+    static let eveningTags: [TagKind] = [.lateCaffeine, .alcohol, .lateMeal, .lateScreen, .highStress]
+
+    /// Up to three findings from the person's own nights, each with one fixed tip, the largest first.
+    static func improveFacts(nights: [AskNight], tags: DayTagLog, today: String, lastNightIn: Bool) -> AskFacts {
+        let title = "Ideas from your own nights"
+        let all = usable(nights, today: today, lastNightIn: lastNightIn).sorted { $0.key < $1.key }
+        guard all.count >= 7 else {
+            return AskFacts(title: title, lines: [
+                "There \(all.count == 1 ? "is" : "are") \(all.count) recorded \(all.count == 1 ? "night" : "nights") "
+                    + "in the last \(windowDays) days. Ideas start once there are 7.",
+                AskTips.steady,
+            ])
+        }
+        var lines: [String] = []
+        let asleep = all.compactMap(\.value.asleepMinutes)
+        let short = asleep.filter { $0 < 420 }.count
+        let avg = average(asleep)
+        // 1. Bedtimes that move around.
+        let beds = all.compactMap(\.value.bedtimeMinute)
+        let spread = beds.count >= 7 ? clockSpread(beds) : 0
+        if spread >= 45, let earliest = beds.map({ $0 < 720 ? $0 + 1440 : $0 }).min(),
+           let latest = beds.map({ $0 < 720 ? $0 + 1440 : $0 }).max() {
+            lines.append("Your bedtime moves around: it ranged from \(clock(earliest % 1440)) to "
+                         + "\(clock(latest % 1440)) over \(beds.count) nights, about \(spread) minutes either side "
+                         + "of your average.")
+            lines.append(AskTips.regularBedtime)
+        }
+        // 2. Short nights.
+        if short * 3 >= asleep.count {
+            lines.append("\(short) of your \(asleep.count) nights had under 7\(Wording.unitGap)h asleep; your average was "
+                         + DashboardWording.shortDuration(avg) + ".")
+            lines.append(AskTips.earlierBedtime)
+        }
+        // 3. An evening tag that lines up with shorter time in bed.
+        let tagNights = nights.map { TagComparison.Night(day: $0.day, inBedMinutes: $0.inBedMinutes,
+                                                         restingHR: $0.restingHR) }
+        let rows = TagComparison.rows(log: tags, nights: tagNights, today: today, lastNightIn: lastNightIn)
+        if let hit = eveningTags.lazy.compactMap({ tag -> (TagKind, TagComparison.Comparison)? in
+            guard let c = rows.first(where: { $0.tag == tag })?.comparisons.first(where: { $0.measure == .inBed }),
+                  c.direction == .lower else { return nil }
+            return (tag, c)
+        }).first {
+            lines.append("After days you tagged \(hit.0.label), time in bed was "
+                         + DashboardWording.shortDuration(hit.1.tagged) + ", against "
+                         + DashboardWording.shortDuration(hit.1.other) + " on your other tagged days.")
+            lines.append(AskTips.tagWeek(hit.0))
+        }
+        // 4. Weekend wake-ups much later than weekdays.
+        let weekday = all.filter { IsoDay.weekday(days: $0.key) < 5 }.compactMap(\.value.wakeMinute)
+        let weekend = all.filter { IsoDay.weekday(days: $0.key) >= 5 }.compactMap(\.value.wakeMinute)
+        if lines.count < 6, weekday.count >= 4, weekend.count >= 2,
+           let a = meanClock(weekday), let b = meanClock(weekend) {
+            let shift = ((b - a) + 1440) % 1440
+            if shift >= 60, shift < 720 {
+                lines.append("On weekends you woke at \(clock(b)) on average, against \(clock(a)) on weekdays.")
+                lines.append(AskTips.weekendWake)
+            }
+        }
+        if lines.isEmpty {
+            lines.append("Your last \(all.count) nights look steady: an average of "
+                         + DashboardWording.shortDuration(avg) + " asleep, with regular bedtimes.")
+            lines.append(AskTips.steady)
+        }
+        return AskFacts(title: title, lines: Array(lines.prefix(6)))
+    }
+
+    // MARK: understanding a typed question
+
+    /// Reads the model's reply as a label ("sleep last_week", "tag alcohol", "improve_sleep"), or nil for
+    /// "none" and anything else.
+    public static func label(of reply: String) -> AskQuery? {
+        let words = reply.lowercased()
+            .replacingOccurrences(of: "`", with: " ").replacingOccurrences(of: "\"", with: " ")
+            .replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: ":", with: " ")
+            .split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" || $0 == "," }).map(String.init)
+        guard let first = words.first else { return nil }
+        switch first {
+        case "sleep":
+            guard words.count >= 2, let p = AskPeriod(rawValue: words[1]) else { return .sleep(.last7Days) }
+            return .sleep(p)
+        case "tag":
+            guard words.count >= 2, let t = TagKind(rawValue: words[1]) else { return nil }
+            return .tag(t)
+        case "improve_sleep":
+            return .improveSleep
+        default:
+            return nil
+        }
+    }
+
+    /// Words that name each tag in a typed question.
+    static let tagWords: [(TagKind, [String])] = [
+        (.lateCaffeine, ["caffeine", "coffee", "espresso", "latte", "energy drink", " tea "]),
+        (.alcohol, ["alcohol", "drink", "drinks", "drinking", "wine", "beer", "beers", "cocktail", "whisky",
+                    "whiskey", "booze", "drank"]),
+        (.lateMeal, ["late meal", "late dinner", "dinner", "eating late", "ate late", "late food", "snack"]),
+        (.workout, ["workout", "work out", "exercise", "gym", "training", "run ", "running", "lifting"]),
+        (.morningWalk, ["morning walk", "walk in the morning", "walking in the morning"]),
+        (.magnesium, ["magnesium"]),
+        (.coldShower, ["cold shower", "ice bath", "cold plunge"]),
+        (.travel, ["travel", "trip", "flight", "flying", "jet lag", "jetlag", "travelling", "traveling"]),
+        (.highStress, ["stress", "stressed", "stressful", "anxious", "busy day"]),
+        (.restDay, ["rest day", "day off", "lazy day"]),
+        (.lateScreen, ["screen", "phone in bed", "tv", "netflix", "scrolling", "laptop"]),
+    ]
+
+    /// The question for a typed text by fixed keywords, without any model, or nil.
+    public static func match(_ text: String) -> AskQuery? {
+        let t = " " + text.lowercased().replacingOccurrences(of: "?", with: " ") + " "
+        let improve = ["improve", "better", "tips", "tip", "advice", "help me sleep", "how can i", "how do i",
+                       "how should i", "fall asleep faster"].contains(where: t.contains)
+        let sleepWord = ["sleep", "slept", "night", "bed", "rest"].contains(where: t.contains)
+        for (tag, words) in tagWords where words.contains(where: { t.contains($0) }) {
+            if improve && !["affect", "change", "does", "impact", "effect"].contains(where: t.contains) {
+                break
+            }
+            return .tag(tag)
+        }
+        if improve && sleepWord { return .improveSleep }
+        guard sleepWord else { return nil }
+        if t.contains("last night") || t.contains("yesterday") { return .sleep(.lastNight) }
+        if t.contains("last week") || t.contains("previous week") { return .sleep(.lastWeek) }
+        if t.contains("this week") { return .sleep(.thisWeek) }
+        if t.contains("month") || t.contains("30") { return .sleep(.last30Days) }
+        return .sleep(.last7Days)
+    }
+
+    /// What the screen says when a typed question is neither understood nor matched.
+    public static let notUnderstood = "I can answer questions about your sleep over a period, how a Daily tag "
+        + "such as travel or alcohol lines up with your nights, and how you might sleep better. Try one of the "
+        + "questions above."
+
+    // MARK: the model's two jobs
+
+    /// Instructions for sorting a typed question. No example facts (the morning note's first trial showed the
+    /// model copies them), and no health topic is named.
+    public static let sortInstructions = "You sort one question about a person's own sleep tracker into exactly one "
+        + "label. Reply with the label and nothing else.\n\nLabels:\n"
+        + "sleep last_night: how they slept last night\n"
+        + "sleep this_week: their sleep so far this week\n"
+        + "sleep last_week: their sleep during the previous week\n"
+        + "sleep last_7_days: their sleep recently or over the past few days\n"
+        + "sleep last_30_days: their sleep over the past month\n"
+        + "tag late_meal: whether eating late lines up with their nights\n"
+        + "tag late_caffeine: whether coffee or tea later in the day lines up with their nights\n"
+        + "tag alcohol: whether drinks such as wine or beer line up with their nights\n"
+        + "tag workout: whether exercise or the gym lines up with their nights\n"
+        + "tag morning_walk: whether a morning walk lines up with their nights\n"
+        + "tag magnesium: whether magnesium lines up with their nights\n"
+        + "tag cold_shower: whether a cold shower lines up with their nights\n"
+        + "tag travel: whether trips or flights line up with their nights\n"
+        + "tag high_stress: whether busy or stressful days line up with their nights\n"
+        + "tag rest_day: whether rest days line up with their nights\n"
+        + "tag late_screen: whether screens late in the evening line up with their nights\n"
+        + "improve_sleep: how they could sleep better\n"
+        + "none: anything else\n"
+
+    /// Instructions for wording the facts as an answer.
+    public static let wordInstructions = "You answer a person's question about their own sleep tracker in two to "
+        + "four short sentences, speaking to them as you. Use only the facts you are given. Write every number "
+        + "exactly as it appears in the facts and add no other numbers. Keep any idea from the facts as it is. "
+        + "Do not say that one thing brings about another. Do not name any condition and give no health advice. "
+        + "Plain, warm and calm."
+
+    /// The prompt for wording: the question and the facts.
+    public static func wordPrompt(question: String, facts: AskFacts) -> String {
+        "Question: " + question.prefix(300) + "\n\nFacts:\n" + facts.lines.map { "- " + $0 }.joined(separator: "\n")
+    }
+
+    // MARK: sample mode
+
+    /// Made-up Daily tags for sample mode, so the tag questions have something to compare: Alcohol on
+    /// every third day, Travel on every fourth from the second, Nothing to tag on the rest. Never saved.
+    public static func sampleTags(days: [String]) -> DayTagLog {
+        var log = DayTagLog()
+        for (i, day) in days.sorted().enumerated() {
+            if i % 3 == 0 { log.toggle(.alcohol, on: day) }
+            if i % 4 == 1 { log.toggle(.travel, on: day) }
+            if !log.hasEntry(day) { log.toggleNothing(on: day) }
+        }
+        return log
+    }
+
+    /// Made-up nights for "Try with sample nights", for showing Ask on a phone without real history: the 30
+    /// nights up to `today`, steady with small day-to-day changes, later on weekends, shorter after the
+    /// days `sampleTags` marks Alcohol and later after the days it marks Travel. Never saved.
+    /// The days `sampleNights` and its tags cover: the 30 nights up to `today` and the day before the first.
+    public static func sampleDays(today: String) -> [String] {
+        guard let t = IsoDay.days(today) else { return [] }
+        return ((t - windowDays)...t).compactMap(IsoDay.iso)
+    }
+
+    public static func sampleNights(today: String) -> [AskNight] {
+        guard let t = IsoDay.days(today) else { return [] }
+        let days = (t - windowDays)...t
+        let tags = sampleTags(days: sampleDays(today: today))
+        return days.dropFirst().compactMap { d -> AskNight? in
+            guard let iso = IsoDay.iso(d), let before = IsoDay.iso(d - 1) else { return nil }
+            let k = d - days.lowerBound
+            var asleep = 425 + (k * 37 % 41) - 20
+            var bed = 23 * 60 + 5 + (k * 53 % 31) - 15
+            var restingHR = 57.0 + Double(k * 7 % 5) - 2
+            let dayBefore = tags.tags(on: before)
+            if dayBefore.contains(.alcohol) { asleep -= 55; restingHR += 5 }
+            if dayBefore.contains(.travel) { bed += 75; asleep -= 60 }
+            var wakeShift = 0
+            if IsoDay.weekday(days: d) >= 5 { wakeShift = 75; asleep += 30 }
+            let inBed = asleep + 45 + wakeShift / 3
+            let wake = (bed + inBed) % 1440
+            return AskNight(day: iso, asleepMinutes: asleep, inBedMinutes: inBed, bedtimeMinute: bed % 1440,
+                            wakeMinute: wake, restingHR: restingHR)
+        }
+    }
+}
+
+/// The fixed tips "How can I sleep better?" may give, each checked against the wellness wording rules
+/// (docs/PROMISES.md#wording). The model may reword them but adds none of its own.
+public enum AskTips {
+    public static let regularBedtime = "Idea: pick one bedtime and keep within about 30 minutes of it for a "
+        + "week, weekends included, then ask again to compare."
+    public static let earlierBedtime = "Idea: start winding down 30 minutes earlier for a week, and see whether "
+        + "your time asleep goes up."
+    public static let weekendWake = "Idea: keep weekend wake-ups within an hour of your weekday ones, so "
+        + "Monday nights come easier."
+    public static let steady = "Idea: keep your current routine, and tap Daily tags each evening so later "
+        + "answers can show what lines up with your better nights."
+
+    public static func tagWeek(_ tag: TagKind) -> String {
+        "Idea: try a week with fewer \(tag.label.lowercased()) days, keep tagging, and compare your nights after."
+    }
+}

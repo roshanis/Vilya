@@ -1,0 +1,247 @@
+@testable import RingDiaryCore
+import XCTest
+
+/// Ask Raavu: the facts for each question, the keyword match, the model's label and the sample data
+/// (sample nights and tags). All data here is made up.
+final class AskRaavuTests: XCTestCase {
+    /// Wednesday.
+    let today = "2026-12-16"
+    let en = Locale(identifier: "en_GB")
+
+    /// The text with the units' no-break spaces as plain spaces.
+    func sp(_ s: String) -> String { s.replacingOccurrences(of: Wording.unitGap, with: " ") }
+
+    func day(_ offset: Int) -> String { IsoDay.iso(IsoDay.days(today)! + offset)! }
+
+    /// 30 nights ending today: 7 h asleep, 8 h in bed, bed 23:00, up 07:00, unless `change` says otherwise.
+    func nights(_ change: (Int, inout AskNight) -> Void = { _, _ in }) -> [AskNight] {
+        (-29...0).map { k in
+            var n = AskNight(day: day(k), asleepMinutes: 420, inBedMinutes: 480, bedtimeMinute: 23 * 60,
+                             wakeMinute: 7 * 60, restingHR: 58)
+            change(k, &n)
+            return n
+        }
+    }
+
+    // MARK: periods
+
+    func testLastWeekIsMondayToSundayBeforeThisWeek() {
+        let r = AskRaavu.range(.lastWeek, today: today, lastNightIn: true, locale: en)!
+        XCTAssertEqual(IsoDay.iso(r.days.lowerBound), "2026-12-07")
+        XCTAssertEqual(IsoDay.iso(r.days.upperBound), "2026-12-13")
+        XCTAssertEqual(IsoDay.weekday(days: r.days.lowerBound), 0)
+        XCTAssertTrue(r.name.hasPrefix("Last week ("))
+    }
+
+    func testThisWeekAndLast7DaysStopAtLastNightOnlyWhenItIsIn() {
+        let a = AskRaavu.range(.last7Days, today: today, lastNightIn: false, locale: en)!
+        XCTAssertEqual(IsoDay.iso(a.days.upperBound), "2026-12-15")
+        XCTAssertEqual(a.days.count, 7)
+        let b = AskRaavu.range(.thisWeek, today: today, lastNightIn: true, locale: en)!
+        XCTAssertEqual(IsoDay.iso(b.days.lowerBound), "2026-12-14")
+        XCTAssertEqual(IsoDay.iso(b.days.upperBound), today)
+    }
+
+    // MARK: sleep
+
+    func testLastWeeksAverageAgainstTheOtherNights() {
+        let ns = nights { k, n in
+            let d = IsoDay.days(self.day(k))!
+            if (IsoDay.days("2026-12-07")!...IsoDay.days("2026-12-13")!).contains(d) { n.asleepMinutes = 390 }
+        }
+        let f = AskRaavu.facts(for: .sleep(.lastWeek), nights: ns, tags: DayTagLog(), today: today,
+                               lastNightIn: true, locale: en)
+        XCTAssertTrue(f.lines[0].contains("7 nights recorded"), f.plain)
+        XCTAssertTrue(sp(f.plain).contains("Average time asleep: 6 h 30 m, out of 8 h in bed."), f.plain)
+        XCTAssertTrue(sp(f.plain).contains("Average bedtime 23:00, average wake-up 07:00."), f.plain)
+        XCTAssertTrue(sp(f.plain).contains("other 23 nights"), f.plain)
+        XCTAssertTrue(sp(f.plain).contains("30 m less sleep than usual"), f.plain)
+    }
+
+    func testAboutTheSameUnderTenMinutes() {
+        let f = AskRaavu.facts(for: .sleep(.last7Days), nights: nights(), tags: DayTagLog(), today: today,
+                               lastNightIn: true, locale: en)
+        XCTAssertTrue(sp(f.plain).hasSuffix("so about the same."), f.plain)
+    }
+
+    func testBedtimesAroundMidnightAverageNearMidnight() {
+        XCTAssertEqual(AskRaavu.meanClock([23 * 60 + 30, 30]), 0)
+        XCTAssertEqual(AskRaavu.meanClock([22 * 60, 23 * 60]), 22 * 60 + 30)
+        XCTAssertNil(AskRaavu.meanClock([]))
+    }
+
+    func testNoNightsSaysSo() {
+        let f = AskRaavu.facts(for: .sleep(.lastWeek), nights: [], tags: DayTagLog(), today: today,
+                               lastNightIn: true, locale: en)
+        XCTAssertTrue(sp(f.plain).contains("no nights were recorded"), f.plain)
+    }
+
+    func testUnusableNightsAreLeftOut() {
+        let ns = nights { k, n in if k == 0 { n.inBedMinutes = 90 } }
+        let f = AskRaavu.facts(for: .sleep(.lastNight), nights: ns, tags: DayTagLog(), today: today,
+                               lastNightIn: true, locale: en)
+        XCTAssertTrue(sp(f.plain).contains("no nights were recorded"), f.plain)
+    }
+
+    // MARK: tags
+
+    func testTagWithEnoughNightsUsesTheDailyTagsComparison() {
+        var log = DayTagLog()
+        // Alcohol on every third day; those nights are 6 h in bed against 8 h.
+        let ns = nights { k, n in if (k + 30) % 3 == 0 { n.inBedMinutes = 360 } }
+        for k in -30...(-1) {
+            if (k + 1 + 30) % 3 == 0 { log.toggle(.alcohol, on: day(k)) } else { log.toggleNothing(on: day(k)) }
+        }
+        let f = AskRaavu.facts(for: .tag(.alcohol), nights: ns, tags: log, today: today, lastNightIn: true,
+                               locale: en)
+        XCTAssertEqual(f.title, "Alcohol and your nights")
+        XCTAssertTrue(sp(f.plain).contains("Time in bed was shorter"), f.plain)
+        XCTAssertTrue(sp(f.plain).contains(TagComparison.footer), f.plain)
+    }
+
+    func testTagWithoutEnoughNightsSaysHowFarAlong() {
+        var log = DayTagLog()
+        log.toggle(.travel, on: day(-3))
+        log.toggleNothing(on: day(-2))
+        let f = AskRaavu.facts(for: .tag(.travel), nights: nights(), tags: log, today: today, lastNightIn: true,
+                               locale: en)
+        XCTAssertTrue(sp(f.plain).contains("tagged Travel on 1 day"), f.plain)
+        XCTAssertTrue(sp(f.plain).contains("there is 1 now"), f.plain)
+        let none = AskRaavu.facts(for: .tag(.alcohol), nights: nights(), tags: DayTagLog(), today: today,
+                                  lastNightIn: true, locale: en)
+        XCTAssertTrue(none.plain.contains("not tagged Alcohol on any day"), none.plain)
+    }
+
+    // MARK: improve
+
+    func testSteadyNightsGetTheSteadyIdea() {
+        let f = AskRaavu.facts(for: .improveSleep, nights: nights(), tags: DayTagLog(), today: today,
+                               lastNightIn: true, locale: en)
+        XCTAssertTrue(sp(f.plain).contains("look steady"), f.plain)
+        XCTAssertTrue(f.lines.contains(AskTips.steady))
+    }
+
+    func testMovingBedtimesAndShortNightsGetTheirIdeas() {
+        let ns = nights { k, n in
+            n.bedtimeMinute = k % 2 == 0 ? 22 * 60 : 60
+            n.asleepMinutes = 360
+        }
+        let f = AskRaavu.facts(for: .improveSleep, nights: ns, tags: DayTagLog(), today: today,
+                               lastNightIn: true, locale: en)
+        XCTAssertTrue(f.lines.contains(AskTips.regularBedtime), f.plain)
+        XCTAssertTrue(f.lines.contains(AskTips.earlierBedtime), f.plain)
+        XCTAssertTrue(sp(f.plain).contains("from 22:00 to 01:00"), f.plain)
+        XCTAssertTrue(sp(f.plain).contains("30 of your 30 nights had under 7 h asleep"), f.plain)
+    }
+
+    func testLateWeekendsGetTheWeekendIdea() {
+        let ns = nights { k, n in
+            if IsoDay.weekday(days: IsoDay.days(self.day(k))!) >= 5 { n.wakeMinute = 9 * 60 + 30 }
+        }
+        let f = AskRaavu.facts(for: .improveSleep, nights: ns, tags: DayTagLog(), today: today,
+                               lastNightIn: true, locale: en)
+        XCTAssertTrue(f.lines.contains(AskTips.weekendWake), f.plain)
+        XCTAssertTrue(sp(f.plain).contains("woke at 09:30 on average, against 07:00"), f.plain)
+    }
+
+    func testFewNightsWaitForSeven() {
+        let f = AskRaavu.facts(for: .improveSleep, nights: Array(nights().suffix(3)), tags: DayTagLog(),
+                               today: today, lastNightIn: true, locale: en)
+        XCTAssertTrue(sp(f.plain).contains("3 recorded nights"), f.plain)
+    }
+
+    func testTipsKeepTheWellnessWording() {
+        let tips = [AskTips.regularBedtime, AskTips.earlierBedtime, AskTips.weekendWake, AskTips.steady]
+            + TagKind.allCases.map(AskTips.tagWeek)
+        // The same parts of words RingKit's AskCheck bans, so a tip can be repeated in a worded answer.
+        let banned = ["diagnos", "disease", "disorder", "illness", "sick", "symptom", "medic", "treat", "cure",
+                      "therap", "doctor", "clinic", "condition", "dangerous", "harmful", "warning", "worr", "caus",
+                      "due to", "leads to", "damag", "unhealthy"]
+        for tip in tips {
+            let lower = tip.lowercased()
+            for word in banned { XCTAssertFalse(lower.contains(word), "\(tip) has \(word)") }
+        }
+    }
+
+    // MARK: keywords
+
+    func testRoshansQuestionsMatch() {
+        XCTAssertEqual(AskRaavu.match("How was my average sleep last week?"), .sleep(.lastWeek))
+        XCTAssertEqual(AskRaavu.match("Does travel affect my sleep?"), .tag(.travel))
+        XCTAssertEqual(AskRaavu.match("And if I drink alcohol, how does it affect my sleep?"), .tag(.alcohol))
+        XCTAssertEqual(AskRaavu.match("How can I improve my sleep?"), .improveSleep)
+    }
+
+    func testOtherMatches() {
+        XCTAssertEqual(AskRaavu.match("how did I sleep last night"), .sleep(.lastNight))
+        XCTAssertEqual(AskRaavu.match("sleep this month"), .sleep(.last30Days))
+        XCTAssertEqual(AskRaavu.match("does coffee change my nights"), .tag(.lateCaffeine))
+        XCTAssertEqual(AskRaavu.match("my sleep lately"), .sleep(.last7Days))
+        XCTAssertNil(AskRaavu.match("what's the weather"))
+        XCTAssertNil(AskRaavu.match("delete my data"))
+        XCTAssertNil(AskRaavu.match("How many steps did I walk today?"))
+        XCTAssertNil(AskRaavu.match("What's my readiness score?"))
+        XCTAssertEqual(AskRaavu.match("is tea in the afternoon bad for my nights"), .tag(.lateCaffeine))
+        XCTAssertEqual(AskRaavu.match("Does a morning walk help me sleep?"), .tag(.morningWalk))
+    }
+
+    // MARK: labels
+
+    func testLabelsRoundTrip() {
+        let all: [AskQuery] = AskPeriod.allCases.map { .sleep($0) } + TagKind.allCases.map { .tag($0) }
+            + [.improveSleep]
+        for q in all { XCTAssertEqual(AskRaavu.label(of: q.label), q, q.label) }
+        XCTAssertEqual(AskRaavu.label(of: "  `tag alcohol`.\n"), .tag(.alcohol))
+        XCTAssertEqual(AskRaavu.label(of: "Label: sleep last_week"), nil)
+        XCTAssertNil(AskRaavu.label(of: "none"))
+        XCTAssertNil(AskRaavu.label(of: "tag pizza"))
+        XCTAssertNil(AskRaavu.label(of: ""))
+    }
+
+    func testEveryLabelIsInTheInstructions() {
+        let all: [AskQuery] = AskPeriod.allCases.map { .sleep($0) } + TagKind.allCases.map { .tag($0) }
+            + [.improveSleep]
+        for q in all { XCTAssertTrue(AskRaavu.sortInstructions.contains(q.label + ":"), q.label) }
+        XCTAssertTrue(AskRaavu.sortInstructions.contains("none:"))
+        XCTAssertFalse(AskRaavu.wordInstructions.contains(where: { $0.isNumber }))
+    }
+
+    // MARK: sample tags
+
+    func testSampleTagsGiveBothTagQuestionsAComparison() {
+        let ns = nights()
+        let log = AskRaavu.sampleTags(days: ns.map(\.day))
+        for tag in [TagKind.alcohol, .travel] {
+            let f = AskRaavu.facts(for: .tag(tag), nights: ns, tags: log, today: today, lastNightIn: true,
+                                   locale: en)
+            XCTAssertTrue(sp(f.plain).contains("Time in bed was"), "\(tag): \(f.plain)")
+        }
+    }
+
+    func testThePromptHoldsTheQuestionAndEveryFact() {
+        let facts = AskFacts(title: "Your sleep", lines: ["Last week: 6 nights recorded.", "Average 6 h 52 m."])
+        let p = AskRaavu.wordPrompt(question: "How was my sleep?", facts: facts)
+        XCTAssertTrue(p.hasPrefix("Question: How was my sleep?"))
+        for line in facts.lines { XCTAssertTrue(p.contains("- " + line)) }
+    }
+
+    func testSampleNightsShowAlcoholAndTravelAndPassTheirChecks() {
+        let ns = AskRaavu.sampleNights(today: today)
+        XCTAssertEqual(ns.count, 30)
+        XCTAssertEqual(ns.last?.day, today)
+        let log = AskRaavu.sampleTags(days: AskRaavu.sampleDays(today: today))
+        let alcohol = AskRaavu.facts(for: .tag(.alcohol), nights: ns, tags: log, today: today, lastNightIn: true,
+                                     locale: en)
+        XCTAssertTrue(sp(alcohol.plain).contains("Time in bed was shorter"), alcohol.plain)
+        let travel = AskRaavu.facts(for: .tag(.travel), nights: ns, tags: log, today: today, lastNightIn: true,
+                                    locale: en)
+        XCTAssertTrue(sp(travel.plain).contains("Time in bed was shorter"), travel.plain)
+        let improve = AskRaavu.facts(for: .improveSleep, nights: ns, tags: log, today: today, lastNightIn: true,
+                                     locale: en)
+        XCTAssertFalse(improve.lines.contains(AskTips.steady), improve.plain)
+        for (_, q) in AskRaavu.readyQuestions {
+            let f = AskRaavu.facts(for: q, nights: ns, tags: log, today: today, lastNightIn: true, locale: en)
+            XCTAssertFalse(f.lines.isEmpty, q.label)
+        }
+    }
+}

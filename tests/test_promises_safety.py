@@ -319,6 +319,8 @@ def test_P4_every_optional_extra_starts_off():
     # Switches kept with @AppStorage start at false.
     for name, key in (("TodayView.swift", "CheckInFirst.enabledKey"), ("RingScreen.swift", "CheckInFirst.enabledKey")):
         assert _default(app / name, rf"@AppStorage\({re.escape(key)}\) private var \w+ = (\w+)") == "false"
+    # Ask Raavu's Apple Intelligence switch.
+    assert _default(app / "AskSheet.swift", r"@AppStorage\(AskSheet\.appleKey\) private var useApple = (\w+)") == "false"
     # Switches read with UserDefaults.bool(forKey:), which is false until set: reminders, the week
     # reminder, the early-warning notice, the Apple wording, the Health copy and backups.
     for name, key in (("RingSyncModel.swift", "Key.reminders"), ("RingSyncModel.swift", "Key.weekReminder"),
