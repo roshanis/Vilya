@@ -409,27 +409,16 @@ struct MomentWash: View {
         }
     }
 
-    /// A stronger band of the same colour at the very top, behind the status bar and the navigation bar,
-    /// where no grey text sits: in light mode `tint` has to stay faint under the date line (V3), and the
-    /// four moments looked alike. It has faded to `tint` by `crownEnd` of the wash's height, above the
-    /// date line; once the page scrolls, the navigation bar draws its own background over it.
-    static func crown(_ moment: TodayMoment.Moment) -> Color {
+    /// The strong colour behind the day header (`MomentGlow`): amber in the morning, green in the
+    /// afternoon, violet in the evening. Far stronger than `tint`, so everything written on it (the title,
+    /// its symbol and chevron, the date line) is in `Ink.primary`, which keeps 4.5:1 or more over it in
+    /// light and dark (tests/test_four_moments.py does the sum, with `tint` under it).
+    static func glow(_ moment: TodayMoment.Moment) -> Color {
         switch moment {
-        case .morning: return Color(light: 0xE9A23B, dark: 0xF0B45A, lightAlpha: 0.38, darkAlpha: 0.30)
-        case .day: return Color(light: 0x2FA36F, dark: 0x3FC6A0, lightAlpha: 0.30, darkAlpha: 0.28)
-        case .evening: return Color(light: 0x6C63C7, dark: 0x8C84E0, lightAlpha: 0.34, darkAlpha: 0.36)
+        case .morning: return Color(light: 0xE9A23B, dark: 0xF0B45A, lightAlpha: 0.55, darkAlpha: 0.34)
+        case .day: return Color(light: 0x2FA36F, dark: 0x3FC6A0, lightAlpha: 0.42, darkAlpha: 0.36)
+        case .evening: return Color(light: 0x6C63C7, dark: 0x8C84E0, lightAlpha: 0.48, darkAlpha: 0.42)
         case .night: return NightPageCard.ground
-        }
-    }
-    static let crownEnd = 0.18
-
-    /// The moment's colour for the small symbol beside the title: dark enough on the light page to be seen.
-    static func accent(_ moment: TodayMoment.Moment) -> Color {
-        switch moment {
-        case .morning: return Color(light: 0xB86E00, dark: 0xF0B45A)
-        case .day: return Color(light: 0x1F8A5B, dark: 0x3FC6A0)
-        case .evening: return Color(light: 0x5A50C0, dark: 0xA39CF0)
-        case .night: return NightPageCard.amber
         }
     }
 
@@ -442,8 +431,7 @@ struct MomentWash: View {
                 .accessibilityHidden(true)
         } else if contrast != .increased {
             let tint = Self.tint(moment)
-            LinearGradient(stops: [.init(color: Self.crown(moment), location: 0),
-                                   .init(color: tint, location: Self.crownEnd),
+            LinearGradient(stops: [.init(color: tint, location: 0),
                                    .init(color: tint.opacity(0.55), location: 0.45),
                                    .init(color: tint.opacity(0), location: 1)],
                            startPoint: .top, endPoint: .bottom)
@@ -453,5 +441,30 @@ struct MomentWash: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+/// The strong colour of the moment behind the day header. It belongs to the header and scrolls away with
+/// it, so no other text ever passes over it: it fills the screen's width, reaches up behind the status bar
+/// and the navigation bar (clear at the top of a tinted page) and fades out over the header's last points,
+/// into the faint `MomentWash` behind the cards. Decoration only: takes no taps, hidden from VoiceOver.
+struct MomentGlow: View {
+    let moment: TodayMoment.Moment
+    /// How far above the header the colour reaches: past the bars and a pull-down.
+    static let reach: CGFloat = 900
+    /// The fade at the bottom, in points.
+    static let fade: CGFloat = 44
+
+    var body: some View {
+        let glow = MomentWash.glow(moment)
+        VStack(spacing: 0) {
+            glow
+            LinearGradient(colors: [glow, glow.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.fade)
+        }
+        .padding(.top, -Self.reach)
+        .padding(.horizontal, -200)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

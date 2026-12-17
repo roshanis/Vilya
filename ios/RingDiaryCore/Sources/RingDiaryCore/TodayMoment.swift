@@ -16,11 +16,11 @@ public enum TodayMoment {
     public static let switchTitle = "Same order all day"
     public static let switchNote = "keeps Today in one order all day. Off, what comes first follows the time of day: last night in the morning, your steps in the day, tonight's bedtime in the evening and a dim page at night."
 
-    /// The day starts at noon (the wake-up time is never later than 10:00, so the morning is at least two
-    /// hours long and a late sync still finds the morning), and the evening at 18:00, the same minute the
+    /// The day starts at 11:00 (the owner asked for it: at 11:15 the page still said "Good morning"; the
+    /// wake-up time is never later than 10:00, so the morning is at least an hour long), and the evening at 18:00, the same minute the
     /// Ambient look turns to dusk. The night starts `nightDelay` minutes after bedtime, so tagging the day
     /// at bedtime is never cut off.
-    public static let dayMinute = 12 * 60
+    public static let dayMinute = 11 * 60
     public static let nightDelay = 30
     public static let eveningMinute = AmbientLook.eveningMinute
 
@@ -34,8 +34,8 @@ public enum TodayMoment {
     /// The moment for today's page, or nil when the page keeps its one fixed order: a past day
     /// (`minuteOfDay` nil) or the switch turned on.
     /// - Night: from 30 minutes after bedtime to the wake-up time.
-    /// - Morning: from the wake-up time to noon.
-    /// - Day: from noon to 18:00.
+    /// - Morning: from the wake-up time to 11:00.
+    /// - Day: from 11:00 to 18:00.
     /// - Evening: from 18:00 to 30 minutes after bedtime, also after midnight when bedtime is later.
     public static func moment(minuteOfDay: Int?, wakeMinute: Int, needMinutes: Int?,
                               sameOrderAllDay: Bool = false) -> Moment? {
