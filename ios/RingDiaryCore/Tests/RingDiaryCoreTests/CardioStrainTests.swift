@@ -113,4 +113,19 @@ final class CardioStrainTests: XCTestCase {
         XCTAssertEqual(t.tier, .steady)
         XCTAssertEqual(CardioStrainWording.targetOnlyLine(target: t), "Steady day target: 9,000 steps.")
     }
+
+    /// Issue 23: the Activity card's bar is measured against the day's own target, below, at and above it.
+    func testStepsBarUsesTheDaysTarget() {
+        let recovery = DynamicDailyTarget.forDay(readiness: 60)
+        XCTAssertEqual(recovery.stepGoal, 6_000)
+        XCTAssertEqual(recovery.barPercent(steps: 3_000), 50)
+        XCTAssertEqual(recovery.barPercent(steps: 6_000), 100)
+        XCTAssertEqual(recovery.barPercent(steps: 9_000), 100)   // capped; the count keeps 9,000
+        let push = DynamicDailyTarget.forDay(readiness: 95)
+        XCTAssertEqual(push.barPercent(steps: 5_500), 50)
+        XCTAssertEqual(push.barPercent(steps: 0), 0)
+        XCTAssertEqual(push.barPercent(steps: -5), 0)
+        XCTAssertEqual(DynamicDailyTarget(tier: .steady, stepGoal: 0, strainLow: 0, strainHigh: 0, title: "")
+            .barPercent(steps: 100), 0)
+    }
 }

@@ -1518,10 +1518,12 @@ struct ActivityCard: View {
                             .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)   // "10,000" never wraps
                             .contentTransition(.numericText())
                             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: steps)
-                        Text("of \(Wording.steps(DashboardWording.stepGoal) ?? "10,000") steps")
+                        // The day's own target (the line below names it), not the Activity score's fixed
+                        // 10,000 reference: one goal for the count, the bar and VoiceOver (issue 23).
+                        Text("of \(Wording.steps(target.stepGoal) ?? "\(target.stepGoal)") steps")
                             .font(DashFont.body).foregroundStyle(Ink.secondary)
                     }
-                    PercentBar(value: min(steps * 100 / DashboardWording.stepGoal, 100), color: Metric.activity, height: 8)
+                    PercentBar(value: target.barPercent(steps: steps), color: Metric.activity, height: 8)
                     Text(UnitFormatting.activityDetails(distanceM: page.distanceM, kcal: page.kcal,
                                                         activeHours: page.activeHours,
                                                         system: UnitSystem.from(raw: unitSystemRaw),
