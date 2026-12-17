@@ -342,6 +342,9 @@ public enum AskRaavu {
         case "improve_sleep":
             return .improveSleep
         default:
+            // A label without its first word ("cold_shower", "last_week"), as the model sometimes replies.
+            if let t = TagKind(rawValue: first) { return .tag(t) }
+            if let p = AskPeriod(rawValue: first) { return .sleep(p) }
             return nil
         }
     }
@@ -415,11 +418,11 @@ public enum AskRaavu {
 
     /// Instructions for wording the facts as an answer.
     public static let wordInstructions = "You answer a person's question about their own sleep tracker in two to "
-        + "four short sentences, speaking to them as you. Use only the facts you are given. Write every number "
+        + "four short sentences, speaking to them as you. Start with the answer itself, not with I. Use only the facts you are given. Write every number "
         + "exactly as it appears in the facts and add no other numbers. Say how things compare only with the "
         + "words the facts use, such as more, less, longer or shorter. Keep any idea from the facts as it is. "
         + "Do not say that one thing brings about another. Do not name any condition and give no health advice. "
-        + "Plain, warm and calm."
+        + "Present an idea as an idea to try, never as something they already did. Plain, warm and calm."
 
     /// The prompt for wording: the question and the facts.
     public static func wordPrompt(question: String, facts: AskFacts) -> String {

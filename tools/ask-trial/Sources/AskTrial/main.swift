@@ -5,9 +5,11 @@
 //    on their own, since the phone falls back to them.
 // 2. Wording: each ready question's facts from the sample nights, worded 5 times each with the phone's
 //    instructions; counts the replies that pass AskCheck.check and the reason codes of the rest.
+// 3. The phone's way: each ready question 4 times, a greedy reply and then up to two sampled ones, keeping
+//    the first that passes; counts the answers that would show worded.
 //
-// Exit status 0 when at least 34 of 40 sort right and at least 16 of 20 worded answers pass, with no reply
-// slower than 15 s; 1 when not; 2 when the model is unavailable. The phone falls back to keywords and plain
+// Exit status 0 when at least 34 of 40 sort right and at least 13 of 16 answers show worded the phone's way,
+// with no reply slower than 15 s and no answer slower than 30 s; 1 when not; 2 when the model is unavailable. The phone falls back to keywords and plain
 // numbers either way, so a failure here means "keep the switch off", not a broken screen.
 import Foundation
 import FoundationModels
@@ -120,7 +122,12 @@ for (question, query) in AskRaavu.readyQuestions {
                 if k == 0 { print("  ok (\(query.label)): \(text)") }
             case .failure(let f):
                 reasons[f.rawValue, default: 0] += 1
-                print("  \(f.rawValue) (\(query.label)): \(reply.prefix(240))")
+                var extra = ""
+                if f == .newWord {
+                    let known = AskCheck.allowedWords.union(facts.lines.flatMap(AskCheck.words))
+                    extra = " [words: \(Set(AskCheck.words(reply)).subtracting(known).sorted().joined(separator: ", "))]"
+                }
+                print("  \(f.rawValue)\(extra) (\(query.label)): \(reply.prefix(400))")
             }
         } catch {
             reasons["declined", default: 0] += 1
@@ -129,6 +136,32 @@ for (question, query) in AskRaavu.readyQuestions {
     }
 }
 print("Wording: \(passed) of \(total) passed. Others: \(reasons). Slowest reply: \(String(format: "%.1f", slowest)) s.")
-let pass = right >= 34 && passed >= 16 && slowest < 15
+
+// The phone's way: a greedy reply, then up to two sampled ones, keeping the first that passes.
+var shown = 0, asked = 0, slowestAnswer = 0.0
+print("== The phone's way: each ready question 4 times, up to 3 tries")
+for (question, query) in AskRaavu.readyQuestions {
+    let facts = AskRaavu.facts(for: query, nights: nights, tags: tags, today: today, lastNightIn: true)
+    let prompt = AskRaavu.wordPrompt(question: question, facts: facts)
+    for _ in 0..<4 {
+        asked += 1
+        let (ok, s) = await timed { () async -> Bool in
+            for attempt in 0..<3 {
+                let session = LanguageModelSession(model: SystemLanguageModel.default,
+                                                   instructions: AskRaavu.wordInstructions)
+                let options = attempt == 0
+                    ? GenerationOptions(sampling: .greedy, maximumResponseTokens: 220)
+                    : GenerationOptions(maximumResponseTokens: 220)
+                guard let reply = try? await session.respond(to: prompt, options: options).content else { return false }
+                if case .success = AskCheck.check(reply, lines: facts.lines) { return true }
+            }
+            return false
+        }
+        slowestAnswer = max(slowestAnswer, s)
+        if ok { shown += 1 }
+    }
+}
+print("Phone's way: \(shown) of \(asked) worded answers shown. Slowest answer: \(String(format: "%.1f", slowestAnswer)) s.")
+let pass = right >= 34 && shown >= 13 && slowest < 15 && slowestAnswer < 30
 print(pass ? "GATE PASSED" : "GATE NOT PASSED")
 exit(pass ? 0 : 1)

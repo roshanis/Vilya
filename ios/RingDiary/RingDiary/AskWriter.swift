@@ -8,7 +8,8 @@ import FoundationModels
 /// Ask Raavu's two small jobs for Apple's on-device model (Apple Intelligence, iOS 26 and later): sort a
 /// typed question into one of `AskRaavu`'s fixed labels, and word the facts as a short answer. The model runs
 /// on the phone; nothing is sent anywhere. Each job is one fresh session, plain text (never guided generation,
-/// which makes refusals more likely), greedy, with a time limit. Every failure returns nil, and the caller
+/// which makes refusals more likely), with a time limit. Sorting is greedy; wording tries greedy first and then up
+/// to two sampled replies, keeping the first that passes `AskCheck`. Every failure returns nil, and the caller
 /// falls back to the fixed keywords and the plain facts (`AskRaavu.match`, `AskFacts.plain`).
 enum AskWriter {
     static let sortSeconds = 12.0
@@ -35,15 +36,22 @@ enum AskWriter {
 #endif
     }
 
+    /// Wording tries: one greedy reply, then sampled ones. The first that passes the check is shown.
+    static let wordTries = 3
+
     /// The worded answer, already through `AskCheck.check`, or nil.
     static func word(question: String, facts: AskFacts) async -> String? {
 #if canImport(FoundationModels)
         guard #available(iOS 26.0, *), available else { return nil }
         let prompt = AskRaavu.wordPrompt(question: question, facts: facts)
-        guard let reply = try? await AppleNoteWriter.withTimeout(wordSeconds, {
-            try await ask(instructions: AskRaavu.wordInstructions, prompt: prompt, tokens: 220)
-        }) else { return nil }
-        return try? AskCheck.check(reply, lines: facts.lines).get()
+        for attempt in 0..<wordTries {
+            guard let reply = try? await AppleNoteWriter.withTimeout(wordSeconds, {
+                try await ask(instructions: AskRaavu.wordInstructions, prompt: prompt, tokens: 220,
+                              greedy: attempt == 0)
+            }) else { return nil }
+            if let shown = try? AskCheck.check(reply, lines: facts.lines).get() { return shown }
+        }
+        return nil
 #else
         return nil
 #endif
@@ -51,9 +59,11 @@ enum AskWriter {
 
 #if canImport(FoundationModels)
     @available(iOS 26.0, *)
-    private static func ask(instructions: String, prompt: String, tokens: Int) async throws -> String {
+    private static func ask(instructions: String, prompt: String, tokens: Int, greedy: Bool = true) async throws -> String {
         let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
-        let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: tokens)
+        let options = greedy
+            ? GenerationOptions(sampling: .greedy, maximumResponseTokens: tokens)
+            : GenerationOptions(maximumResponseTokens: tokens)
         return try await session.respond(to: prompt, options: options).content
     }
 #endif

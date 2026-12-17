@@ -195,6 +195,8 @@ final class AskRaavuTests: XCTestCase {
         XCTAssertEqual(AskRaavu.label(of: "Label: sleep last_week"), nil)
         XCTAssertNil(AskRaavu.label(of: "none"))
         XCTAssertNil(AskRaavu.label(of: "tag pizza"))
+        XCTAssertEqual(AskRaavu.label(of: "cold_shower"), .tag(.coldShower))   // the model left out "tag"
+        XCTAssertEqual(AskRaavu.label(of: "last_week"), .sleep(.lastWeek))
         XCTAssertNil(AskRaavu.label(of: ""))
     }
 
