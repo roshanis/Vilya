@@ -43,7 +43,7 @@ enum AskWriter {
         guard let reply = try? await AppleNoteWriter.withTimeout(wordSeconds, {
             try await ask(instructions: AskRaavu.wordInstructions, prompt: prompt, tokens: 220)
         }) else { return nil }
-        return try? AskCheck.check(reply, lines: facts.lines, question: question).get()
+        return try? AskCheck.check(reply, lines: facts.lines).get()
 #else
         return nil
 #endif

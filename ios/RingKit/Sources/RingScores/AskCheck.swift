@@ -9,31 +9,31 @@ public enum AskCheck {
     }
     /// The longest worded answer shown.
     public static let maxCharacters = 700
-    /// Words an answer may use besides those in the facts and the question: joining words and a calm, plain
-    /// vocabulary about nights. A word outside all three fails the check, as the morning note's own check does
-    /// (`NoteWording.allowedWords`), so the model cannot bring in a word about health the facts do not hold.
+    /// Words an answer may use besides those in the facts: joining words and plain nouns and verbs about
+    /// nights. Words that say which way something went or how it compares (more, less, earlier, later,
+    /// higher, lower, longer, shorter, better, same, different, not, no, after, before and the like) are
+    /// left out on purpose, so they pass only where the facts hold them: an answer cannot turn "less" into
+    /// "more" with a word of its own. A word outside both fails the check, as the morning note's own check
+    /// does (`NoteWording.allowedWords`), so the model cannot bring in a word about health either.
+    /// Not caught: an answer that keeps the facts' own words and numbers but puts two numbers in each
+    /// other's places; "Show the numbers" sits under every worded answer for that reason.
     public static let allowedWords: Set<String> = [
-        "a", "about", "above", "across", "after", "again", "against", "all", "almost", "also", "although", "am",
-        "an", "and", "any", "are", "around", "as", "at", "asleep", "average", "averaged", "bed", "bedtime", "be", "been", "before", "being",
-        "below", "best", "better", "between", "both", "but", "by", "can", "change", "changed", "close", "closer",
-        "come", "compare", "compared", "comparing", "consider", "consistent", "could", "data", "day", "days",
-        "did", "differ", "difference", "different", "do", "does", "each", "earlier", "early", "either", "else",
-        "enough", "even", "evening", "evenings", "every", "few", "fewer", "for", "from", "fully", "generally",
-        "get", "getting", "good", "great", "had", "has", "have", "help", "helps", "here", "higher", "hour",
-        "hours", "how", "however", "i", "idea", "if", "in", "into", "is", "it", "its", "just", "keep", "keeping",
-        "last", "later", "least", "less", "like", "likely", "little", "longer", "look", "looked", "looks", "lower",
-        "m", "h", "bpm", "made", "makes", "many", "may", "maybe", "means", "might", "minute", "minutes", "more",
-        "morning", "mornings", "most", "much", "my", "near", "nearly", "next", "nice", "night", "nights", "no",
-        "not", "noticed", "now", "of", "often", "on", "one", "only", "or", "other", "others", "otherwise", "our",
-        "out", "over", "overall", "past", "pattern", "per", "perhaps", "period", "quite", "rather", "recent",
-        "recently", "recorded", "regular", "rest", "rested", "roughly", "routine", "same", "saw", "see", "seem",
-        "seems", "shorter", "should", "show", "showed", "shows", "similar", "since", "slept", "slightly",
-        "sleep", "sleeping", "so", "some", "somewhat", "steady", "still", "such", "than", "that", "the", "their",
-        "them", "then", "there", "these", "they", "this", "those", "time", "times", "to", "together", "too",
-        "toward", "towards", "try", "trying", "typical", "typically", "under", "up", "usual", "usually", "very",
-        "was", "way", "we", "week", "weekend", "weekends", "weeks", "well", "went", "were", "what", "when",
-        "where", "whether", "which", "while", "with", "within", "woke", "wake", "waking", "worth", "would", "yet", "you", "your", "yours",
-        "s", "t", "re", "ve", "ll", "d",
+        "a", "about", "across", "again", "against", "all", "also", "am", "an", "and", "any", "are", "around", "as",
+        "at", "asleep", "average", "averaged", "bed", "bedtime", "be", "been", "being", "between", "both", "by",
+        "can", "come", "compare", "compared", "comparing", "consider", "could", "data", "day", "days", "did", "do",
+        "does", "each", "either", "else", "evening", "evenings", "every", "few", "for", "from", "fully",
+        "generally", "get", "getting", "had", "has", "have", "help", "helps", "here", "hour", "hours", "how", "i",
+        "idea", "if", "in", "into", "is", "it", "its", "just", "keep", "keeping", "last", "like", "likely",
+        "little", "look", "looked", "looks", "m", "h", "bpm", "made", "makes", "many", "may", "maybe", "means",
+        "might", "minute", "minutes", "morning", "mornings", "my", "next", "night", "nights", "noticed", "now",
+        "of", "often", "on", "one", "or", "other", "others", "our", "out", "overall", "past", "pattern",
+        "per", "perhaps", "period", "recent", "recently", "recorded", "rest", "rested", "roughly", "routine", "saw",
+        "see", "seem", "seems", "should", "show", "showed", "shows", "since", "slept", "sleep", "sleeping", "so",
+        "some", "such", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
+        "time", "times", "to", "together", "try", "trying", "typical", "typically", "usual", "usually", "was",
+        "way", "we", "week", "weekend", "weekends", "weeks", "went", "were", "what", "when", "where", "whether",
+        "which", "while", "with", "within", "woke", "wake", "waking", "worth", "would", "you", "your", "yours", "s",
+        "t", "re", "ve", "ll", "d",
     ]
 
     /// The words of `text`: runs of ASCII letters, lowercased ("you're" gives "you" and "re").
@@ -56,18 +56,19 @@ public enum AskCheck {
         return out
     }
     /// The worded answer, trimmed, when it may be shown: not empty, not too long, every word from the facts
-    /// (`lines`), the `question` or `allowedWords`, at least one number when the facts have one, and every
-    /// number one of the facts' own numbers ("07" and "7" count as the same).
-    public static func check(_ reply: String, lines: [String], question: String = "") -> Result<String, Failure> {
+    /// (`lines`) or `allowedWords`, at least one number when the facts have one, and every number one of the
+    /// facts' own numbers ("07" and "7" count as the same). The question's words are not allowed: "Does
+    /// travel change my sleep?" must not let "travel changed your sleep" through.
+    public static func check(_ reply: String, lines: [String]) -> Result<String, Failure> {
         let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .failure(.empty) }
         guard text.count <= maxCharacters else { return .failure(.tooLong) }
-        let known = allowedWords.union(lines.flatMap(words)).union(words(question))
-        if words(text).contains(where: { !known.contains($0) }) { return .failure(.newWord) }
         let allowed = Set(lines.flatMap(numbers).map(plain))
         let found = numbers(text)
         guard found.allSatisfy({ allowed.contains(plain($0)) }) else { return .failure(.newNumber) }
         if !allowed.isEmpty && found.isEmpty { return .failure(.noNumber) }
+        let known = allowedWords.union(lines.flatMap(words))
+        if words(text).contains(where: { !known.contains($0) }) { return .failure(.newWord) }
         return .success(text)
     }
     /// A run of digits without its leading zeros ("07" -> "7", "0" stays "0").

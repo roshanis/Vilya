@@ -114,7 +114,7 @@ for (question, query) in AskRaavu.readyQuestions {
                 return try await session.respond(to: prompt, options: GenerationOptions(maximumResponseTokens: 220)).content
             }
             slowest = max(slowest, s)
-            switch AskCheck.check(reply, lines: facts.lines, question: question) {
+            switch AskCheck.check(reply, lines: facts.lines) {
             case .success(let text):
                 passed += 1
                 if k == 0 { print("  ok (\(query.label)): \(text)") }

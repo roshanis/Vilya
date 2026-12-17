@@ -11,8 +11,8 @@ final class AskCheckTests: XCTestCase {
     ]
 
     func testACopiedAnswerPasses() {
-        let reply = "  Last week you slept 6 h 52 m on average over 6 nights, from Mon 7 Dec to Sun 13 Dec.\n"
-        // "average", "time", "asleep" and the days come from the facts; "slept" and "on" from the list.
+        let reply = "  Last week you slept 6 h 52 m on average across 6 nights, from Mon 7 Dec to Sun 13 Dec.\n"
+        // "average", "asleep" and the days come from the facts; "slept" and "on" from the list.
         XCTAssertEqual(AskCheck.check(reply, lines: lines), .success(reply.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
@@ -34,23 +34,40 @@ final class AskCheckTests: XCTestCase {
         }
     }
 
-    func testWordsFromTheFactsAndTheQuestionMayBeUsed() {
+    func testWordsFromTheFactsMayBeUsed() {
         let facts = ["Days differ for many reasons, so 7 nights do not show what a tag does."]
-        XCTAssertEqual(AskCheck.check("Days differ for many reasons, so 7 nights do not show what a tag does.",
-                                      lines: facts), .success("Days differ for many reasons, so 7 nights do not show what a tag does."))
-        XCTAssertEqual(AskCheck.check("After travel, 7 nights look similar.", lines: facts),
+        let copy = "Days differ for many reasons, so 7 nights do not show what a tag does."
+        XCTAssertEqual(AskCheck.check(copy, lines: facts), .success(copy))
+        // A word only the question holds is not enough.
+        XCTAssertEqual(AskCheck.check("Travel changed 7 nights.", lines: facts), .failure(.newWord))
+    }
+
+    /// A reply that turns the facts' direction round fails: the direction words pass only from the facts.
+    func testAReversedReplyFails() {
+        let facts = ["Last week: 7 nights recorded.",
+                     "Your usual over your other 23 nights: 7 h asleep, so 30 m less sleep than usual."]
+        XCTAssertEqual(AskCheck.check("Last week you slept 30 m less than usual over 7 nights.", lines: facts),
+                       .success("Last week you slept 30 m less than usual over 7 nights."))
+        for reply in ["Last week you slept 30 m more than usual over 7 nights.",
+                      "Last week you slept 30 m longer than usual.",
+                      "Last week was 30 m better than your 7 h usual.",
+                      "Last week was not 30 m less than your 7 h usual.",
+                      "Your 7 nights went up by 30 m."] {
+            XCTAssertEqual(AskCheck.check(reply, lines: facts), .failure(.newWord), reply)
+        }
+        let shorter = ["Time in bed was shorter on the 10 nights after: 7 h 01 m, against 7 h 59 m on 20 other nights."]
+        XCTAssertEqual(AskCheck.check("Time in bed was longer on the 10 nights after: 7 h 59 m.", lines: shorter),
                        .failure(.newWord))
-        XCTAssertEqual(AskCheck.check("After travel, 7 nights look similar.", lines: facts,
-                                      question: "Does travel change my sleep?"),
-                       .success("After travel, 7 nights look similar."))
+        XCTAssertEqual(AskCheck.check("Time in bed was about the same on 10 nights.", lines: shorter),
+                       .failure(.newWord))
     }
 
     func testEmptyLongAndNumberlessFail() {
         XCTAssertEqual(AskCheck.check(" \n", lines: lines), .failure(.empty))
         XCTAssertEqual(AskCheck.check(String(repeating: "6 ", count: 400), lines: lines), .failure(.tooLong))
-        XCTAssertEqual(AskCheck.check("You slept well.", lines: lines), .failure(.noNumber))
-        XCTAssertEqual(AskCheck.check("You slept well.", lines: ["No nights were recorded."]),
-                       .success("You slept well."))
+        XCTAssertEqual(AskCheck.check("You slept.", lines: lines), .failure(.noNumber))
+        XCTAssertEqual(AskCheck.check("No nights were recorded.", lines: ["No nights were recorded."]),
+                       .success("No nights were recorded."))
     }
 
     func testThePlainFactsAlwaysPass() {

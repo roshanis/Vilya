@@ -5,7 +5,7 @@ import Foundation
 // for it from the last 30 days on this phone (`facts`). Apple Intelligence, when the person turns it on, does
 // two small jobs in the app: it sorts a typed question into one of the fixed labels (`label(of:)` reads its
 // reply), and it words the facts as a short answer, shown only when it passes RingKit's `AskCheck` (every
-// number one of the facts' own, every word from the facts, the question or a fixed list). Without it, or when it declines, is slow
+// number one of the facts' own, every word from the facts or a fixed list). Without it, or when it declines, is slow
 // or fails the check, typed questions go through `match` (fixed keywords) and the answer is the facts
 // themselves. Nothing leaves the phone. It changes no score and no data.
 
@@ -416,7 +416,8 @@ public enum AskRaavu {
     /// Instructions for wording the facts as an answer.
     public static let wordInstructions = "You answer a person's question about their own sleep tracker in two to "
         + "four short sentences, speaking to them as you. Use only the facts you are given. Write every number "
-        + "exactly as it appears in the facts and add no other numbers. Keep any idea from the facts as it is. "
+        + "exactly as it appears in the facts and add no other numbers. Say how things compare only with the "
+        + "words the facts use, such as more, less, longer or shorter. Keep any idea from the facts as it is. "
         + "Do not say that one thing brings about another. Do not name any condition and give no health advice. "
         + "Plain, warm and calm."
 
