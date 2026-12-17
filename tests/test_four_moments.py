@@ -135,11 +135,10 @@ def test_codex_review_fixes_on_pr_162():
     assert "page.steps ?? 0" not in cards
     day = _body(cards, "struct YourDayCard")
     assert "if stepsReadAt == nil {" in day and "TodayMoment.noStepsYet" in day
-    # 4. The chart draws each total at the end of its hour and VoiceOver reads the same cutoff.
-    chart = _body(cards, "struct PaceChart")
-    assert "TodayMoment.chartPoints(usual)" in chart and "TodayMoment.chartPoints(today)" in chart
-    assert ".accessibilityValue(TodayMoment.chartSummary(today: today, usual: usual))" in chart
-    assert "usual[h]" not in chart and "item.offset" not in chart
+    # 4. The chart (now the day ribbon) ends at the last hour read and VoiceOver reads the same cutoff.
+    chart = _body(cards, "struct DayRibbon")
+    assert "TodayMoment.ribbonPoints(ribbon.today, throughHour: ribbon.throughHour)" in chart
+    assert ".accessibilityValue(TodayMoment.ribbonSummary(ribbon))" in chart
     # 5. "Back to Good night" sits on the numbers page, in the phone's own appearance: adaptive ink over the
     #    band, 4.5:1 or more in light and in dark, and never the night page's fixed amber.
     back = _body(cards, "struct BackToNightButton")
@@ -214,3 +213,26 @@ def test_the_afternoon_starts_at_eleven_in_the_rule_and_in_the_docs():
     assert "- **Day**: from 11:00 to 18:00." in scores
     assert "wake-up time to 11:00" in (HERE / "docs/IPHONE.md").read_text()
     assert "Morning ends at 11:00 on Today" in (HERE / "CHANGELOG.md").read_text().split("## 0.4.1")[0]
+
+
+def test_the_afternoon_steps_card_draws_the_day_ribbon():
+    """The owner picked "option 6", the day ribbon (after Minard), over a copy of another app's chart:
+    today's steps hour by hour above a middle line, the person's own usual day below it."""
+    cards = _code(APP / "MomentCards.swift")
+    steps = _body(cards, "struct StepsNowCard")
+    assert "TodayMoment.usualHourly(todayISO: page.iso, history: history)" in steps
+    assert "DayRibbon(ribbon: ribbon, caption: TodayMoment.trackLine(projected: pace.projectedTotal))" in steps
+    assert "PaceChart" not in cards
+    ribbon = _body(cards, "struct DayRibbon")
+    # Today above the line, the usual below it, on one shared scale.
+    assert 'yStart: .value("Steps", 0.0), yEnd: .value("Steps", Double(p.steps))' in ribbon
+    assert 'yStart: .value("Steps", -Double(p.steps)), yEnd: .value("Steps", 0.0)' in ribbon
+    assert ".chartYScale(domain: -top...top)" in ribbon
+    # Never colour alone: each half has an edge line and a word in the key.
+    assert ".foregroundStyle(Metric.activityInk)" in ribbon and '"Today, above"' in ribbon
+    assert '"Your usual, below"' in ribbon
+    # One VoiceOver element with the whole sentence.
+    assert ".accessibilityElement(children: .ignore)" in ribbon
+    core = (HERE / "ios" / "RingDiaryCore" / "Sources" / "RingDiaryCore" / "TodayMoment.swift").read_text()
+    for gone in ("chartPoints", "chartSummary", "usualCumulative"):
+        assert gone not in core and gone not in cards

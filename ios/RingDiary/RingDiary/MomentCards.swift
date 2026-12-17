@@ -108,9 +108,9 @@ struct StepsNowCard: View {
                     MomentPill(text: usual)
                 }
                 if let hourly = page.hourly, let history = page.stepHistory,
-                   let usual = TodayMoment.usualCumulative(todayISO: page.iso, history: history) {
-                    PaceChart(today: TodayMoment.cumulative(hourly, throughHour: pace.throughHour), usual: usual,
-                              caption: TodayMoment.trackLine(projected: pace.projectedTotal))
+                   let usual = TodayMoment.usualHourly(todayISO: page.iso, history: history),
+                   let ribbon = TodayMoment.ribbon(todayHourly: hourly, usualHourly: usual, throughHour: pace.throughHour) {
+                    DayRibbon(ribbon: ribbon, caption: TodayMoment.trackLine(projected: pace.projectedTotal))
                 } else {
                     Text(TodayMoment.trackLine(projected: pace.projectedTotal))
                         .font(DashFont.caption).foregroundStyle(Ink.secondary)
@@ -133,46 +133,104 @@ struct StepsNowCard: View {
     }
 }
 
-/// Today's running step total (a line, up to the last hour read) over the person's usual day (a soft area
-/// with a dotted edge), 06:00 to 22:00, with the line under it that says where the day is heading.
-struct PaceChart: View {
-    let today: [Int]
-    let usual: [Int]
+/// The day ribbon (after Minard's map of the march on Moscow, where the band's width is the army): one band
+/// from 06:00 to 22:00 whose thickness is the steps in each hour. Today runs above the middle line, up to the
+/// last whole hour read; the person's usual day runs below it to 22:00, so the hours still to come show what
+/// usually follows. Both halves share one scale. Each half has an edge line in a darker ink and a word in the
+/// key above, so it never relies on colour alone (Plain, Increase Contrast). At most two labels: today's
+/// biggest hour when it beat the usual, and the usual's busiest hour still ahead.
+struct DayRibbon: View {
+    let ribbon: TodayMoment.Ribbon
     let caption: String
 
     var body: some View {
+        let top = Double(max(ribbon.scale, 1)) * 1.3
+        let mine = TodayMoment.ribbonPoints(ribbon.today, throughHour: ribbon.throughHour)
+        let usual = TodayMoment.ribbonPoints(ribbon.usual, throughHour: TodayMoment.ribbonHours.upperBound)
         VStack(spacing: Space.s) {
-        Chart {
-            // Each total sits at the end of its hour (TodayMoment.chartPoints): the steps through 13:59 at 14.
-            ForEach(TodayMoment.chartPoints(usual), id: \.hour) { point in
-                AreaMark(x: .value("Hour", point.hour), y: .value("Usual", point.total))
-                    .foregroundStyle(Ink.secondary.opacity(0.12))
-                LineMark(x: .value("Hour", point.hour), y: .value("Usual", point.total), series: .value("Kind", "usual line"))
+            HStack(spacing: Space.m) {
+                RibbonKey(text: "Today, above", fill: Metric.activity, edge: Metric.activityInk)
+                RibbonKey(text: "Your usual, below", fill: Ink.secondary.opacity(0.3), edge: Ink.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityHidden(true)
+            Chart {
+                ForEach(usual, id: \.x) { p in
+                    AreaMark(x: .value("Hour", p.x), yStart: .value("Steps", -Double(p.steps)), yEnd: .value("Steps", 0.0),
+                             series: .value("Kind", "usual"))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(Ink.secondary.opacity(0.3))
+                    LineMark(x: .value("Hour", p.x), y: .value("Steps", -Double(p.steps)), series: .value("Kind", "usual edge"))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(Ink.secondary)
+                        .lineStyle(StrokeStyle(lineWidth: 1))
+                }
+                ForEach(mine, id: \.x) { p in
+                    AreaMark(x: .value("Hour", p.x), yStart: .value("Steps", 0.0), yEnd: .value("Steps", Double(p.steps)),
+                             series: .value("Kind", "today"))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(Metric.activity)
+                    LineMark(x: .value("Hour", p.x), y: .value("Steps", Double(p.steps)), series: .value("Kind", "today edge"))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(Metric.activityInk)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5))
+                }
+                RuleMark(y: .value("Middle", 0.0))
+                    .foregroundStyle(Ink.secondary.opacity(0.5))
+                    .lineStyle(StrokeStyle(lineWidth: 0.5))
+                RuleMark(x: .value("Now", Double(ribbon.throughHour + 1)))
                     .foregroundStyle(Ink.secondary)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                if let h = ribbon.todayPeak, let label = TodayMoment.ribbonPeakLabel(ribbon) {
+                    PointMark(x: .value("Hour", Double(h) + 0.5), y: .value("Steps", Double(ribbon.today[h])))
+                        .symbolSize(0)
+                        .annotation(position: .top, spacing: 2) {
+                            Text(label).font(DashFont.caption.weight(.semibold)).foregroundStyle(Metric.activityInk)
+                        }
+                }
+                if let h = ribbon.usualPeakAhead, let label = TodayMoment.ribbonAheadLabel(ribbon) {
+                    PointMark(x: .value("Hour", Double(h) + 0.5), y: .value("Steps", -Double(ribbon.usual[h])))
+                        .symbolSize(0)
+                        .annotation(position: .bottom, spacing: 2) {
+                            Text(label).font(DashFont.caption).foregroundStyle(Ink.secondary)
+                        }
+                }
             }
-            let mine = TodayMoment.chartPoints(today)
-            ForEach(mine, id: \.hour) { point in
-                LineMark(x: .value("Hour", point.hour), y: .value("Today", point.total), series: .value("Kind", "today"))
-                    .foregroundStyle(Metric.activity)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .chartXScale(domain: Double(TodayMoment.ribbonHours.lowerBound)...Double(TodayMoment.ribbonHours.upperBound + 1))
+            .chartYScale(domain: -top...top)
+            .chartXAxis {
+                // Each hour's label centred under its mark (the default sits to its right and drops the 22 at the
+                // edge); the last one ends at the edge.
+                AxisMarks(values: [6.0, 10.0, 14.0, 18.0, 22.0]) { v in
+                    let h = v.as(Double.self) ?? 0
+                    AxisValueLabel(anchor: h >= 22 ? .topTrailing : h <= 6 ? .topLeading : .top,
+                                   collisionResolution: .disabled) {
+                        Text(String(format: "%02d", Int(h)))
+                    }
+                }
             }
-            if let last = mine.last {
-                PointMark(x: .value("Hour", last.hour), y: .value("Today", last.total))
-                    .foregroundStyle(Metric.activity)
-            }
+            .chartYAxis(.hidden)
+            .frame(height: 170)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Steps today hour by hour against your usual day")
+            .accessibilityValue(TodayMoment.ribbonSummary(ribbon))
+            ChartCaption(caption)
         }
-        .chartXScale(domain: TodayMoment.chartHours.lowerBound...TodayMoment.chartHours.upperBound)
-        .chartXAxis {
-            AxisMarks(values: [6, 10, 14, 18, 22]) { v in
-                AxisValueLabel { if let h = v.as(Int.self) { Text(String(format: "%02d", h)) } }
-            }
-        }
-        .chartYAxis(.hidden)
-        .frame(height: 120)
-        .accessibilityLabel("Steps today against your usual day")
-        .accessibilityValue(TodayMoment.chartSummary(today: today, usual: usual))
-        ChartCaption(caption)
+    }
+}
+
+/// One entry in the ribbon's key: a small swatch with its edge, and the words that say which half is which.
+private struct RibbonKey: View {
+    let text: String
+    let fill: Color
+    let edge: Color
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            RoundedRectangle(cornerRadius: 2).fill(fill)
+                .overlay(RoundedRectangle(cornerRadius: 2).stroke(edge, lineWidth: 1))
+                .frame(width: 14, height: 8)
+            Text(text).font(DashFont.caption).foregroundStyle(Ink.secondary)
         }
     }
 }
