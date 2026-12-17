@@ -199,8 +199,14 @@ struct DayRibbon: View {
             .chartXScale(domain: Double(TodayMoment.ribbonHours.lowerBound)...Double(TodayMoment.ribbonHours.upperBound + 1))
             .chartYScale(domain: -top...top)
             .chartXAxis {
+                // Each hour's label centred under its mark (the default sits to its right and drops the 22 at the
+                // edge); the last one ends at the edge.
                 AxisMarks(values: [6.0, 10.0, 14.0, 18.0, 22.0]) { v in
-                    AxisValueLabel { if let h = v.as(Double.self) { Text(String(format: "%02d", Int(h))) } }
+                    let h = v.as(Double.self) ?? 0
+                    AxisValueLabel(anchor: h >= 22 ? .topTrailing : h <= 6 ? .topLeading : .top,
+                                   collisionResolution: .disabled) {
+                        Text(String(format: "%02d", Int(h)))
+                    }
                 }
             }
             .chartYAxis(.hidden)
