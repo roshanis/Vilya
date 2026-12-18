@@ -110,14 +110,17 @@ public enum AskRaavu {
     public static let windowDays = TagComparison.windowDays
 
     /// The usable nights of the last `windowDays` days up to `today` (the one ending today only once last
-    /// night is in), by day number.
+    /// night is in), by day number: some time asleep, no more of it than time in bed, and a usual length.
     static func usable(_ nights: [AskNight], today: String, lastNightIn: Bool) -> [Int: AskNight] {
         guard let t = IsoDay.days(today) else { return [:] }
         let window = (t - windowDays + 1)...(lastNightIn ? t : t - 1)
         var out: [Int: AskNight] = [:]
         for n in nights {
+            // More time asleep than in bed is a damaged night (the ring's stages can add up to more than its
+            // length; the store keeps such nights up to twice their length plus an hour): left out, so no
+            // answer reads "9 h asleep out of 6 h in bed" (finding 4 in docs/CHAOS.md).
             guard let d = IsoDay.days(n.day), window.contains(d), let a = n.asleepMinutes, a > 0,
-                  let b = n.inBedMinutes, nightMinutes.contains(b) else { continue }
+                  let b = n.inBedMinutes, nightMinutes.contains(b), a <= b else { continue }
             out[d] = n
         }
         return out

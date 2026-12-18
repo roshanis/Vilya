@@ -4,6 +4,15 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Fixed
+
+- Ask Raavu no longer shows a worded answer that carries a word in another script or alphabet ("бессонница", "失眠", a word in Malayalam, full-width "ｉｎｓｏｍｎｉａ") or a picture such as 💊 that the facts do not hold. The check read only ASCII letters as words, so such words passed. A word or symbol outside ASCII now passes only when the facts hold it whole (a month in the phone's language), otherwise the plain facts show (`AskCheck.otherWords`, `AskCheck.symbols`). Found by the chaos loop's third round (docs/CHAOS.md finding 3). Tests: `AskCheckChaosTests`.
+- Ask Raavu leaves out a night with more time asleep than in bed, so an answer never reads "9 h asleep, out of 6 h in bed". Such a night stays saved; other screens are unchanged (finding 4). Test: `AskRibbonChaosTests.test_finding4_aNightLongerAsleepThanInBedIsLeftOut`.
+
+### Added
+
+- Chaos loop round 3 (docs/CHAOS.md, rules C8 to C11): the sync loop now runs every kind of sync the phone runs (full, today-only, today and yesterday, steps only) and checks the 0.5.0 progress count (never goes back, "today stored" once and only in a full pull, Today shown early only with today's whole steps); new seeded loops attack Ask Raavu's answer check (`AskCheckChaosTests`), Ask Raavu's facts and the day ribbon (`AskRibbonChaosTests`). Tests only; no app change beyond the two fixes above.
+
 ## 0.5.0 - 2026-12-17
 
 The sixth tagged release: Ask Raavu, the day ribbon, stronger moment colours with the afternoon from 11:00, and a morning sync that shows last night sooner. App version 0.5.0 (`MARKETING_VERSION`).
