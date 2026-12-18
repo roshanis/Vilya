@@ -102,3 +102,11 @@ After the fixes, runs of 40 rounds (seed 20261215), 400 rounds (seed 7) and 2,00
 2,440 rounds in all, each with 2 to 6 troubled syncs, then 300 rounds (seed 11) and 2,000 rounds
 (seed 2026) with round 2's nonsense added, found nothing else: no lost reading, no
 damaged file, no hung sync, no clock set after an incomplete pull and no broken Today.
+
+Round 3 (2026-12-18, after findings 3 and 4 were fixed): the sync loop with every kind of sync and C8,
+40 rounds (seed 20261215) and 1,000 rounds (seed 2026); the answer check, 2,000 answers (seed 20261218)
+and 20,000 (seed 99); Ask's facts and the ribbon, 1,000 and 10,000 sets of nights, 4,000 and 40,000
+ribbons. Nothing else broke: the progress count never went back, Today was never shown early without
+today's whole steps, and the ribbon held every rule. Also checked once outside the tests: 20,000 sets of
+Ask facts in eight locales, each copied whole as the answer, all pass the check (so the fix never hides a
+plain copy of the facts).
