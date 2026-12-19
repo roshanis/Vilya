@@ -109,15 +109,29 @@ public enum AskRaavu {
     /// Days the answers look back over, today included.
     public static let windowDays = TagComparison.windowDays
 
+    /// The nights every answer may use: a night with more time asleep than in bed is damaged (the ring's
+    /// stages can add up to more than its length; the store keeps such nights up to twice their length plus
+    /// an hour) and is left out of every answer, the sleep figures, the Daily tag comparisons and the ideas
+    /// alike, so none reads "9 h asleep out of 6 h in bed" or rests on such nights (finding 4 in
+    /// docs/CHAOS.md). A night with time in bed but no time asleep is kept: the tag comparisons use its
+    /// time in bed.
+    static func consistent(_ nights: [AskNight]) -> [AskNight] {
+        nights.filter { n in
+            guard let a = n.asleepMinutes, let b = n.inBedMinutes else { return true }
+            return a <= b
+        }
+    }
+
     /// The usable nights of the last `windowDays` days up to `today` (the one ending today only once last
-    /// night is in), by day number.
+    /// night is in), by day number: some time asleep, no more of it than time in bed, and a usual length.
     static func usable(_ nights: [AskNight], today: String, lastNightIn: Bool) -> [Int: AskNight] {
         guard let t = IsoDay.days(today) else { return [:] }
         let window = (t - windowDays + 1)...(lastNightIn ? t : t - 1)
         var out: [Int: AskNight] = [:]
         for n in nights {
+            // `a <= b` again here, for callers that skip `consistent` (finding 4 in docs/CHAOS.md).
             guard let d = IsoDay.days(n.day), window.contains(d), let a = n.asleepMinutes, a > 0,
-                  let b = n.inBedMinutes, nightMinutes.contains(b) else { continue }
+                  let b = n.inBedMinutes, nightMinutes.contains(b), a <= b else { continue }
             out[d] = n
         }
         return out
@@ -176,6 +190,7 @@ public enum AskRaavu {
     /// The facts that answer `query` from `nights` (the trend days) and `tags`.
     public static func facts(for query: AskQuery, nights: [AskNight], tags: DayTagLog, today: String,
                              lastNightIn: Bool, locale: Locale = .current) -> AskFacts {
+        let nights = consistent(nights)
         switch query.topic {
         case .sleep:
             return sleepFacts(query.period ?? .last7Days, nights: nights, today: today, lastNightIn: lastNightIn,
@@ -245,8 +260,16 @@ public enum AskRaavu {
         let have = progress.tags.first(where: { $0.0 == tag })?.1 ?? 0
         let other = progress.days - have
         var lines: [String] = []
-        lines.append(have == 0
+        // Days the tag was tapped in the period, whether or not a usable night follows: "not tagged" is said
+        // only when there are none. Tapped days whose nights are missing or left out (a damaged night,
+        // finding 4) get their own sentence (Codex's review).
+        let tapped = IsoDay.days(today).map { t in
+            ((t - windowDays)...t).filter { IsoDay.iso($0).map { tags.tags(on: $0).contains(tag) } ?? false }.count
+        } ?? 0
+        lines.append(have == 0 && tapped == 0
                      ? "You have not tagged \(tag.label) on any day of the last \(windowDays) days yet."
+                     : have == 0
+                     ? "No \(tag.label) days have a usable night afterward in the last \(windowDays) days."
                      : "You have tagged \(tag.label) on \(have) \(have == 1 ? "day" : "days") with a night after "
                         + "it in the last \(windowDays) days.")
         lines.append("A comparison starts once \(tag.label) has \(TagComparison.minTagged) such days and there are "
@@ -315,7 +338,7 @@ public enum AskRaavu {
             }
         }
         if lines.isEmpty {
-            lines.append("Your last \(all.count) nights look steady: an average of "
+            lines.append("Your \(all.count) usable nights in the last \(windowDays) days look steady: an average of "
                          + DashboardWording.shortDuration(avg) + " asleep, with regular bedtimes.")
             lines.append(AskTips.steady)
         }

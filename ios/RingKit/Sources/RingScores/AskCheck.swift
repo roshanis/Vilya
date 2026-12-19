@@ -48,6 +48,46 @@ public enum AskCheck {
         return out
     }
 
+    /// The words of `text` with a letter outside ASCII in them, whole and lowercased: runs of letters and
+    /// marks of any script ("Dernière" gives "dernière", "ഉറക്കം" one word). ASCII-only words are `words`'.
+    public static func otherWords(_ text: String) -> [String] {
+        var out: [String] = [], run = "", other = false
+        func end() {
+            if other { out.append(run.lowercased()) }
+            run = ""; other = false
+        }
+        for ch in text {
+            let mark = ch.unicodeScalars.first.map {
+                [.nonspacingMark, .spacingMark, .enclosingMark].contains($0.properties.generalCategory)
+            } ?? false
+            if ch.isLetter || mark {
+                run.append(ch)
+                if !ch.isASCII { other = true }
+            } else {
+                end()
+            }
+        }
+        end()
+        return out
+    }
+
+    /// The characters of `text` outside ASCII that are pictures or symbols ("💊", "⚠️", "→"): any with an
+    /// emoji look (an emoji, or a mark such as "‼️", "⁉️" or "#️⃣" drawn as one with U+FE0F or the keycap
+    /// U+20E3), and any other that is no letter, digit, white space, punctuation ("’", "–", "…") or lone
+    /// mark or format character.
+    public static func symbols(_ text: String) -> [Character] {
+        text.filter { ch in
+            guard !ch.isASCII else { return false }
+            if ch.unicodeScalars.contains(where: {
+                $0.properties.isEmojiPresentation || $0.value == 0xFE0F || $0.value == 0x20E3
+            }) { return true }
+            if ch.isLetter || ch.isNumber || ch.isWhitespace || ch.isPunctuation { return false }
+            return !ch.unicodeScalars.allSatisfy {
+                [.nonspacingMark, .spacingMark, .enclosingMark, .format].contains($0.properties.generalCategory)
+            }
+        }
+    }
+
     /// Every run of ASCII digits in `text`.
     public static func numbers(_ text: String) -> [String] {
         var out: [String] = [], run = ""
@@ -124,7 +164,8 @@ public enum AskCheck {
     /// The worded answer, trimmed, when it may be shown: not empty, not too long, every number one of the
     /// facts' own quantities ("07" and "7" count as the same; "6.52" is not "6" and "52"; no digits from
     /// other scripts), each with the same unit, or none, as somewhere in the facts, at least one number when the facts have one,
-    /// every word from the facts (`lines`) or `allowedWords`, and no negation outside a fact sentence copied
+    /// every word from the facts (`lines`) or `allowedWords` (a word with a letter outside ASCII, or a
+    /// picture or symbol, only when the facts hold it whole), and no negation outside a fact sentence copied
     /// whole. The question's words are not allowed: "Does
     /// travel change my sleep?" must not let "travel changed your sleep" through.
     public static func check(_ reply: String, lines: [String]) -> Result<String, Failure> {
@@ -146,6 +187,12 @@ public enum AskCheck {
         if found.contains(where: { !pairs.contains(key($0)) }) { return .failure(.wrongUnit) }
         let known = allowedWords.union(lines.flatMap(words))
         if words(text).contains(where: { !known.contains($0) }) { return .failure(.newWord) }
+        // `words` reads ASCII letters only, so a word in another script ("бессонница", "失眠") or alphabet
+        // ("ｉｎｓｏｍｎｉａ") and a picture ("💊") pass only when the facts hold them whole (a month in the
+        // phone's own language). Finding 3 in docs/CHAOS.md.
+        let factOther = Set(lines.flatMap(otherWords)), factSymbols = Set(lines.flatMap(symbols))
+        if otherWords(text).contains(where: { !factOther.contains($0) }) { return .failure(.newWord) }
+        if symbols(text).contains(where: { !factSymbols.contains($0) }) { return .failure(.newWord) }
         // Negations only inside a fact sentence copied whole.
         var rest = flat(text)
         let sentences = lines.flatMap { $0.split(separator: ".", omittingEmptySubsequences: true) }

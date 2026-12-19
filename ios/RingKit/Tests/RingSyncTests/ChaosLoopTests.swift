@@ -14,7 +14,11 @@
 //   C5  ring safety: settings are never written, and the clock is set only after every history read
 //       came back whole (promise R2);
 //   C6  the Today screen's numbers can always be worked out: no error, every score 0 to 100 or blank;
-//   C7  it heals: one plain sync after the trouble leaves exactly what a never-troubled phone has.
+//   C7  it heals: one plain sync after the trouble leaves exactly what a never-troubled phone has;
+//   C8  the sync's progress never goes back, and Today is shown early (0.5.0) only with today's steps whole.
+//
+// Each troubled sync is one of the phone's kinds: the morning's full pull, a today-only sync (with or
+// without yesterday's steps, or reading last night again) or a steps-only read.
 //
 // CHAOS_ROUNDS and CHAOS_SEED (environment) run a longer or different loop; the defaults keep CI quick.
 import Foundation
@@ -163,6 +167,8 @@ struct ChaosTrouble {
     var restartFirst = false
     /// The ring cannot be reached at all.
     var unreachable = false
+    /// Which kind of sync the phone runs.
+    var options = SyncOptions()
 
     var names: [String] {
         var out = faults.map { "\($0.fault)" }
@@ -170,6 +176,12 @@ struct ChaosTrouble {
         if killAtWrite != nil { out.append("killed") }
         if restartFirst { out.append("restart") }
         if unreachable { out.append("unreachable") }
+        switch options.scope {
+        case .full: break
+        case .todayOnly: out.append(options.rereadNight ? "todayOnly+night" : "todayOnly")
+        case .todayAndYesterday: out.append("todayAndYesterday")
+        case .steps(let y): out.append(y ? "steps+yesterday" : "steps")
+        }
         return out.isEmpty ? ["none"] : out
     }
 
@@ -184,6 +196,13 @@ struct ChaosTrouble {
 
     static func pick(_ rng: inout SeededGenerator) -> ChaosTrouble {
         var t = ChaosTrouble()
+        switch rng.next() % 10 {
+        case 0, 1: t.options = SyncOptions(scope: .todayOnly)
+        case 2: t.options = SyncOptions(scope: .todayOnly, rereadNight: true)
+        case 3: t.options = SyncOptions(scope: .todayAndYesterday)
+        case 4: t.options = .stepsOnly(yesterday: rng.next() % 2 == 0)
+        default: break
+        }
         let roll = rng.next() % 10
         if roll == 0 { return t }                   // a quiet sync now and then
         if roll == 1 { t.unreachable = true; return t }
@@ -226,11 +245,11 @@ final class ChaosWorld {
         try history.database.enableWAL()
     }
 
-    func engine() -> SyncEngine {
+    func engine(onProgress: (@Sendable (SyncProgress) -> Void)? = nil) -> SyncEngine {
         let clock = fake.clock
         return SyncEngine(link: fake, history: history, buildMode: .owner, settingsWrites: false,
                           markerMode: { .owner }, wallNow: { SyncFixture.wall(after: clock.elapsed) },
-                          clock: clock, timeouts: SyncFixture.timeouts)
+                          clock: clock, timeouts: SyncFixture.timeouts, onProgress: onProgress)
     }
 
     func plainSync() async -> SyncResult {
@@ -254,7 +273,8 @@ final class ChaosWorld {
         for (command, fault) in trouble.faults {
             fake.script(command, ChaosWorld.replies(for: command, fault: fault, rng: &rng))
         }
-        let engine = self.engine()
+        let progress = ChaosProgress(history: history)
+        let engine = self.engine(onProgress: progress.record)
         let kills = KillBox()
         let fakeRef = fake
         let dbPath = path
@@ -265,7 +285,7 @@ final class ChaosWorld {
             if n == trouble.killAtWrite { kills.copy(dbPath: dbPath, into: killDir) }
         }
         let started = fake.clock.elapsed
-        let result = await engine.run()
+        let result = await engine.run(trouble.options)
         fake.onWrite = nil
         // Scripts the sync never reached stay with the fake; a later sync meets them (more trouble).
 
@@ -282,6 +302,8 @@ final class ChaosWorld {
         if historyFailed {
             XCTAssertFalse(written.contains(where: isSetTime), "\(context): clock set after an incomplete pull")
         }
+        // C8: the progress the screen shows.
+        progress.check(result: result, options: trouble.options, context: context)
         // C1, C2, C3, C6 on the live file.
         try checkEveryRule(reference: reference, healed: false, context: context, before: before)
         // C1, C3 on what a killed app leaves behind: the next launch opens it.
@@ -467,6 +489,54 @@ extension RingCommand {
         case .hrv: return RingCommandID.hrv
         case .stress: return RingCommandID.stress
         default: return 0x7F
+        }
+    }
+}
+
+/// Every progress report of one sync, and what the database held when the engine said Today may be shown early.
+final class ChaosProgress: @unchecked Sendable {
+    private let lock = NSLock()
+    private let history: RingHistory
+    private(set) var reports: [SyncProgress] = []
+    /// Today's steps rows in the database at the report that let the app show Today early.
+    private(set) var stepsAtEarlyShow: Set<ChaosState.Sample>?
+
+    init(history: RingHistory) { self.history = history }
+
+    /// Called by the engine on its own actor, in the middle of the sync (as the app's progress closure is).
+    func record(_ p: SyncProgress) {
+        lock.lock(); defer { lock.unlock() }
+        reports.append(p)
+        if p.showsTodayEarly, stepsAtEarlyShow == nil { stepsAtEarlyShow = todaysSteps() }
+    }
+
+    private func todaysSteps() -> Set<ChaosState.Sample> {
+        let rows = (try? history.database.connection.query(
+            "SELECT kind, ts, value FROM samples WHERE kind = 'steps' AND substr(ts, 1, 10) = ?",
+            [.text(SyncFixture.today.iso)])) ?? []
+        return Set(rows.map { ChaosState.Sample(kind: $0[0].string ?? "", ts: $0[1].string ?? "", value: $0[2].double ?? .nan) })
+    }
+
+    /// C8: the count and the bar never go back, the count never passes the plan, "today stored" comes at
+    /// most once and only in a full pull, and Today is shown early only when today's steps came in whole:
+    /// the steps it shows then are the ones it shows when the sync ends.
+    func check(result: SyncResult, options: SyncOptions, context: String) {
+        lock.lock(); defer { lock.unlock() }
+        var lastDone = 0, lastFraction = 0.0
+        for (i, p) in reports.enumerated() {
+            XCTAssertGreaterThanOrEqual(p.completedRequests, lastDone, "\(context): progress count went back at report \(i)")
+            XCTAssertLessThanOrEqual(p.completedRequests, p.plannedRequests, "\(context): \(p.completedRequests) of \(p.plannedRequests)")
+            XCTAssertTrue((0...1).contains(p.fractionComplete), "\(context): bar at \(p.fractionComplete)")
+            XCTAssertGreaterThanOrEqual(p.fractionComplete, lastFraction, "\(context): progress bar went back at report \(i) (\(lastFraction) to \(p.fractionComplete))")
+            lastDone = p.completedRequests; lastFraction = p.fractionComplete
+        }
+        let stored = reports.filter(\.todayStored)
+        XCTAssertLessThanOrEqual(stored.count, 1, "\(context): today stored reported \(stored.count) times")
+        if options.scope != .full { XCTAssertTrue(stored.isEmpty, "\(context): today stored in a \(options.scope) sync") }
+        if stored.contains(where: \.showsTodayEarly) {
+            XCTAssertTrue(result.todaysStepsRead, "\(context): Today shown early, but today's steps were not read whole")
+            let end = todaysSteps(), early = stepsAtEarlyShow ?? []
+            XCTAssertEqual(early, end, "\(context): Today shown early with \(early.count) of today's steps, \(end.count) at the end")
         }
     }
 }
