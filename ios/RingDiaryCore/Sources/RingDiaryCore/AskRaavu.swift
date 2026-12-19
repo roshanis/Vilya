@@ -260,8 +260,16 @@ public enum AskRaavu {
         let have = progress.tags.first(where: { $0.0 == tag })?.1 ?? 0
         let other = progress.days - have
         var lines: [String] = []
-        lines.append(have == 0
+        // Days the tag was tapped in the period, whether or not a usable night follows: "not tagged" is said
+        // only when there are none. Tapped days whose nights are missing or left out (a damaged night,
+        // finding 4) get their own sentence (Codex's review).
+        let tapped = IsoDay.days(today).map { t in
+            ((t - windowDays)...t).filter { IsoDay.iso($0).map { tags.tags(on: $0).contains(tag) } ?? false }.count
+        } ?? 0
+        lines.append(have == 0 && tapped == 0
                      ? "You have not tagged \(tag.label) on any day of the last \(windowDays) days yet."
+                     : have == 0
+                     ? "No \(tag.label) days have a usable night afterward in the last \(windowDays) days."
                      : "You have tagged \(tag.label) on \(have) \(have == 1 ? "day" : "days") with a night after "
                         + "it in the last \(windowDays) days.")
         lines.append("A comparison starts once \(tag.label) has \(TagComparison.minTagged) such days and there are "
@@ -330,7 +338,7 @@ public enum AskRaavu {
             }
         }
         if lines.isEmpty {
-            lines.append("Your last \(all.count) nights look steady: an average of "
+            lines.append("Your \(all.count) usable nights in the last \(windowDays) days look steady: an average of "
                          + DashboardWording.shortDuration(avg) + " asleep, with regular bedtimes.")
             lines.append(AskTips.steady)
         }

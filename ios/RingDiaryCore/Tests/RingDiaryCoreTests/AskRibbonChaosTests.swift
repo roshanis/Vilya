@@ -84,9 +84,28 @@ final class AskRibbonChaosTests: XCTestCase {
         }
         let damaged = answers(world(lateMealAsleep: 540))
         XCTAssertFalse(damaged.tag.plain.hasPrefix("Comparing"), damaged.tag.plain)
-        XCTAssertTrue(damaged.tag.plain.contains("not tagged Late meal"), damaged.tag.plain)
+        // The seven Late meal taps are still in the log: the answer says their nights are not usable, never
+        // that the tag was not tapped (Codex's review).
+        XCTAssertTrue(damaged.tag.plain.hasPrefix("No Late meal days have a usable night afterward in the last 30 days."),
+                      damaged.tag.plain)
+        XCTAssertFalse(damaged.tag.plain.contains("not tagged"), damaged.tag.plain)
+        // The steady answer counts the nights it used: 14, not 21.
+        XCTAssertTrue(damaged.improve.plain.contains("Your 14 usable nights in the last 30 days look steady"),
+                      damaged.improve.plain)
         XCTAssertFalse(damaged.improve.plain.contains("Late meal"), damaged.improve.plain)
         XCTAssertFalse(damaged.improve.plain.contains("late meal"), damaged.improve.plain)
+        // A tag with no taps at all still says so.
+        let never = AskRaavu.facts(for: .tag(.travel), nights: world(lateMealAsleep: 540).nights,
+                                   tags: world(lateMealAsleep: 540).tags, today: today, lastNightIn: true)
+        XCTAssertTrue(never.plain.hasPrefix("You have not tagged Travel on any day of the last 30 days yet."), never.plain)
+        // One Travel day followed by 361 minutes asleep in 360 in bed: tapped, but no usable night.
+        var one = world(lateMealAsleep: 360)
+        one.tags.toggle(.travel, on: IsoDay.iso(t - 3)!)
+        if let k = one.nights.firstIndex(where: { $0.day == IsoDay.iso(t - 2)! }) {
+            one.nights[k].asleepMinutes = 361; one.nights[k].inBedMinutes = 360
+        }
+        let travel = AskRaavu.facts(for: .tag(.travel), nights: one.nights, tags: one.tags, today: today, lastNightIn: true)
+        XCTAssertTrue(travel.plain.hasPrefix("No Travel days have a usable night afterward"), travel.plain)
         // The equality case: 6 h asleep in 6 h in bed is a real night, and the comparison and idea stay.
         let whole = answers(world(lateMealAsleep: 360))
         XCTAssertTrue(whole.tag.plain.hasPrefix("Comparing"), whole.tag.plain)
