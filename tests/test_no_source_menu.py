@@ -26,3 +26,9 @@ def test_today_still_picks_the_phone_first_and_falls_back_to_the_mac():
 def test_the_changelog_says_the_menu_was_removed():
     unreleased = (HERE / "CHANGELOG.md").read_text().split("## Unreleased", 1)[1].split("\n## ", 1)[0]
     assert '"This phone / Your Mac" menu' in unreleased
+
+
+def test_the_readme_says_today_picks_the_phone_first():
+    readme = (HERE / "README.md").read_text()
+    assert ("Today uses this iPhone's ring history whenever it has any and falls back to the Mac's summary "
+            "only when the phone has no ring data, with no menu to switch between them") in readme
