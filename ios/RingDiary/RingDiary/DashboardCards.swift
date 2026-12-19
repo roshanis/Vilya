@@ -2564,7 +2564,8 @@ struct SleepNightsPicture: View {
     var body: some View {
         let bars = nights.enumerated().map { Bar(id: $0.offset, hours: $0.element.map { Double($0) / 60 }) }
         let needHours = Double(need) / 60
-        let top = max(10, ceil((bars.compactMap(\.hours).max() ?? 0) + 0.5))
+        // At least 1.5 h above the need, so the need's label and the top label never touch.
+        let top = max(10, ceil((bars.compactMap(\.hours).max() ?? 0) + 0.5), ceil(needHours + 1.5))
         Module(title: SleepBalanceWording.pictureTitle) {
             Chart {
                 ForEach(bars) { b in

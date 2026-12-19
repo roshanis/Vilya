@@ -166,7 +166,9 @@ final class RingSyncModel: ObservableObject {
     /// Ring tab > Your backups (`PhoneBackupModel`): a copy of the phone's data in a folder its owner chose,
     /// only when they choose the folder or tap Back up now.
     let backups: PhoneBackupModel
-    private var store: PhoneRingStore?
+    private var store: PhoneRingStore? {
+        didSet { store?.ownNeed.withLock { [ownSleepNeed] in $0 = ownSleepNeed } }
+    }
     private var link: CoreBluetoothLink?
     private var log: PhoneSyncLog
     /// What the phone holds of last night, as of the last look at its data: `refreshPhoneSummary` (after
@@ -255,6 +257,7 @@ final class RingSyncModel: ObservableObject {
         if let path = env["RING_DIARY_DEMO_FILE"] {
             isDemo = true
             phoneHasData = false   // sample mode decides for itself
+            ownSleepNeed = nil     // sample mode starts on Automatic and never stores a choice
             loadDemo(path: path, screen: env["RING_DIARY_DEMO_SCREEN"])
         }
 #endif
@@ -412,14 +415,15 @@ final class RingSyncModel: ObservableObject {
         publishWidget()
     }
 
-    /// Ring tab > Your sleep need: nil for Automatic. Kept in the app's settings (also in sample mode, where
-    /// the store reads it the same way); the screens read the pages again so Sleep debt, the picture,
-    /// Tonight's bedtime and the moments use it.
+    /// Ring tab > Your sleep need: nil for Automatic. Kept in the app's settings (not in sample mode) and handed
+    /// to the store at once; the screens read the pages again so Sleep debt, the picture, Tonight's bedtime
+    /// and the night moment use it.
     func setOwnSleepNeed(_ minutes: Int?) {
         let chosen = SleepBalance.ownNeed(minutes)
         guard chosen != ownSleepNeed else { return }
         ownSleepNeed = chosen
-        defaults.set(chosen ?? 0, forKey: SleepBalanceWording.ownNeedKey)
+        store?.ownNeed.withLock { $0 = chosen }
+        if !isDemo { defaults.set(chosen ?? 0, forKey: SleepBalanceWording.ownNeedKey) }
         phoneDataVersion += 1
     }
 

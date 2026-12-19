@@ -111,6 +111,9 @@ final class SleepBalanceWordingTests: XCTestCase {
         XCTAssertEqual(SleepBalanceWording.needChoice(nil), "Automatic")
         XCTAssertEqual(SleepBalanceWording.needChoice(495), gapped("8 h 15 m"))
         XCTAssertTrue(SleepBalanceWording.ownNeedFooter.contains("about an hour more than their habit"))
+        // The need moves the night moment (30 minutes after bedtime), never the evening's 18:00.
+        XCTAssertTrue(SleepBalanceWording.ownNeedFooter.hasSuffix("the time Today turns to night."))
+        XCTAssertFalse(SleepBalanceWording.ownNeedFooter.contains("evening"))
     }
 
     func testShortUsualHint() {

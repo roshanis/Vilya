@@ -127,6 +127,8 @@ struct TodayView: View {
     /// The sleep need the moment was read with, and the day it belongs to (`holdMoment`).
     @State var momentNeed: Int? = nil
     @State var momentNeedDay: String? = nil
+    /// The sleep need was changed in the Ring tab since the moment was last read (`holdMoment`).
+    @State var needChosen = false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     @Environment(\.colorScheme) private var colorScheme
@@ -250,6 +252,12 @@ struct TodayView: View {
             }
             .onAppear { holdMoment() }
             .onChange(of: dash.shownPage?.iso) { _, _ in holdMoment() }
+            // A sleep need chosen in the Ring tab is the person's own choice, not a sync: once the page read
+            // with it arrives, the moment is read again. A need changed by a sync still waits for the next open.
+            .onChange(of: ring.ownSleepNeed) { _, _ in needChosen = true }
+            .onChange(of: dash.shownPage?.balance?.needMinutes) { _, _ in
+                if needChosen { holdMoment() }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { holdMoment() }
                 // Leaving the app ends "Show today's numbers": the next look at night is the night page.
@@ -456,6 +464,7 @@ struct TodayView: View {
     /// Reads the clock and the shown day's sleep need for the page's moment: on opening Today, on coming
     /// back to the app and when another day's page arrives. Between those the moment stays as it is.
     func holdMoment() {
+        needChosen = false
         momentClock = Date()
         momentNeedDay = dash.shownPage?.iso
         momentNeed = dash.shownPage?.balance?.needMinutes

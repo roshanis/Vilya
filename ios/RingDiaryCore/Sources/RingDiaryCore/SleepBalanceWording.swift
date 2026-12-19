@@ -95,7 +95,7 @@ public enum SleepBalanceWording {
     public static let ownNeedFooter = "Automatic uses the middle length of your nights in the 4 weeks before the "
         + "last 7 days, kept between 7 h and 9 h. Your usual night is not always what your body needs: in sleep "
         + "lab studies, people given room to sleep slept about an hour more than their habit. A need you set "
-        + "here is used for Sleep debt, Tonight's bedtime and the times Today turns to evening and night."
+        + "here is used for Sleep debt, Tonight's bedtime and the time Today turns to night."
 
     /// The hint under Sleep debt while the need is automatic and the usual night is under 7 h.
     public static func shortUsualHint(usual: Int) -> String {
