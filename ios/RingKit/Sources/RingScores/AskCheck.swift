@@ -71,13 +71,21 @@ public enum AskCheck {
         return out
     }
 
-    /// The characters of `text` outside ASCII that are no letter, digit, white space or punctuation:
-    /// pictures and symbols ("💊", "⚠️", "→").
+    /// The characters of `text` outside ASCII that are pictures or symbols ("💊", "⚠️", "→"): any with an
+    /// emoji look (an emoji, or a mark such as "‼️", "⁉️" or "#️⃣" drawn as one with U+FE0F or the keycap
+    /// U+20E3), and any other that is no letter, digit, white space, punctuation ("’", "–", "…") or lone
+    /// mark or format character.
     public static func symbols(_ text: String) -> [Character] {
-        text.filter { !$0.isASCII && !$0.isLetter && !$0.isNumber && !$0.isWhitespace && !$0.isPunctuation }
-            .filter { ch in !ch.unicodeScalars.allSatisfy {
+        text.filter { ch in
+            guard !ch.isASCII else { return false }
+            if ch.unicodeScalars.contains(where: {
+                $0.properties.isEmojiPresentation || $0.value == 0xFE0F || $0.value == 0x20E3
+            }) { return true }
+            if ch.isLetter || ch.isNumber || ch.isWhitespace || ch.isPunctuation { return false }
+            return !ch.unicodeScalars.allSatisfy {
                 [.nonspacingMark, .spacingMark, .enclosingMark, .format].contains($0.properties.generalCategory)
-            } }
+            }
+        }
     }
 
     /// Every run of ASCII digits in `text`.

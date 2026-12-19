@@ -6,8 +6,8 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
-- Ask Raavu no longer shows a worded answer that carries a word in another script or alphabet ("бессонница", "失眠", a word in Malayalam, full-width "ｉｎｓｏｍｎｉａ") or a picture such as 💊 that the facts do not hold. The check read only ASCII letters as words, so such words passed. A word or symbol outside ASCII now passes only when the facts hold it whole (a month in the phone's language), otherwise the plain facts show (`AskCheck.otherWords`, `AskCheck.symbols`). Found by the chaos loop's third round (docs/CHAOS.md finding 3). Tests: `AskCheckChaosTests`.
-- Ask Raavu leaves out a night with more time asleep than in bed, so an answer never reads "9 h asleep, out of 6 h in bed". Such a night stays saved; other screens are unchanged (finding 4). Test: `AskRibbonChaosTests.test_finding4_aNightLongerAsleepThanInBedIsLeftOut`.
+- Ask Raavu no longer shows a worded answer that carries a word in another script or alphabet ("бессонница", "失眠", a word in Malayalam, full-width "ｉｎｓｏｍｎｉａ") or a picture such as 💊, "‼️" or "#️⃣" that the facts do not hold. The check read only ASCII letters as words, so such words passed. A word or symbol outside ASCII now passes only when the facts hold it whole (a month in the phone's language), otherwise the plain facts show (`AskCheck.otherWords`, `AskCheck.symbols`). Found by the chaos loop's third round (docs/CHAOS.md finding 3). Tests: `AskCheckChaosTests`.
+- Ask Raavu leaves out a night with more time asleep than in bed from every answer (sleep figures, Daily tag comparisons and the ideas for sleeping better), so an answer never reads "9 h asleep, out of 6 h in bed" or compares a tag on such nights. A night with time in bed but no time asleep still counts for the tag comparisons. Such a night stays saved; other screens are unchanged (finding 4). Tests: `AskRibbonChaosTests.test_finding4_aNightLongerAsleepThanInBedIsLeftOut`, `test_finding4_damagedNightsDriveNoTagComparisonOrIdea`.
 
 ### Added
 

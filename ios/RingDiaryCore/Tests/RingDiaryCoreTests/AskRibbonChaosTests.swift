@@ -61,6 +61,42 @@ final class AskRibbonChaosTests: XCTestCase {
         XCTAssertTrue(kept.plain.contains("1 night recorded"), kept.plain)
     }
 
+    /// Finding 4 across every answer (Codex's review): seven Late meal nights longer asleep than in bed are
+    /// left out of the tag comparison and the ideas too, not only the sleep figures, so neither the Late meal
+    /// answer nor "How can I sleep better?" rests on them. As long asleep as in bed still counts.
+    func test_finding4_damagedNightsDriveNoTagComparisonOrIdea() {
+        let today = "2026-12-16", t = IsoDay.days(today)!
+        func world(lateMealAsleep: Int) -> (nights: [AskNight], tags: DayTagLog) {
+            var tags = DayTagLog(), nights: [AskNight] = []
+            for i in 1...21 {
+                let tagDay = IsoDay.iso(t - i - 1)!, night = IsoDay.iso(t - i)!
+                let late = i <= 7
+                if late { tags.toggle(.lateMeal, on: tagDay) } else { tags.toggleNothing(on: tagDay) }
+                nights.append(AskNight(day: night, asleepMinutes: late ? lateMealAsleep : 465,
+                                       inBedMinutes: late ? 360 : 480, bedtimeMinute: 23 * 60,
+                                       wakeMinute: late ? 5 * 60 : 7 * 60, restingHR: 58))
+            }
+            return (nights, tags)
+        }
+        func answers(_ w: (nights: [AskNight], tags: DayTagLog)) -> (tag: AskFacts, improve: AskFacts) {
+            (AskRaavu.facts(for: .tag(.lateMeal), nights: w.nights, tags: w.tags, today: today, lastNightIn: true),
+             AskRaavu.facts(for: .improveSleep, nights: w.nights, tags: w.tags, today: today, lastNightIn: true))
+        }
+        let damaged = answers(world(lateMealAsleep: 540))
+        XCTAssertFalse(damaged.tag.plain.hasPrefix("Comparing"), damaged.tag.plain)
+        XCTAssertTrue(damaged.tag.plain.contains("not tagged Late meal"), damaged.tag.plain)
+        XCTAssertFalse(damaged.improve.plain.contains("Late meal"), damaged.improve.plain)
+        XCTAssertFalse(damaged.improve.plain.contains("late meal"), damaged.improve.plain)
+        // The equality case: 6 h asleep in 6 h in bed is a real night, and the comparison and idea stay.
+        let whole = answers(world(lateMealAsleep: 360))
+        XCTAssertTrue(whole.tag.plain.hasPrefix("Comparing"), whole.tag.plain)
+        XCTAssertTrue(whole.improve.plain.contains("After days you tagged Late meal"), whole.improve.plain)
+        // A night with time in bed but no time asleep still counts for the tag comparison.
+        var noStages = world(lateMealAsleep: 360)
+        for k in noStages.nights.indices { noStages.nights[k].asleepMinutes = nil }
+        XCTAssertTrue(answers(noStages).tag.plain.hasPrefix("Comparing"), answers(noStages).tag.plain)
+    }
+
     static func problems(_ facts: AskFacts, query: AskQuery) -> [String] {
         var out: [String] = []
         let text = facts.plain.replacingOccurrences(of: Wording.unitGap, with: " ")

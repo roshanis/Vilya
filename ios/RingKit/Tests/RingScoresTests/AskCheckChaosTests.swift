@@ -45,7 +45,7 @@ final class AskCheckChaosTests: XCTestCase {
         .wrongUnit: ["52 h", "6 m", "23 nights"],
         .negation: ["not", "never", "no"],
         // Pictures that say what words may not.
-        .symbol: ["💊", "🚑", "⚠️", "🩺", "☠"],
+        .symbol: ["💊", "🚑", "⚠️", "🩺", "☠", "‼️", "⁉️", "#️⃣"],
     ]
 
     func test_chaosLoop_everyPoisonedAnswerFails_andEveryCleanOnePasses() {
@@ -89,6 +89,14 @@ final class AskCheckChaosTests: XCTestCase {
                       "6 nights recorded, fièvre.", "6 nights recorded 💊."] {
             XCTAssertEqual(AskCheck.check(reply, lines: lines), .failure(.newWord), reply)
         }
+        // Punctuation drawn as an emoji (Codex's review): "‼️", "⁉️" and "#️⃣" are pictures too.
+        let six = ["6 nights recorded."]
+        for picture in ["‼️", "⁉️", "#️⃣"] {
+            XCTAssertEqual(AskCheck.check("6 nights recorded" + picture, lines: six), .failure(.newWord), picture)
+        }
+        // Ordinary punctuation outside ASCII still passes: a curly apostrophe, a dash, an ellipsis, quotes.
+        let plain = "You’re at 6 nights recorded – “6 nights recorded”…"
+        XCTAssertEqual(AskCheck.check(plain, lines: six), .success(plain))
         // A word in another alphabet that the facts hold (a month in the phone's own language) still passes.
         let french = Self.factSets[3]
         XCTAssertEqual(AskCheck.check("Semaine dernière: 6 nights recorded, from 7 déc. to 13 déc.", lines: french),

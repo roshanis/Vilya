@@ -109,6 +109,19 @@ public enum AskRaavu {
     /// Days the answers look back over, today included.
     public static let windowDays = TagComparison.windowDays
 
+    /// The nights every answer may use: a night with more time asleep than in bed is damaged (the ring's
+    /// stages can add up to more than its length; the store keeps such nights up to twice their length plus
+    /// an hour) and is left out of every answer, the sleep figures, the Daily tag comparisons and the ideas
+    /// alike, so none reads "9 h asleep out of 6 h in bed" or rests on such nights (finding 4 in
+    /// docs/CHAOS.md). A night with time in bed but no time asleep is kept: the tag comparisons use its
+    /// time in bed.
+    static func consistent(_ nights: [AskNight]) -> [AskNight] {
+        nights.filter { n in
+            guard let a = n.asleepMinutes, let b = n.inBedMinutes else { return true }
+            return a <= b
+        }
+    }
+
     /// The usable nights of the last `windowDays` days up to `today` (the one ending today only once last
     /// night is in), by day number: some time asleep, no more of it than time in bed, and a usual length.
     static func usable(_ nights: [AskNight], today: String, lastNightIn: Bool) -> [Int: AskNight] {
@@ -116,9 +129,7 @@ public enum AskRaavu {
         let window = (t - windowDays + 1)...(lastNightIn ? t : t - 1)
         var out: [Int: AskNight] = [:]
         for n in nights {
-            // More time asleep than in bed is a damaged night (the ring's stages can add up to more than its
-            // length; the store keeps such nights up to twice their length plus an hour): left out, so no
-            // answer reads "9 h asleep out of 6 h in bed" (finding 4 in docs/CHAOS.md).
+            // `a <= b` again here, for callers that skip `consistent` (finding 4 in docs/CHAOS.md).
             guard let d = IsoDay.days(n.day), window.contains(d), let a = n.asleepMinutes, a > 0,
                   let b = n.inBedMinutes, nightMinutes.contains(b), a <= b else { continue }
             out[d] = n
@@ -179,6 +190,7 @@ public enum AskRaavu {
     /// The facts that answer `query` from `nights` (the trend days) and `tags`.
     public static func facts(for query: AskQuery, nights: [AskNight], tags: DayTagLog, today: String,
                              lastNightIn: Bool, locale: Locale = .current) -> AskFacts {
+        let nights = consistent(nights)
         switch query.topic {
         case .sleep:
             return sleepFacts(query.period ?? .last7Days, nights: nights, today: today, lastNightIn: lastNightIn,
