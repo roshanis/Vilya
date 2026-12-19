@@ -4,6 +4,15 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Fixed
+
+- Ask Raavu no longer shows a worded answer that carries a word in another script or alphabet ("бессонница", "失眠", a word in Malayalam, full-width "ｉｎｓｏｍｎｉａ") or a picture such as 💊, "‼️" or "#️⃣" that the facts do not hold. The check read only ASCII letters as words, so such words passed. A word or symbol outside ASCII now passes only when the facts hold it whole (a month in the phone's language), otherwise the plain facts show (`AskCheck.otherWords`, `AskCheck.symbols`). Found by the chaos loop's third round (docs/CHAOS.md finding 3). Tests: `AskCheckChaosTests`.
+- Ask Raavu leaves out a night with more time asleep than in bed from every answer (sleep figures, Daily tag comparisons and the ideas for sleeping better), so an answer never reads "9 h asleep, out of 6 h in bed" or compares a tag on such nights. A night with time in bed but no time asleep still counts for the tag comparisons. When every night after a tag's days is left out, the answer says "No Late meal days have a usable night afterward in the last 30 days" instead of claiming the tag was never tapped, and the steady answer names the nights it used ("Your 14 usable nights in the last 30 days look steady"). Such a night stays saved; other screens are unchanged (finding 4). Tests: `AskRibbonChaosTests.test_finding4_aNightLongerAsleepThanInBedIsLeftOut`, `test_finding4_damagedNightsDriveNoTagComparisonOrIdea`.
+
+### Added
+
+- Chaos loop round 3 (docs/CHAOS.md, rules C8 to C11): the sync loop now runs every kind of sync the phone runs (full, today-only, today and yesterday, steps only) and checks the 0.5.0 progress count (never goes back, "today stored" once and only in a full pull, Today shown early only with today's whole steps); new seeded loops attack Ask Raavu's answer check (`AskCheckChaosTests`), Ask Raavu's facts and the day ribbon (`AskRibbonChaosTests`). Tests only; no app change beyond the two fixes above.
+
 ### Removed
 
 - The "This phone / Your Mac" menu at the top left of Today. Today shows the phone's own ring data whenever it has any, and the Mac's summary only when the phone has none, as before; the Mac summary's footnote no longer points at the menu. Test: `tests/test_no_source_menu.py`.

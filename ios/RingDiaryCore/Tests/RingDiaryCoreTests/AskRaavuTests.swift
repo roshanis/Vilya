@@ -87,8 +87,9 @@ final class AskRaavuTests: XCTestCase {
 
     func testTagWithEnoughNightsUsesTheDailyTagsComparison() {
         var log = DayTagLog()
-        // Alcohol on every third day; those nights are 6 h in bed against 8 h.
-        let ns = nights { k, n in if (k + 30) % 3 == 0 { n.inBedMinutes = 360 } }
+        // Alcohol on every third day; those nights are 6 h in bed against 8 h (and 5 h 30 m asleep: a night
+        // with more time asleep than in bed is left out, finding 4 in docs/CHAOS.md).
+        let ns = nights { k, n in if (k + 30) % 3 == 0 { n.inBedMinutes = 360; n.asleepMinutes = 330 } }
         for k in -30...(-1) {
             if (k + 1 + 30) % 3 == 0 { log.toggle(.alcohol, on: day(k)) } else { log.toggleNothing(on: day(k)) }
         }
