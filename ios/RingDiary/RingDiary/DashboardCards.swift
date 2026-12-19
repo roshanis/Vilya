@@ -2556,7 +2556,6 @@ struct SleepNightsPicture: View {
     let nights: [Int?]
     let need: Int
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 120
-    @ScaledMetric(relativeTo: .body) private var barWidth: CGFloat = 12
 
     private struct Bar: Identifiable {
         let id: Int
@@ -2572,8 +2571,10 @@ struct SleepNightsPicture: View {
             Chart {
                 ForEach(bars) { b in
                     if let h = b.hours {
-                        // A Double, like the x scale's domain: an Int here would not be drawn on a Double scale.
-                        BarMark(x: .value("Night", Double(b.id)), y: .value("Hours", h), width: .fixed(barWidth))
+                        // Each bar takes 60% of its night's slot in x units (Doubles, like the scale's domain), so
+                        // at any width and text size bars never touch or cover a missing night's gap.
+                        BarMark(xStart: .value("Night", Double(b.id) - 0.3), xEnd: .value("Night", Double(b.id) + 0.3),
+                                y: .value("Hours", h))
                             .foregroundStyle(Metric.sleep)
                             .cornerRadius(3)
                     }

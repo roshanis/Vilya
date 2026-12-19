@@ -11,7 +11,7 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ### Fixed
 
-- The Moderate sleep debt line said "a few early nights would pay it back", but long nights never take debt off. It now says "Moderate: 2 to 5 hours short over the last 7 nights. Earlier nights keep it from growing." The High line names the nights the same way.
+- The Moderate sleep debt line said "a few early nights would pay it back", but long nights never take debt off. It now says "Moderate: 2 to 5 hours short over the last 7 nights. Earlier nights keep it from growing." The High line names the nights the same way. With nights missing, Sleep debt, Regularity and their VoiceOver sentence say "the 4 recorded nights of the last 7" instead of "the last 4 nights", and a met need reads "Time in bed reached your sleep need" (time in bed, not time asleep).
 
 ## 0.5.0 - 2026-12-17
 

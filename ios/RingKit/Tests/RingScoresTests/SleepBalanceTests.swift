@@ -190,4 +190,19 @@ final class SleepBalanceTests: XCTestCase {
         XCTAssertEqual(b.pictureNights.compactMap { $0 }, [450])
         XCTAssertNil(b.debtMinutes)                                          // too few nights still gives no debt
     }
+
+    /// Codex review of PR 174: 4 nights out of 7, not in a row (today and 4 to 6 days back).
+    func testFourNonconsecutiveNightsWithZeroAndNonzeroDebt() {
+        let met = [0, 4, 5, 6].map { night($0, bed: 23, 0, minutes: 480) }
+        let b = balance(met, ownNeed: 480)
+        XCTAssertEqual(b.nights, 4)
+        XCTAssertEqual(b.debtMinutes, 0)
+        XCTAssertEqual(b.pictureNights.suffix(7).map { $0 != nil }, [true, true, true, false, false, false, true])
+        let short = [night(0, bed: 23, 0, minutes: 420), night(4, bed: 23, 0, minutes: 480),
+                     night(5, bed: 23, 0, minutes: 450), night(6, bed: 23, 0, minutes: 480)]
+        let s = balance(short, ownNeed: 480)
+        XCTAssertEqual(s.nights, 4)
+        XCTAssertEqual(s.debtMinutes, 90)        // 60 + 30; the missing nights count as nothing, not as short
+    }
 }
+

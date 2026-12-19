@@ -88,7 +88,7 @@ final class SleepBalanceWordingTests: XCTestCase {
         XCTAssertEqual(SleepBalanceWording.regularityValue(43), "43 · Irregular")
         XCTAssertNil(SleepBalanceWording.regularityValue(nil))
         XCTAssertEqual(SleepBalanceWording.regularityCaption(score: 43, spread: 58, nights: 5),
-                       "Your bedtime and wake time moved by about \(gapped("58 m")) over the last 5 nights. "
+                       "Your bedtime and wake time moved by about \(gapped("58 m")) over the 5 recorded nights of the last 7. "
                        + "Going to bed and getting up at the same times helps sleep.")
         XCTAssertEqual(SleepBalanceWording.spoken(debt: 0, regularity: 92, nights: 7),
                        "Over the last 7 nights, no sleep debt. Regularity 92, steady.")
@@ -98,7 +98,7 @@ final class SleepBalanceWordingTests: XCTestCase {
         let moderate = SleepBalanceWording.debtCaption(debt: 200, nights: 7, need: 480, needIsPersonal: false)
         XCTAssertTrue(moderate.hasPrefix("Moderate: 2 to 5 hours short over the last 7 nights. Earlier nights keep it from growing."))
         let high = SleepBalanceWording.debtCaption(debt: 400, nights: 6, need: 480, needIsPersonal: false)
-        XCTAssertTrue(high.hasPrefix("High: over 5 hours short over the last 6 nights."))
+        XCTAssertTrue(high.hasPrefix("High: over 5 hours short over the 6 recorded nights of the last 7."))
         for text in [moderate, high] {
             XCTAssertFalse(text.contains("pay"))
         }
@@ -106,7 +106,7 @@ final class SleepBalanceWordingTests: XCTestCase {
 
     func testOwnNeedCaption() {
         XCTAssertEqual(SleepBalanceWording.debtCaption(debt: 0, nights: 7, need: 510, needIsPersonal: true, needIsOwn: true),
-                       "You met your sleep need on each of the last 7 nights. Measured against your own sleep need of "
+                       "Time in bed reached your sleep need on each of the last 7 nights. Measured against your own sleep need of "
                        + "\(gapped("8 h 30 m")) a night (Ring tab > Your sleep need).")
         XCTAssertEqual(SleepBalanceWording.needChoice(nil), "Automatic")
         XCTAssertEqual(SleepBalanceWording.needChoice(495), gapped("8 h 15 m"))
@@ -130,6 +130,25 @@ final class SleepBalanceWordingTests: XCTestCase {
         XCTAssertEqual(SleepBalanceWording.pictureSpoken([nil, nil], need: 480), "Last 2 nights: none recorded.")
         XCTAssertTrue(SleepBalanceWording.pictureCaption(need: 480).contains("dashed line is your sleep need"))
         XCTAssertEqual(SleepBalanceWording.pictureTitle, "Last 14 nights")
+    }
+
+    /// Codex review of PR 174: 4 recorded nights out of 7 (today and 4 to 6 days back) are never "the last 4
+    /// nights", in the debt line, regularity or VoiceOver.
+    func testPartialWeekIsNeverAStreak() {
+        XCTAssertEqual(SleepBalanceWording.debtCaption(debt: 0, nights: 4, need: 480, needIsPersonal: true, needIsOwn: true),
+                       "4 of the last 7 nights were recorded. Time in bed reached your sleep need on all 4. "
+                       + "Measured against your own sleep need of \(gapped("8 h")) a night (Ring tab > Your sleep need).")
+        XCTAssertTrue(SleepBalanceWording.debtCaption(debt: 90, nights: 4, need: 480, needIsPersonal: false)
+            .hasPrefix("Low: a little short over the 4 recorded nights of the last 7."))
+        XCTAssertEqual(SleepBalanceWording.regularityCaption(score: 100, spread: 10, nights: 4),
+                       "Your bedtime and wake time stayed within about 15 minutes over the 4 recorded nights of the last 7.")
+        XCTAssertEqual(SleepBalanceWording.spoken(debt: 90, regularity: 100, nights: 4),
+                       "Over the 4 recorded nights of the last 7, sleep debt \(gapped("1 h 30 m")). Regularity 100, steady.")
+        for text in [SleepBalanceWording.debtCaption(debt: 0, nights: 4, need: 480, needIsPersonal: false),
+                     SleepBalanceWording.spoken(debt: 0, regularity: 90, nights: 4)] {
+            XCTAssertFalse(text.contains("last 4 nights"), text)
+            XCTAssertFalse(text.contains("each of"), text)
+        }
     }
 }
 
