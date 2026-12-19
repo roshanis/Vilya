@@ -1,4 +1,5 @@
 import Foundation
+import os
 import RingDiaryCore
 import RingHealth
 import RingKit
@@ -61,6 +62,12 @@ actor PhoneRingStore {
     private var dashboardCache: (today: RingDay, generation: Int, days: [DashboardDay])?
     /// The pages already worked out for this generation, by day, so moving between days stays fast.
     private var pageCache: [String: DayPage] = [:]
+    /// The own sleep need the cached pages were worked out with (`ownNeed`).
+    private var pageCacheNeed: Int?
+    /// The sleep need the person set (Ring tab > Your sleep need), or nil for Automatic. `RingSyncModel` sets
+    /// it at once (not through the actor's queue), when the store opens and when the setting changes, so the
+    /// next page never reads an older value; in sample mode it is never stored in the app's settings.
+    nonisolated let ownNeed = OSAllocatedUnfairLock<Int?>(initialState: nil)
     /// Last week's summary, worked out once per week end and generation (nil: no day of the 35 had data).
     private var weekCache: (end: RingDay, generation: Int, review: WeekReview?)?
 
@@ -430,6 +437,11 @@ actor PhoneRingStore {
 
     // MARK: the dashboard
 
+    /// The sleep need kept in the app's settings (Ring tab > Your sleep need), or nil for Automatic.
+    nonisolated static func ownSleepNeed(_ defaults: UserDefaults = .standard) -> Int? {
+        SleepBalance.ownNeed(defaults.integer(forKey: SleepBalanceWording.ownNeedKey))
+    }
+
     /// The database may have changed: forget what the dashboard worked out.
     private func dataChanged() {
         generation += 1
@@ -484,6 +496,11 @@ actor PhoneRingStore {
     /// while a sync runs: it is a plain value that touches no history, and the sync's end empties the
     /// cache (`dataChanged`).
     func dayPage(_ iso: String) throws -> DayPage? {
+        let own = ownNeed.withLock { $0 }
+        if own != pageCacheNeed {
+            pageCache = [:]
+            pageCacheNeed = own
+        }
         if let page = pageCache[iso] { return page }
         let store = try readHistory()
         guard let day = RingDay(iso: iso) else { return nil }
@@ -493,7 +510,7 @@ actor PhoneRingStore {
         }
         let entry = try cachedEntry ?? store.dashboardDay(for: day)
         var page = DayPage(entry, intraday: try store.intraday(for: day))
-        page.balance = try? store.sleepBalance(for: day)
+        page.balance = try? store.sleepBalance(for: day, ownNeed: own)
         if day == PhoneRingStore.wallNow().minute.ringDay, page.hourly != nil {
             // Today's step pace is worked out on the card, through the last whole hour before the
             // steps were read (`ActivityCard.stepPace`); the store gives it the 14 days before.

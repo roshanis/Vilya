@@ -561,7 +561,8 @@ Rules in `docs/SCORES.md` "Daily tags".
   None without a sleep record with stages, with a record under 3 or over 16 hours or too few readings in it, unless the chart's
   lowest point is inside the record, within 30 to 180 bpm and the lowest of the readings the sentence uses, and none for a steady
   night with a reading over 180 bpm inside the record (docs/SCORES.md "Overnight heart rate sentence").
-- **Tonight's bedtime** (today only): a module after Sleep debt and Regularity with the title "Tonight's bedtime", the time as its value
+- **Last 14 nights** (`SleepNightsPicture`): after Sleep debt and Regularity, a module titled "Last 14 nights" with one `RectangleMark` per night (60% of its slot, from 0 to the night's length) in `Metric.sleep` (no other colour, no red), a dashed `RuleMark` at the sleep need in `Ink.secondary`, the y axis at 0, the need and the top, no x axis; height 120 pt scaled with Dynamic Type. VoiceOver reads it as one element (`SleepBalanceWording.pictureSpoken`). Under it, while the need is Automatic and the usual night is under 7 hours, the short-usual hint as a caption.
+- **Tonight's bedtime** (today only): a module after Sleep debt, Regularity and Last 14 nights with the title "Tonight's bedtime", the time as its value
   in `Ink.primary`, and the line from `TonightBedtime` under it; no chart. VoiceOver reads it as one element (the title, then
   `TonightBedtime.Line.accessibilityValue`: the time and the line). Left out on a day the note suggests the usual bedtime; when the
   note, the Sleep card (a short night or low REM on a night of 9 hours or less, or a late or irregular bedtime) or a Sleep debt of 2 hours or more says early nights
