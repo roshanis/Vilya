@@ -13,6 +13,10 @@ All notable changes to this project are recorded in this file. The layout follow
 
 - Chaos loop round 3 (docs/CHAOS.md, rules C8 to C11): the sync loop now runs every kind of sync the phone runs (full, today-only, today and yesterday, steps only) and checks the 0.5.0 progress count (never goes back, "today stored" once and only in a full pull, Today shown early only with today's whole steps); new seeded loops attack Ask Raavu's answer check (`AskCheckChaosTests`), Ask Raavu's facts and the day ribbon (`AskRibbonChaosTests`). Tests only; no app change beyond the two fixes above.
 
+### Removed
+
+- The "This phone / Your Mac" menu at the top left of Today. Today shows the phone's own ring data whenever it has any, and the Mac's summary only when the phone has none, as before; the Mac summary's footnote no longer points at the menu. Test: `tests/test_no_source_menu.py`.
+
 ## 0.5.0 - 2026-12-17
 
 The sixth tagged release: Ask Raavu, the day ribbon, stronger moment colours with the afternoon from 11:00, and a morning sync that shows last night sooner. App version 0.5.0 (`MARKETING_VERSION`).

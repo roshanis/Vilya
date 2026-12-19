@@ -1249,11 +1249,6 @@ final class RingSyncModel: ObservableObject {
         TodaySource.choose(phoneHasData: phoneHasData, hasMacSummary: macSummary != nil, preferred: preferredSource)
     }
 
-    /// Both are there, so the person can switch between them.
-    func canCompare(macSummary: TodaySummary?) -> Bool {
-        macSummary != nil && phoneHasData
-    }
-
     /// Why the last sync did not finish: a card under the header of Today and of Trends, and a line in the
     /// Ring tab's settings. So a pull down that could not reach the ring says why on each of the three tabs.
     var syncProblemText: String? { RingWording.text(for: syncProblem) }
