@@ -40,7 +40,7 @@ plots, and coloured text that fails contrast in light mode.
 | Vertical gridlines | keep the dashed 6-hour lines (07); remove all x gridlines (as on the Mac) | **Keep them on intraday and overnight charts, remove them on day-category charts** | The 6-hour lines are what let you read across the 07 stack. On Trends they fall between days (a bug), so they go. |
 | Card title size | `.title3` semibold; keep `.headline` ("nothing over 17pt") | **`.title3` semibold (20pt) for card titles only** | With more modules per card, 15pt module titles under 17pt card titles do not separate. Numbers and module text inside cards stay at 17pt or below, so rule 5 still holds inside the module. |
 | Today header | title menu in the nav bar; a principal-toolbar Menu with an inline title; keep the DayPickerBar card | **Large title + `.toolbarTitleMenu` day list + one subtitle line in content; DayPickerBar removed** | Native, with no extra chrome. The first score moves up by about 150pt. Swipe and VoiceOver adjust still move between days. A fallback is given in 3.11 in case the menu chevron does not show with a large title on iOS 18. |
-| This phone / Your Mac switch | toolbar icon menu; a row in Settings that pushes the Mac view | **Toolbar Menu (leading), shown only when `canCompare`** | One tap from Today, no visual weight, and it keeps the existing `ring.preferredSource` state. |
+| This phone / Your Mac switch | toolbar icon menu; a row in Settings that pushes the Mac view | **None (removed after 0.5.0 at the owner's ask)** | Today shows the phone's own data whenever it has any; the Mac's summary shows only when the phone has none. |
 | Page length (about 10 screens) | one scroll; 3 tabs | **3 tabs: Today · Trends · Ring** | Trends and Battery are different jobs from "how am I today?". Both are already independent of the selected day (`index.trends`, `index.battery`), so the split is clean. The gear sheet goes away because Ring is where settings live. |
 | Score cards with 5–6 contributor bars, mostly at 100 | show all, weakest first; show 2 weakest plus a disclosure | **2 weakest + "All contributors" disclosure (collapsed)**; a Readiness contributor that the advice line names (HRV below, or resting heart rate above, its normal range) is always one of the shown rows, first | Eleven full bars make a wall. The two weakest are the information, and so is a contributor the advice line names. |
 | Today hero background | MeshGradient tinted by the band; plain card | **Plain card** | A tinted surface breaks rule 2. The premium feel comes from air, type and the rings. |
@@ -395,9 +395,7 @@ beside the symbol, so nothing can squeeze the name:
   with the subtitle row under it.
 
 ### 3.12 Source switch
-`ToolbarItem(placement: .topBarLeading)`, shown only when `ring.canCompare(macSummary:)`:
-`Menu { Picker("Show scores from", selection: …) { Label("This phone", systemImage: "iphone"); Label("Your Mac", systemImage: "desktopcomputer") } }`,
-whose label is the current source's symbol. Same binding as today (`ring.preferredSource`). The segmented control is removed.
+Removed after 0.5.0 (owner's ask). Today has no source menu: it shows the phone's own data whenever it has any, otherwise the Mac's summary (`TodaySource.choose`).
 
 ### 3.13 `Banner`
 `.dashCard()` with a 3pt leading `Capsule` in `Status.fair`, the symbol in `Status.fairInk`, and the text in `DashFont.body`/`Ink.primary`.
@@ -563,7 +561,8 @@ Rules in `docs/SCORES.md` "Daily tags".
   None without a sleep record with stages, with a record under 3 or over 16 hours or too few readings in it, unless the chart's
   lowest point is inside the record, within 30 to 180 bpm and the lowest of the readings the sentence uses, and none for a steady
   night with a reading over 180 bpm inside the record (docs/SCORES.md "Overnight heart rate sentence").
-- **Tonight's bedtime** (today only): a module after Sleep debt and Regularity with the title "Tonight's bedtime", the time as its value
+- **Last 14 nights** (`SleepNightsPicture`): after Sleep debt and Regularity, a module titled "Last 14 nights" with one `RectangleMark` per night (60% of its slot, from 0 to the night's length) in `Metric.sleep` (no other colour, no red), a dashed `RuleMark` at the sleep need in `Ink.secondary`, the y axis at 0, the need and the top, no x axis; height 120 pt scaled with Dynamic Type. VoiceOver reads it as one element (`SleepBalanceWording.pictureSpoken`). Under it, while the need is Automatic and the usual night is under 7 hours, the short-usual hint as a caption.
+- **Tonight's bedtime** (today only): a module after Sleep debt, Regularity and Last 14 nights with the title "Tonight's bedtime", the time as its value
   in `Ink.primary`, and the line from `TonightBedtime` under it; no chart. VoiceOver reads it as one element (the title, then
   `TonightBedtime.Line.accessibilityValue`: the time and the line). Left out on a day the note suggests the usual bedtime; when the
   note, the Sleep card (a short night or low REM on a night of 9 hours or less, or a late or irregular bedtime) or a Sleep debt of 2 hours or more says early nights
@@ -762,7 +761,7 @@ which the home screen widget compiles too (together they replace `DashboardStyle
     never amber or red. Trends steps call today's bar "so far" and fade it. The fade is 45% in light mode and 70% in dark
     mode (`inProgressOpacity`), because orange at 45% on the dark track turned brown. A Mac summary is judged at the time
     the Mac wrote it, so a stale 08:02 snapshot reads "In progress", not a red "Low". An old Mac summary's title is its day,
-    not "Today", and its banner has a "Show this phone's data" button. The source menu is labelled ("This phone", "Your Mac").
+    not "Today", and its banner has a "Show this phone's data" button.
   - *Scores trend:* each row has its own domain, clamped at 0, with today's in-progress Activity left out of it. A partial
     score outside the row is said only in the title ("7 so far"). The 100 gridline has no label, and the caption says
     "out of 100".

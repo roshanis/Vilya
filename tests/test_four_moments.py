@@ -196,11 +196,6 @@ def test_the_strong_moment_colour_belongs_to_the_header_and_its_text_stays_reada
     # Only on a tinted page (Ambient look, not Privacy mode, not the check-in wait, not at night), and
     # never with Increase Contrast.
     assert "momentGlow: contrast == .increased ? nil : shown.tinted)" in TODAY
-    # The glow also lies under the toolbar, so the source menu ("This phone" and its arrow) is all
-    # Ink.primary: no grey part in its label (a grey arrow measured about 2:1 on the glow in dark mode).
-    label = TODAY[TODAY.index('Picker("Show scores from"'):TODAY.index('.accessibilityLabel("Show scores from")')]
-    assert 'Image(systemName: "chevron.down")' in label and "Ink.secondary" not in label
-    assert label.count(".foregroundStyle(Ink.primary)") == 1 and ".tint(Ink.primary)" in label
 
 
 def test_the_afternoon_starts_at_eleven_in_the_rule_and_in_the_docs():
