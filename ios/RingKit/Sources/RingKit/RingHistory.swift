@@ -273,12 +273,13 @@ public final class RingHistory {
     }
 
     /// Sleep debt and regularity for the night that ended on `day` (RingScores.SleepBalance): reads only
-    /// the sleep records of the 35 days up to `day` in one bulk query.
-    public func sleepBalance(for day: RingDay) throws -> RingScores.SleepBalance {
+    /// the sleep records of the 35 days up to `day` in one bulk query. `ownNeed` is the need the person set
+    /// in the Ring tab, or nil for the automatic one.
+    public func sleepBalance(for day: RingDay, ownNeed: Int? = nil) throws -> RingScores.SleepBalance {
         let start = day.adding(days: -35)
         let preloaded = try start.map { try database.sleepSessions(from: $0, to: day) } ?? [:]
         var failure: Error?
-        let balance = RingScores.SleepBalance.compute(day: day) { d in
+        let balance = RingScores.SleepBalance.compute(day: day, ownNeed: ownNeed) { d in
             if let start, d >= start, d <= day { return preloaded[d].map { RingHistory.night($0) } }
             do {
                 return try database.sleepForDay(d).map { RingHistory.night($0) }

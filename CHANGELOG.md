@@ -4,6 +4,15 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Added
+
+- **Your own sleep need.** Ring tab > Mornings > "Your sleep need": Automatic (as before) or 7 h to 9 h 30 m in 15-minute steps. Your usual night is not always what your body needs: in sleep lab studies, people given room to sleep slept about an hour more than their habit. A need you set replaces the automatic one for Sleep debt, Tonight's bedtime and the time Today turns to night (30 minutes after bedtime; evening still starts at 18:00); the line under Sleep debt says it is your own. While the need is Automatic and your usual night of the 4 weeks before the last 7 days is under 7 hours, a line under the Last night card's sleep modules says your usual may be less than your body needs and where to set your own. No score changes (`SleepBalance.ownNeed`, `SleepBalance.showsShortUsualHint`, `PhoneRingStore.ownSleepNeed`).
+- **The last 14 nights as a picture.** Under Sleep debt and Regularity on the Last night card: one bar per night (time in bed) against a dashed line at your sleep need, all in the same colour, so a short night is a shorter bar and never a red one. A night with no record has no bar. Shows once 4 of the 14 nights have a record. VoiceOver reads one sentence ("Last 14 nights: 12 recorded, 5 shorter than your sleep need of 8 h. Shortest 5 h 50 m, longest 8 h 40 m."). Display only (`SleepBalance.pictureNights`, `SleepNightsPicture`). Tests: `SleepBalanceTests`, `SleepBalanceWordingTests`.
+
+### Fixed
+
+- The Moderate sleep debt line said "a few early nights would pay it back", but long nights never take debt off. It now says "Moderate: 2 to 5 hours short over the last 7 nights. Earlier nights keep it from growing." The High line names the nights the same way. With nights missing, Sleep debt, Regularity and their VoiceOver sentence say "the 4 recorded nights of the last 7" instead of "the last 4 nights", and a met need reads "Time in bed reached your sleep need" (time in bed, not time asleep).
+
 ### Removed
 
 - The "This phone / Your Mac" menu at the top left of Today. Today shows the phone's own ring data whenever it has any, and the Mac's summary only when the phone has none, as before; the Mac summary's footnote no longer points at the menu. Test: `tests/test_no_source_menu.py`.

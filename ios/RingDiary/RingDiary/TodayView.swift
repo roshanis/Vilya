@@ -127,6 +127,8 @@ struct TodayView: View {
     /// The sleep need the moment was read with, and the day it belongs to (`holdMoment`).
     @State var momentNeed: Int? = nil
     @State var momentNeedDay: String? = nil
+    /// The sleep need was changed in the Ring tab since the moment was last read (`holdMoment`).
+    @State var needChosen = false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AmbientLook.key) private var lookRaw = AmbientLook.defaultLook.rawValue
     @Environment(\.colorScheme) private var colorScheme
@@ -250,6 +252,12 @@ struct TodayView: View {
             }
             .onAppear { holdMoment() }
             .onChange(of: dash.shownPage?.iso) { _, _ in holdMoment() }
+            // A sleep need chosen in the Ring tab is the person's own choice, not a sync: once the page read
+            // with it arrives, the moment is read again. A need changed by a sync still waits for the next open.
+            .onChange(of: ring.ownSleepNeed) { _, _ in needChosen = true }
+            .onChange(of: dash.shownPage?.balance?.needMinutes) { _, _ in
+                if needChosen { holdMoment() }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { holdMoment() }
                 // Leaving the app ends "Show today's numbers": the next look at night is the night page.
@@ -453,6 +461,7 @@ struct TodayView: View {
     /// Reads the clock and the shown day's sleep need for the page's moment: on opening Today, on coming
     /// back to the app and when another day's page arrives. Between those the moment stays as it is.
     func holdMoment() {
+        needChosen = false
         momentClock = Date()
         momentNeedDay = dash.shownPage?.iso
         momentNeed = dash.shownPage?.balance?.needMinutes
@@ -802,7 +811,7 @@ struct TodayView: View {
     /// Sample mode only: scroll to one part of Today for a screenshot.
     func demoScroll(_ proxy: ScrollViewProxy) async {
         guard model.isDemo, let screen = model.demoScreen,
-              ["note", "scores", "folded", "drift", "night", "vitals", "activity", "activity-today", "day", "end"]
+              ["note", "scores", "folded", "drift", "night", "sleep-need", "vitals", "activity", "activity-today", "day", "end"]
                   .contains(screen)
         else { return }
         for _ in 0..<30 where dash.page == nil {
@@ -827,6 +836,8 @@ struct TodayView: View {
         // Today so far: the steps "As of 07:42" (the sample sync) and 07:42 to 10:15 (this screen's sample
         // "now") shaded as not synced yet.
         case "activity-today": proxy.scrollTo("activity", anchor: .top)
+        // Sleep debt, Regularity and the last 14 nights, inside the Last night card.
+        case "sleep-need": proxy.scrollTo("sleep-need", anchor: .center)
         default: proxy.scrollTo(screen, anchor: .top)
         }
     }

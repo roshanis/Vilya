@@ -1,4 +1,5 @@
 import RingDiaryCore
+import RingKit
 import RingSync
 import SwiftUI
 
@@ -184,6 +185,15 @@ struct RingSettingsSection: View {
                 }
             }
             .tint(Ink.secondary)
+            Picker(SleepBalanceWording.ownNeedTitle,
+                   selection: Binding(get: { ring.ownSleepNeed ?? 0 },
+                                      set: { ring.setOwnSleepNeed($0 == 0 ? nil : $0) })) {
+                Text(SleepBalanceWording.automatic).tag(0)
+                ForEach(SleepBalance.ownNeedChoices, id: \.self) { minute in
+                    Text(SleepBalanceWording.needChoice(minute)).monospacedDigit().tag(minute)
+                }
+            }
+            .tint(Ink.secondary)
             Toggle("Morning reminder", isOn: Binding(get: { ring.remindersOn }, set: { ring.setReminders($0) }))
                 .tint(Status.good)
                 .disabled(!ring.hasRing)
@@ -196,7 +206,7 @@ struct RingSettingsSection: View {
         } header: {
             Text("Mornings").foregroundStyle(Ink.secondary)
         } footer: {
-            Text("The phone reads last night at \(AutoSyncPolicy.clock(ring.wakeMinute)), or sooner if you open the app from \(AutoSyncPolicy.clock(SmartWakeSync.earlyWakeFloorMinute)) on. In case you were still asleep then, it reads the night again later in the day, when you open the app or at the next sync, until the night stops changing (at most \(AutoSyncPolicy.forWake(ring.wakeMinute).maxNightRereads) times, and only before \(AutoSyncPolicy.clock(AutoSyncPolicy.forWake(ring.wakeMinute).nightRereadEndMinute))). The reminder comes at \(AutoSyncPolicy.clock(ring.wakeMinute + 60)) if last night hasn't synced. \(WeekReminder.footer(wakeMinute: ring.wakeMinute)) \(DriftNotice.footer)")
+            Text("The phone reads last night at \(AutoSyncPolicy.clock(ring.wakeMinute)), or sooner if you open the app from \(AutoSyncPolicy.clock(SmartWakeSync.earlyWakeFloorMinute)) on. In case you were still asleep then, it reads the night again later in the day, when you open the app or at the next sync, until the night stops changing (at most \(AutoSyncPolicy.forWake(ring.wakeMinute).maxNightRereads) times, and only before \(AutoSyncPolicy.clock(AutoSyncPolicy.forWake(ring.wakeMinute).nightRereadEndMinute))). The reminder comes at \(AutoSyncPolicy.clock(ring.wakeMinute + 60)) if last night hasn't synced. \(WeekReminder.footer(wakeMinute: ring.wakeMinute)) \(DriftNotice.footer) \(SleepBalanceWording.ownNeedFooter)")
                 .foregroundStyle(Ink.secondary)
         }
         .listRowBackground(Surface.card)
