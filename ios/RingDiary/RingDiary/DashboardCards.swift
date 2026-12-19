@@ -1003,6 +1003,7 @@ struct LastNightCard: View {
                 ChartCaption(SleepBalanceWording.shortUsualHint(usual: usual))
             }
         }
+        .id("sleep-need")   // the sample screen "sleep-need" scrolls here
     }
 
     /// "22:59 → 05:35 · 6 h 36 m in bed": the whole night, awake minutes included (the morning note's

@@ -198,6 +198,7 @@ for look in light dark; do
   shot "02-today-$look"                     # the day header, the three score rings, the vitals strip and the morning note
   shot "03-score-cards-$look" scores        # the Readiness, Sleep and Activity cards with their contributors
   shot "04-last-night-$look" night          # hypnogram, stage totals, overnight heart rate
+  shot "04b-sleep-need-$look" sleep-need    # Sleep debt, Regularity and the last 14 nights picture
   shot "05-vitals-$look" vitals             # vitals against the 14-day baseline
   shot "06-activity-$look" activity         # yesterday (a whole day): steps per hour, calories estimate
   # Today so far at 10:15 (the app's sample "now" for this screen too): "As of 07:42", and 07:42 to 10:15

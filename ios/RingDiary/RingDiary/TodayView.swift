@@ -845,7 +845,7 @@ struct TodayView: View {
     /// Sample mode only: scroll to one part of Today for a screenshot.
     func demoScroll(_ proxy: ScrollViewProxy) async {
         guard model.isDemo, let screen = model.demoScreen,
-              ["note", "scores", "folded", "drift", "night", "vitals", "activity", "activity-today", "day", "end"]
+              ["note", "scores", "folded", "drift", "night", "sleep-need", "vitals", "activity", "activity-today", "day", "end"]
                   .contains(screen)
         else { return }
         for _ in 0..<30 where dash.page == nil {
@@ -870,6 +870,8 @@ struct TodayView: View {
         // Today so far: the steps "As of 07:42" (the sample sync) and 07:42 to 10:15 (this screen's sample
         // "now") shaded as not synced yet.
         case "activity-today": proxy.scrollTo("activity", anchor: .top)
+        // Sleep debt, Regularity and the last 14 nights, inside the Last night card.
+        case "sleep-need": proxy.scrollTo("sleep-need", anchor: .center)
         default: proxy.scrollTo(screen, anchor: .top)
         }
     }
