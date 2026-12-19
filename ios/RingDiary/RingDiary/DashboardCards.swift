@@ -2556,6 +2556,7 @@ struct SleepNightsPicture: View {
     let nights: [Int?]
     let need: Int
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 120
+    @ScaledMetric(relativeTo: .body) private var barWidth: CGFloat = 12
 
     private struct Bar: Identifiable {
         let id: Int
@@ -2571,7 +2572,8 @@ struct SleepNightsPicture: View {
             Chart {
                 ForEach(bars) { b in
                     if let h = b.hours {
-                        BarMark(x: .value("Night", b.id), y: .value("Hours", h), width: .ratio(0.6))
+                        // A Double, like the x scale's domain: an Int here would not be drawn on a Double scale.
+                        BarMark(x: .value("Night", Double(b.id)), y: .value("Hours", h), width: .fixed(barWidth))
                             .foregroundStyle(Metric.sleep)
                             .cornerRadius(3)
                     }
