@@ -112,4 +112,82 @@ final class SleepBalanceTests: XCTestCase {
         XCTAssertEqual(ClockMinutes.since(720, 719), 1439)
         XCTAssertEqual(ClockMinutes.since(1080, 7 * 60), 780)
     }
+
+    // MARK: own sleep need, the usual night and the 14-night picture
+
+    private func balance(_ nights: [(RingDay, SleepRecord)], ownNeed: Int?) -> SleepBalance {
+        let byDay = Dictionary(nights, uniquingKeysWith: { a, _ in a })
+        return SleepBalance.compute(day: day, ownNeed: ownNeed) { byDay[$0] }
+    }
+
+    func testOwnNeedReplacesTheAutomaticNeedAndTheDebtFollowsIt() {
+        var nights = (7..<17).map { night($0, bed: 23, 0, minutes: 450) }   // usual 7 h 30 m
+        nights += (0..<7).map { night($0, bed: 23, 0, minutes: 450) }
+        let auto = balance(nights, ownNeed: nil)
+        XCTAssertEqual(auto.needMinutes, 450)
+        XCTAssertFalse(auto.needIsOwn)
+        XCTAssertEqual(auto.debtMinutes, 0)
+        let own = balance(nights, ownNeed: 510)                              // 8 h 30 m
+        XCTAssertEqual(own.needMinutes, 510)
+        XCTAssertTrue(own.needIsOwn)
+        XCTAssertEqual(own.debtMinutes, 7 * 60)                              // 7 nights x 1 h short
+        XCTAssertEqual(own.usualMinutes, 450)
+        XCTAssertEqual(own.regularity, auto.regularity)                      // regularity does not use the need
+    }
+
+    func testOwnNeedOffTheListIsAutomatic() {
+        XCTAssertNil(SleepBalance.ownNeed(nil))
+        XCTAssertNil(SleepBalance.ownNeed(0))
+        XCTAssertNil(SleepBalance.ownNeed(400))      // under 7 h
+        XCTAssertNil(SleepBalance.ownNeed(600))      // over 9 h 30 m
+        XCTAssertNil(SleepBalance.ownNeed(487))      // not a 15-minute step
+        XCTAssertEqual(SleepBalance.ownNeed(420), 420)
+        XCTAssertEqual(SleepBalance.ownNeed(570), 570)
+        XCTAssertEqual(SleepBalance.ownNeedChoices.first, 420)
+        XCTAssertEqual(SleepBalance.ownNeedChoices.last, 570)
+        XCTAssertEqual(SleepBalance.ownNeedChoices.count, 11)
+        let b = balance((0..<7).map { night($0, bed: 23, 0, minutes: 420) }, ownNeed: 999)
+        XCTAssertFalse(b.needIsOwn)
+        XCTAssertEqual(b.needMinutes, SleepBalance.defaultNeed)
+    }
+
+    func testShortUsualHintOnlyWhileAutomaticAndUnderSevenHours() {
+        var nights = (7..<17).map { night($0, bed: 23, 30, minutes: 390) }   // usual 6 h 30 m
+        nights += (0..<7).map { night($0, bed: 23, 30, minutes: 390) }
+        let auto = balance(nights, ownNeed: nil)
+        XCTAssertEqual(auto.usualMinutes, 390)
+        XCTAssertEqual(auto.needMinutes, 420)                                // kept at the 7 h floor
+        XCTAssertTrue(auto.showsShortUsualHint)
+        XCTAssertFalse(balance(nights, ownNeed: 480).showsShortUsualHint)    // set by the person: no hint
+        let steady = (7..<17).map { night($0, bed: 23, 0, minutes: 420) }    // usual exactly 7 h
+        XCTAssertFalse(balance(steady, ownNeed: nil).showsShortUsualHint)
+        let fewEarlier = (0..<7).map { night($0, bed: 23, 0, minutes: 300) } // no usual yet
+        XCTAssertNil(balance(fewEarlier, ownNeed: nil).usualMinutes)
+        XCTAssertFalse(balance(fewEarlier, ownNeed: nil).showsShortUsualHint)
+    }
+
+    func testPictureHasFourteenNightsOldestFirstWithGapsAsNil() {
+        var nights: [(RingDay, SleepRecord)] = []
+        for back in 0..<14 where back != 3 && back != 10 {
+            nights.append(night(back, bed: 23, 0, minutes: 400 + back))
+        }
+        nights.append(night(20, bed: 23, 0, minutes: 480))                   // outside the picture
+        let b = balance(nights, ownNeed: nil)
+        XCTAssertEqual(b.pictureNights.count, 14)
+        XCTAssertEqual(b.pictureNights.first ?? nil, 413)                    // 13 nights back, oldest first
+        XCTAssertEqual(b.pictureNights.last ?? nil, 400)                     // the day's own night last
+        XCTAssertNil(b.pictureNights[13 - 3] as Int?)
+        XCTAssertNil(b.pictureNights[13 - 10] as Int?)
+    }
+
+    func testPictureLeavesOutNightsTooShortOrTooLong() {
+        let nights = [night(0, bed: 23, 0, minutes: 170), night(1, bed: 20, 0, minutes: 17 * 60),
+                      night(2, bed: 23, 0, minutes: 450)]
+        let b = balance(nights, ownNeed: nil)
+        XCTAssertNil(b.pictureNights[13] as Int?)
+        XCTAssertNil(b.pictureNights[12] as Int?)
+        XCTAssertEqual(b.pictureNights[11], 450)
+        XCTAssertEqual(b.pictureNights.compactMap { $0 }, [450])
+        XCTAssertNil(b.debtMinutes)                                          // too few nights still gives no debt
+    }
 }

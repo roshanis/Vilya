@@ -4,6 +4,15 @@ All notable changes to this project are recorded in this file. The layout follow
 
 ## Unreleased
 
+### Added
+
+- **Your own sleep need.** Ring tab > Mornings > "Your sleep need": Automatic (as before) or 7 h to 9 h 30 m in 15-minute steps. Your usual night is not always what your body needs: in sleep lab studies, people given room to sleep slept about an hour more than their habit. A need you set replaces the automatic one for Sleep debt, Tonight's bedtime and the times Today turns to evening and night; the line under Sleep debt says it is your own. While the need is Automatic and your usual night of the 4 weeks before the last 7 days is under 7 hours, a line under the Last night card's sleep modules says your usual may be less than your body needs and where to set your own. No score changes (`SleepBalance.ownNeed`, `SleepBalance.showsShortUsualHint`, `PhoneRingStore.ownSleepNeed`).
+- **The last 14 nights as a picture.** Under Sleep debt and Regularity on the Last night card: one bar per night (time in bed) against a dashed line at your sleep need, all in the same colour, so a short night is a shorter bar and never a red one. A night with no record has no bar. Shows once 4 of the 14 nights have a record. VoiceOver reads one sentence ("Last 14 nights: 12 recorded, 5 shorter than your sleep need of 8 h. Shortest 5 h 50 m, longest 8 h 40 m."). Display only (`SleepBalance.pictureNights`, `SleepNightsPicture`). Tests: `SleepBalanceTests`, `SleepBalanceWordingTests`.
+
+### Fixed
+
+- The Moderate sleep debt line said "a few early nights would pay it back", but long nights never take debt off. It now says "Moderate: 2 to 5 hours short over the last 7 nights. Earlier nights keep it from growing." The High line names the nights the same way.
+
 ## 0.5.0 - 2026-12-17
 
 The sixth tagged release: Ask Raavu, the day ribbon, stronger moment colours with the afternoon from 11:00, and a morning sync that shows last night sooner. App version 0.5.0 (`MARKETING_VERSION`).

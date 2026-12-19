@@ -142,6 +142,8 @@ final class RingSyncModel: ObservableObject {
     /// The person's wake time, minutes after midnight (Ring tab). Automatic syncs wait for it; the
     /// morning reminder comes an hour later.
     @Published private(set) var wakeMinute: Int
+    /// The sleep need the person set (Ring tab > Your sleep need), or nil for Automatic.
+    @Published private(set) var ownSleepNeed: Int?
     /// The person chose "Set up with my ring" on the first screen: the app opens on the tabs (the Ring
     /// tab's Choose my ring) without a Mac backups folder. Their phone, their ring, nobody else's data.
     @Published private(set) var startedWithRing: Bool
@@ -232,6 +234,7 @@ final class RingSyncModel: ObservableObject {
         weekReminderOn = defaults.bool(forKey: Key.weekReminder)
         driftNoticeOn = defaults.bool(forKey: Key.driftNotice)
         wakeMinute = AutoSyncPolicy.forWake(defaults.object(forKey: Key.wakeMinute) as? Int).wakeMinute
+        ownSleepNeed = PhoneRingStore.ownSleepNeed(defaults)
         startedWithRing = defaults.bool(forKey: Key.startedWithRing)
         loggingSummary = defaults.string(forKey: Key.loggingSummary)
         loggingIsOn = defaults.object(forKey: Key.loggingIsOn) as? Bool
@@ -407,6 +410,17 @@ final class RingSyncModel: ObservableObject {
         defaults.set(chosen, forKey: Key.wakeMinute)
         planAutomaticSync()
         publishWidget()
+    }
+
+    /// Ring tab > Your sleep need: nil for Automatic. Kept in the app's settings (also in sample mode, where
+    /// the store reads it the same way); the screens read the pages again so Sleep debt, the picture,
+    /// Tonight's bedtime and the moments use it.
+    func setOwnSleepNeed(_ minutes: Int?) {
+        let chosen = SleepBalance.ownNeed(minutes)
+        guard chosen != ownSleepNeed else { return }
+        ownSleepNeed = chosen
+        defaults.set(chosen ?? 0, forKey: SleepBalanceWording.ownNeedKey)
+        phoneDataVersion += 1
     }
 
     // MARK: choosing the ring

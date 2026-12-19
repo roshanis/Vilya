@@ -975,24 +975,34 @@ struct LastNightCard: View {
                                          chartLowest: page.lowestHR.map(reading))
     }
 
-    /// Sleep debt and regularity over the last 7 nights: two titled rows with a line under each.
+    /// Sleep debt and regularity over the last 7 nights: two titled rows with a line under each, then the
+    /// last 14 nights as one bar each against the sleep need (no red, no total).
     private func sleepBalance(_ b: SleepBalance) -> some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            Module(title: SleepBalanceWording.debtTitle, value: SleepBalanceWording.debtValue(b.debtMinutes),
-                   caption: SleepBalanceWording.debtCaption(debt: b.debtMinutes, nights: b.nights,
-                                                            need: b.needMinutes, needIsPersonal: b.needIsPersonal)) {
-                EmptyView()
+            VStack(alignment: .leading, spacing: Space.l) {
+                Module(title: SleepBalanceWording.debtTitle, value: SleepBalanceWording.debtValue(b.debtMinutes),
+                       caption: SleepBalanceWording.debtCaption(debt: b.debtMinutes, nights: b.nights,
+                                                                need: b.needMinutes, needIsPersonal: b.needIsPersonal,
+                                                                needIsOwn: b.needIsOwn)) {
+                    EmptyView()
+                }
+                Module(title: SleepBalanceWording.regularityTitle,
+                       value: SleepBalanceWording.regularityValue(b.regularity),
+                       caption: SleepBalanceWording.regularityCaption(score: b.regularity, spread: b.spreadMinutes,
+                                                                      nights: b.nights)) {
+                    EmptyView()
+                }
             }
-            Module(title: SleepBalanceWording.regularityTitle,
-                   value: SleepBalanceWording.regularityValue(b.regularity),
-                   caption: SleepBalanceWording.regularityCaption(score: b.regularity, spread: b.spreadMinutes,
-                                                                  nights: b.nights)) {
-                EmptyView()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Sleep debt and regularity")
+            .accessibilityValue(SleepBalanceWording.spoken(debt: b.debtMinutes, regularity: b.regularity, nights: b.nights))
+            if b.pictureNights.compactMap({ $0 }).count >= SleepBalanceWording.pictureMinNights {
+                SleepNightsPicture(nights: b.pictureNights, need: b.needMinutes)
+            }
+            if b.showsShortUsualHint, let usual = b.usualMinutes {
+                ChartCaption(SleepBalanceWording.shortUsualHint(usual: usual))
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sleep debt and regularity")
-        .accessibilityValue(SleepBalanceWording.spoken(debt: b.debtMinutes, regularity: b.regularity, nights: b.nights))
     }
 
     /// "22:59 → 05:35 · 6 h 36 m in bed": the whole night, awake minutes included (the morning note's
@@ -2534,4 +2544,49 @@ func weeksBefore(_ span: ClosedRange<Date>) -> [Date] {
 extension String {
     /// "very low" -> "Very low"; "76%" stays.
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+// MARK: - Sleep need picture
+
+/// The last 14 nights as one bar each (time in bed, in hours) against a dashed line at the sleep need.
+/// One colour for every bar: a short night is a shorter bar, never a red one. A night with no record
+/// has no bar (it is not drawn as 0).
+struct SleepNightsPicture: View {
+    let nights: [Int?]
+    let need: Int
+    @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 120
+
+    private struct Bar: Identifiable {
+        let id: Int
+        let hours: Double?
+    }
+
+    var body: some View {
+        let bars = nights.enumerated().map { Bar(id: $0.offset, hours: $0.element.map { Double($0) / 60 }) }
+        let needHours = Double(need) / 60
+        let top = max(10, ceil((bars.compactMap(\.hours).max() ?? 0) + 0.5))
+        Module(title: SleepBalanceWording.pictureTitle) {
+            Chart {
+                ForEach(bars) { b in
+                    if let h = b.hours {
+                        BarMark(x: .value("Night", b.id), y: .value("Hours", h), width: .ratio(0.6))
+                            .foregroundStyle(Metric.sleep)
+                            .cornerRadius(3)
+                    }
+                }
+                RuleMark(y: .value("Sleep need", needHours))
+                    .foregroundStyle(Ink.secondary.opacity(0.8))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
+            .chartXScale(domain: -0.5...Double(nights.count) - 0.5)
+            .chartXAxis(.hidden)
+            .chartYScale(domain: 0...top)
+            .chartYAxis { dashYAxis([0, needHours, top]) { $0 == 0 ? "0" : DashboardWording.shortDuration(Int(($0 * 60).rounded())) } }
+            .frame(height: chartHeight)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(SleepBalanceWording.pictureTitle)
+            .accessibilityValue(SleepBalanceWording.pictureSpoken(nights, need: need))
+            ChartCaption(SleepBalanceWording.pictureCaption(need: need))
+        }
+    }
 }

@@ -93,4 +93,40 @@ final class SleepBalanceWordingTests: XCTestCase {
         XCTAssertEqual(SleepBalanceWording.spoken(debt: 0, regularity: 92, nights: 7),
                        "Over the last 7 nights, no sleep debt. Regularity 92, steady.")
     }
+
+    func testModerateAndHighNeverPromisePayback() {
+        let moderate = SleepBalanceWording.debtCaption(debt: 200, nights: 7, need: 480, needIsPersonal: false)
+        XCTAssertTrue(moderate.hasPrefix("Moderate: 2 to 5 hours short over the last 7 nights. Earlier nights keep it from growing."))
+        let high = SleepBalanceWording.debtCaption(debt: 400, nights: 6, need: 480, needIsPersonal: false)
+        XCTAssertTrue(high.hasPrefix("High: over 5 hours short over the last 6 nights."))
+        for text in [moderate, high] {
+            XCTAssertFalse(text.contains("pay"))
+        }
+    }
+
+    func testOwnNeedCaption() {
+        XCTAssertEqual(SleepBalanceWording.debtCaption(debt: 0, nights: 7, need: 510, needIsPersonal: true, needIsOwn: true),
+                       "You met your sleep need on each of the last 7 nights. Measured against your own sleep need of "
+                       + "\(gapped("8 h 30 m")) a night (Ring tab > Your sleep need).")
+        XCTAssertEqual(SleepBalanceWording.needChoice(nil), "Automatic")
+        XCTAssertEqual(SleepBalanceWording.needChoice(495), gapped("8 h 15 m"))
+        XCTAssertTrue(SleepBalanceWording.ownNeedFooter.contains("about an hour more than their habit"))
+    }
+
+    func testShortUsualHint() {
+        let hint = SleepBalanceWording.shortUsualHint(usual: 390)
+        XCTAssertTrue(hint.hasPrefix("Your usual night lately is \(gapped("6 h 30 m")). That may be less than your body needs"))
+        XCTAssertTrue(hint.hasSuffix("You can set your own sleep need in the Ring tab."))
+    }
+
+    func testPictureWords() {
+        let nights: [Int?] = [nil, 450, 390, 500, nil, 480, 470, 350, 420, 480, 495, 455, 510, 465]
+        XCTAssertEqual(SleepBalanceWording.pictureSpoken(nights, need: 480),
+                       "Last 14 nights: 12 recorded, 7 shorter than your sleep need of \(gapped("8 h")). "
+                       + "Shortest \(gapped("5 h 50 m")), longest \(gapped("8 h 30 m")).")
+        XCTAssertEqual(SleepBalanceWording.pictureSpoken([nil, nil], need: 480), "Last 2 nights: none recorded.")
+        XCTAssertTrue(SleepBalanceWording.pictureCaption(need: 480).contains("dashed line is your sleep need"))
+        XCTAssertEqual(SleepBalanceWording.pictureTitle, "Last 14 nights")
+    }
 }
+
