@@ -2573,8 +2573,10 @@ struct SleepNightsPicture: View {
                     if let h = b.hours {
                         // Each bar takes 60% of its night's slot in x units (Doubles, like the scale's domain), so
                         // at any width and text size bars never touch or cover a missing night's gap.
-                        BarMark(xStart: .value("Night", Double(b.id) - 0.3), xEnd: .value("Night", Double(b.id) + 0.3),
-                                y: .value("Hours", h))
+                        // RectangleMark, not BarMark(xStart:xEnd:y:), which is a floating horizontal pill at y
+                        // (docs/APP-DESIGN.md, the hourly steps chart).
+                        RectangleMark(xStart: .value("Night", Double(b.id) - 0.3), xEnd: .value("Night", Double(b.id) + 0.3),
+                                      yStart: .value("Hours", 0.0), yEnd: .value("Hours", h))
                             .foregroundStyle(Metric.sleep)
                             .cornerRadius(3)
                     }
